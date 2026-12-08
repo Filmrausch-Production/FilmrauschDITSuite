@@ -1,0 +1,25 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="FilmrauschDITSuite.UI.App"
+             xmlns:local="using:FilmrauschDITSuite.UI"
+             RequestedThemeVariant="Dark">
+	<!-- "Dark" ensures standard controls use dark mode defaults -->
+
+	<Application.DataTemplates>
+		<local:ViewLocator/>
+	</Application.DataTemplates>
+
+	<Application.Styles>
+		<FluentTheme />
+	</Application.Styles>
+
+	<Application.Resources>
+		<!-- Cinematic Dark Theme Colors -->
+		<SolidColorBrush x:Key="CinematicBackground">#141414</SolidColorBrush>
+		<SolidColorBrush x:Key="CinematicPanel">#202020</SolidColorBrush>
+		<SolidColorBrush x:Key="CinematicGold">#DFCA9B</SolidColorBrush>
+		<SolidColorBrush x:Key="CinematicBlue">#0C6AC9</SolidColorBrush>
+		<SolidColorBrush x:Key="CinematicText">#EAEAEA</SolidColorBrush>
+		<SolidColorBrush x:Key="CinematicMuted">#888888</SolidColorBrush>
+	</Application.Resources>
+</Application>

@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="FilmrauschDITSuite.Core/FilmrauschDITSuite.Core.csproj" />
+  <Project Path="FilmrauschDITSuite.Hardware/FilmrauschDITSuite.Hardware.csproj" />
+  <Project Path="FilmrauschDITSuite.IO/FilmrauschDITSuite.IO.csproj" />
+  <Project Path="FilmrauschDITSuite.TestRunner/FilmrauschDITSuite.TestRunner.csproj" />
+  <Project Path="FilmrauschDITSuite.UI/FilmrauschDITSuite.UI.csproj" />
+</Solution>

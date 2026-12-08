@@ -1,0 +1,217 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using FilmrauschDITSuite.Core.Engine;
+using FilmrauschDITSuite.Core.Models;
+
+namespace FilmrauschDITSuite.Hardware
+{
+    public class VolumeManager
+    {
+        public event Action? DrivesChanged;
+
+        private Thread? _listenerThread;
+        private WndProcDelegate? _wndProcDelegate;
+
+        private readonly StateManager _stateManager;
+        private List<VolumeEntity> _savedDatabase;
+
+        public VolumeManager()
+        {
+            _stateManager = new StateManager();
+
+            // Load the persistent volume database into memory
+            _savedDatabase = _stateManager.LoadVolumes();
+
+            StartDeviceListener();
+        }
+
+        // --- WIN32 LISTENER LOGIC (Keep exactly as it was) ---
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern bool GetVolumeInformation(string rootPathName, StringBuilder volumeNameBuffer, int volumeNameSize, out uint volumeSerialNumber, out uint maximumComponentLength, out uint fileSystemFlags, StringBuilder fileSystemNameBuffer, int nFileSystemNameSize);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct WNDCLASSEX
+        {
+            public uint cbSize; public uint style; public IntPtr lpfnWndProc; public int cbClsExtra;
+            public int cbWndExtra; public IntPtr hInstance; public IntPtr hIcon; public IntPtr hCursor;
+            public IntPtr hbrBackground; public string lpszMenuName; public string lpszClassName; public IntPtr hIconSm;
+        }
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        private static extern ushort RegisterClassEx(ref WNDCLASSEX lpwcx);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        private static extern IntPtr CreateWindowEx(uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+        [DllImport("user32.dll")]
+        private static extern bool TranslateMessage(ref MSG lpMsg);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr DispatchMessage(ref MSG lpMsg);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr DefWindowProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public POINT pt; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int x; public int y; }
+
+        private void StartDeviceListener()
+        {
+            _listenerThread = new Thread(() =>
+            {
+                _wndProcDelegate = WndProc;
+                var wndClass = new WNDCLASSEX
+                {
+                    cbSize = (uint)Marshal.SizeOf<WNDCLASSEX>(),
+                    lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProcDelegate),
+                    lpszClassName = "FilmrauschVolumeWatcherClass",
+                    hInstance = GetModuleHandle(null)
+                };
+
+                RegisterClassEx(ref wndClass);
+
+                // THE FIX: Use IntPtr.Zero for the parent to create a hidden TOP-LEVEL window.
+                // Top-level windows receive OS broadcasts; message-only windows do not!
+                IntPtr hwnd = CreateWindowEx(
+                    0,
+                    "FilmrauschVolumeWatcherClass",
+                    "VolumeWatcher",
+                    0, 0, 0, 0, 0,
+                    IntPtr.Zero, // Changed from HWND_MESSAGE
+                    IntPtr.Zero,
+                    wndClass.hInstance,
+                    IntPtr.Zero);
+
+                while (GetMessage(out MSG msg, IntPtr.Zero, 0, 0))
+                {
+                    TranslateMessage(ref msg);
+                    DispatchMessage(ref msg);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "Win32_DeviceListenerThread"
+            };
+            _listenerThread.Start();
+        }
+
+        private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+        {
+            if (msg == 0x0219 && (wParam.ToInt32() == 0x8000 || wParam.ToInt32() == 0x8004))
+            {
+                DrivesChanged?.Invoke();
+            }
+            return DefWindowProc(hWnd, msg, wParam, lParam);
+        }
+
+        private void GetVolumeInfo(string driveLetter, out string serial, out string volumeName)
+        {
+            serial = "UNKNOWN"; volumeName = "Local Disk";
+            try
+            {
+                if (!driveLetter.EndsWith("\\")) driveLetter += "\\";
+                StringBuilder volNameBuf = new StringBuilder(261); StringBuilder fsNameBuf = new StringBuilder(261);
+                if (GetVolumeInformation(driveLetter, volNameBuf, volNameBuf.Capacity, out uint serialNum, out _, out _, fsNameBuf, fsNameBuf.Capacity))
+                {
+                    serial = serialNum.ToString("X8");
+                    if (volNameBuf.Length > 0) volumeName = volNameBuf.ToString();
+                }
+            }
+            catch { }
+        }
+
+        // --- HARDWARE HEURISTICS & DATABASE SYNC ---
+
+        public List<VolumeEntity> GetActiveDrives()
+        {
+            var liveDrives = DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType != DriveType.CDRom).ToList();
+            bool databaseChanged = false;
+
+            // Step 1: Scan and Merge Heuristics
+            foreach (var d in liveDrives)
+            {
+                GetVolumeInfo(d.Name, out string liveSerial, out string liveVolName);
+                if (liveVolName == "Local Disk" && !string.IsNullOrWhiteSpace(d.VolumeLabel)) liveVolName = d.VolumeLabel;
+
+                // Grab live telemetry
+                double totalGB = 0, freeGB = 0, usedPct = 0;
+                try
+                {
+                    totalGB = d.TotalSize / 1073741824.0;
+                    freeGB = d.AvailableFreeSpace / 1073741824.0;
+                    usedPct = totalGB > 0 ? ((totalGB - freeGB) / totalGB) * 100 : 0;
+                }
+                catch { }
+
+                // Check for exact match in database
+                var match = _savedDatabase.FirstOrDefault(db => db.Serial == liveSerial && db.LastKnownLetter == d.Name);
+
+                if (match != null)
+                {
+                    if (match.HardwareName != liveVolName)
+                    {
+                        match.HardwareName = liveVolName;
+                        databaseChanged = true;
+                    }
+                }
+                else
+                {
+                    // Remap Heuristics: Serial matches, but Drive Letter changed[cite: 2]
+                    var offlineMatches = _savedDatabase.Where(db => db.Serial == liveSerial && db.Serial != "UNKNOWN").ToList();
+                    if (offlineMatches.Count == 1)
+                    {
+                        match = offlineMatches[0];
+                        match.LastKnownLetter = d.Name;
+                        match.HardwareName = liveVolName;
+                        databaseChanged = true;
+                    }
+                    else
+                    {
+                        // Completely new drive Registration[cite: 2]
+                        match = new VolumeEntity
+                        {
+                            Serial = liveSerial,
+                            LastKnownLetter = d.Name,
+                            HardwareName = liveVolName,
+                            IsHidden = (d.Name == "C:\\"),
+                            FirstSeen = DateTime.UtcNow
+                        };
+                        _savedDatabase.Add(match);
+                        databaseChanged = true;
+                    }
+                }
+
+                // Apply the non-saved telemetry to the object in memory
+                match.TotalSpaceGB = totalGB;
+                match.FreeSpaceGB = freeGB;
+                match.UsedPercentage = usedPct;
+            }
+
+            // Step 2: Save to disk if any remapping or additions occurred
+            if (databaseChanged)
+            {
+                _stateManager.SaveVolumes(_savedDatabase);
+            }
+
+            // Step 3: Return ONLY the drives that are physically plugged in right now
+            return _savedDatabase.Where(db => liveDrives.Any(ld => ld.Name == db.LastKnownLetter)).ToList();
+        }
+    }
+}
