@@ -19,7 +19,7 @@ namespace FilmrauschDITSuite.Core.Models
         // Values from your original JSON architecture
         public string Ignore { get; set; } = string.Empty;
         public string ProxyMode { get; set; } = "Standard (Sync Everything)";
-        public string VerificationMode { get; set; } = "SHA1 (Fast & Secure)";
+        public string VerificationMode { get; set; } = "xxHash64 (Ultra-Fast Camera Standard)";
         public int HashRetries { get; set; } = 3;
     }
 }

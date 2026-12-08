@@ -10,4 +10,8 @@
     <ProjectReference Include="..\FilmrauschDITSuite.Core\FilmrauschDITSuite.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
+  </ItemGroup>
+
 </Project>

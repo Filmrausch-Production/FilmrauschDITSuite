@@ -1,68 +1,146 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using FilmrauschDITSuite.Core.Models;
 
 namespace FilmrauschDITSuite.IO
 {
-    public class DifferentialScanner
+    public sealed class ScannerOptions
     {
-        // 1. Scans a folder tree and builds a fast dictionary of its state
-        public Dictionary<string, FileState> ScanDirectory(string rootPath, string[] heavyExtensions)
+        public string[] HeavyExtensions { get; init; } =
         {
-            var state = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
-            var dirInfo = new DirectoryInfo(rootPath);
+            ".braw", ".r3d", ".mxf", ".ari", ".cri", ".crm", ".arx", ".nev"
+        };
 
-            if (!dirInfo.Exists) return state;
+        public string[] IgnorePatterns { get; init; } = Array.Empty<string>();
 
-            // EnumerateFileSystemInfos is highly optimized in .NET
-            foreach (var info in dirInfo.EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+        public string ProxyMode { get; init; } = "Standard (Sync Everything)";
+
+        public static string[] ParseCsvList(params string?[] csvInputs)
+        {
+            var items = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var csv in csvInputs)
             {
-                // Ignore system/hidden files and PingPong metadata files
-                if (info.Name == ".pingpong-sync-id" || info.Name == "ascmhl") continue;
-                if ((info.Attributes & FileAttributes.Hidden) == FileAttributes.Hidden) continue;
-                if ((info.Attributes & FileAttributes.System) == FileAttributes.System) continue;
-
-                // Extract the relative path (e.g., "Day01/CamA/clip.braw")
-                string relativePath = info.FullName.Substring(rootPath.Length).TrimStart(Path.DirectorySeparatorChar);
-
-                if (info is DirectoryInfo)
+                if (string.IsNullOrWhiteSpace(csv)) continue;
+                foreach (var raw in csv.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
-                    state[relativePath] = new FileState
+                    if (!string.IsNullOrWhiteSpace(raw))
                     {
-                        RelativePath = relativePath,
-                        IsDirectory = true,
-                        Size = 0,
-                        LastModifiedUtc = info.LastWriteTimeUtc.ToString("O"),
-                        Classification = FileClassification.Standard
-                    };
-                }
-                else if (info is FileInfo fileInfo)
-                {
-                    var classification = FileClassification.Standard;
-                    string parentName = fileInfo.Directory?.Name ?? "";
-
-                    // Identify Proxies and Heavy RAW files
-                    if (parentName.Equals("Proxy", StringComparison.OrdinalIgnoreCase))
-                    {
-                        classification = FileClassification.Proxy;
+                        items.Add(raw);
                     }
-                    else if (heavyExtensions.Contains(fileInfo.Extension.ToLower()))
-                    {
-                        classification = FileClassification.Heavy;
-                    }
-
-                    state[relativePath] = new FileState
-                    {
-                        RelativePath = relativePath,
-                        IsDirectory = false,
-                        Size = fileInfo.Length,
-                        LastModifiedUtc = fileInfo.LastWriteTimeUtc.ToString("O"),
-                        Classification = classification
-                    };
                 }
             }
+            return items.ToArray();
+        }
+    }
+
+    public class DifferentialScanner
+    {
+        private static readonly HashSet<string> BuiltInIgnoredNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".pingpong-sync-id",
+            "ascmhl",
+            "$RECYCLE.BIN",
+            "System Volume Information",
+            ".Spotlight-V100",
+            ".fseventsd",
+            ".Trashes"
+        };
+
+        private static readonly EnumerationOptions SafeSingleLevelOptions = new()
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
+        };
+
+        public Dictionary<string, FileState> ScanDirectory(string rootPath, string[] heavyExtensions)
+            => ScanDirectory(rootPath, new ScannerOptions { HeavyExtensions = heavyExtensions });
+
+        // 1. Scans a folder tree with safe directory pruning, ignore matching, and proxy classification
+        public Dictionary<string, FileState> ScanDirectory(string rootPath, ScannerOptions options)
+        {
+            var state = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(rootPath)) return state;
+
+            var rootDir = new DirectoryInfo(rootPath);
+            if (!rootDir.Exists) return state;
+
+            var heavySet = new HashSet<string>(
+                options.HeavyExtensions.Select(ext => ext.StartsWith('.') ? ext : "." + ext),
+                StringComparer.OrdinalIgnoreCase);
+
+            bool proxiesOnly = options.ProxyMode.Contains("Proxies Only", StringComparison.OrdinalIgnoreCase);
+            bool excludeHeavy = options.ProxyMode.Contains("Exclude Heavy", StringComparison.OrdinalIgnoreCase);
+
+            var pendingDirs = new Stack<DirectoryInfo>();
+            pendingDirs.Push(rootDir);
+
+            while (pendingDirs.Count > 0)
+            {
+                var currentDir = pendingDirs.Pop();
+
+                IEnumerable<FileSystemInfo> children;
+                try
+                {
+                    children = currentDir.EnumerateFileSystemInfos("*", SafeSingleLevelOptions);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var info in children)
+                {
+                    if (BuiltInIgnoredNames.Contains(info.Name)) continue;
+                    if (info.Name.EndsWith(".pingpong-temp", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    string relativePath = Path.GetRelativePath(rootDir.FullName, info.FullName);
+                    if (ShouldIgnore(info.Name, relativePath, options.IgnorePatterns)) continue;
+
+                    if (info is DirectoryInfo subDir)
+                    {
+                        pendingDirs.Push(subDir);
+
+                        if (!proxiesOnly)
+                        {
+                            state[relativePath] = new FileState
+                            {
+                                RelativePath = relativePath,
+                                IsDirectory = true,
+                                Size = 0,
+                                LastModifiedUtc = subDir.LastWriteTimeUtc.ToString("O"),
+                                Classification = IsProxyPath(relativePath) ? FileClassification.Proxy : FileClassification.Standard
+                            };
+                        }
+                    }
+                    else if (info is FileInfo fileInfo)
+                    {
+                        var classification = ClassifyFile(relativePath, fileInfo.Extension, heavySet);
+
+                        if (proxiesOnly && classification != FileClassification.Proxy) continue;
+                        if (excludeHeavy && classification == FileClassification.Heavy) continue;
+
+                        if (proxiesOnly)
+                        {
+                            EnsureAncestorDirectories(rootDir.FullName, relativePath, state);
+                        }
+
+                        state[relativePath] = new FileState
+                        {
+                            RelativePath = relativePath,
+                            IsDirectory = false,
+                            Size = fileInfo.Length,
+                            LastModifiedUtc = fileInfo.LastWriteTimeUtc.ToString("O"),
+                            Classification = classification
+                        };
+                    }
+                }
+            }
+
             return state;
         }
 
@@ -72,8 +150,6 @@ namespace FilmrauschDITSuite.IO
             Dictionary<string, FileState> stateB)
         {
             var queue = new List<PendingSyncTask>();
-
-            // Combine all unique paths from both drives using a HashSet
             var allPaths = new HashSet<string>(stateA.Keys.Concat(stateB.Keys), StringComparer.OrdinalIgnoreCase);
 
             foreach (var path in allPaths)
@@ -83,35 +159,117 @@ namespace FilmrauschDITSuite.IO
 
                 if (inA && !inB)
                 {
-                    // Exists in A, missing in B -> Copy A to B
-                    queue.Add(new PendingSyncTask { Action = SyncActionType.CopyAToB, RelativePath = path, IsDirectory = fileA!.IsDirectory, Weight = Math.Max(fileA.Size, 1024) });
+                    queue.Add(new PendingSyncTask
+                    {
+                        Action = SyncActionType.CopyAToB,
+                        RelativePath = path,
+                        IsDirectory = fileA!.IsDirectory,
+                        Weight = fileA.IsDirectory ? 0 : Math.Max(fileA.Size, 1)
+                    });
                 }
                 else if (inB && !inA)
                 {
-                    // Exists in B, missing in A -> Copy B to A
-                    queue.Add(new PendingSyncTask { Action = SyncActionType.CopyBToA, RelativePath = path, IsDirectory = fileB!.IsDirectory, Weight = Math.Max(fileB.Size, 1024) });
-                }
-                else if (inA && inB)
-                {
-                    // Exists in both: Check if the fingerprints match
-                    if (fileA!.Fingerprint != fileB!.Fingerprint)
+                    queue.Add(new PendingSyncTask
                     {
-                        // If A is newer, overwrite B
-                        if (DateTime.Parse(fileA.LastModifiedUtc) > DateTime.Parse(fileB.LastModifiedUtc))
+                        Action = SyncActionType.CopyBToA,
+                        RelativePath = path,
+                        IsDirectory = fileB!.IsDirectory,
+                        Weight = fileB.IsDirectory ? 0 : Math.Max(fileB.Size, 1)
+                    });
+                }
+                else if (inA && inB && !fileA!.IsDirectory && !fileB!.IsDirectory)
+                {
+                    if (fileA.Fingerprint != fileB.Fingerprint)
+                    {
+                        var timeA = DateTime.Parse(fileA.LastModifiedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+                        var timeB = DateTime.Parse(fileB.LastModifiedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+
+                        queue.Add(new PendingSyncTask
                         {
-                            queue.Add(new PendingSyncTask { Action = SyncActionType.CopyAToB, RelativePath = path, IsDirectory = fileA.IsDirectory, Weight = Math.Max(fileA.Size, 1024) });
-                        }
-                        // If B is newer, overwrite A
-                        else
-                        {
-                            queue.Add(new PendingSyncTask { Action = SyncActionType.CopyBToA, RelativePath = path, IsDirectory = fileB.IsDirectory, Weight = Math.Max(fileB.Size, 1024) });
-                        }
+                            Action = timeA >= timeB ? SyncActionType.CopyAToB : SyncActionType.CopyBToA,
+                            RelativePath = path,
+                            IsDirectory = false,
+                            Weight = timeA >= timeB ? Math.Max(fileA.Size, 1) : Math.Max(fileB.Size, 1)
+                        });
                     }
                 }
             }
 
-            // Order the queue so Directories are created BEFORE Files are copied into them
-            return queue.OrderByDescending(t => t.IsDirectory).ToList();
+            // Order directories first (shallowest to deepest), then files
+            return queue
+                .OrderByDescending(t => t.IsDirectory)
+                .ThenBy(t => t.RelativePath.Length)
+                .ToList();
+        }
+
+        private static bool ShouldIgnore(string entryName, string relativePath, string[] patterns)
+        {
+            if (patterns.Length == 0) return false;
+
+            foreach (var pattern in patterns)
+            {
+                if (pattern.Contains('/') || pattern.Contains('\\'))
+                {
+                    string normalizedRel = relativePath.Replace('\\', '/');
+                    string normalizedPat = pattern.Replace('\\', '/').Trim('/');
+                    if (FileSystemName.MatchesSimpleExpression(normalizedPat, normalizedRel, ignoreCase: true))
+                        return true;
+                }
+                else
+                {
+                    if (FileSystemName.MatchesSimpleExpression(pattern, entryName, ignoreCase: true))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static FileClassification ClassifyFile(string relativePath, string extension, HashSet<string> heavySet)
+        {
+            if (IsProxyPath(relativePath))
+                return FileClassification.Proxy;
+
+            if (!string.IsNullOrEmpty(extension) && heavySet.Contains(extension))
+                return FileClassification.Heavy;
+
+            return FileClassification.Standard;
+        }
+
+        private static bool IsProxyPath(string relativePath)
+        {
+            var segments = relativePath.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+            // Check directory segments (for a file path, all segments except the last; for a dir path, any segment)
+            for (int i = 0; i < segments.Length; i++)
+            {
+                if (segments[i].Equals("Proxy", StringComparison.OrdinalIgnoreCase) ||
+                    segments[i].Equals("Proxies", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static void EnsureAncestorDirectories(string rootFullName, string fileRelativePath, Dictionary<string, FileState> state)
+        {
+            string? dirRel = Path.GetDirectoryName(fileRelativePath);
+            while (!string.IsNullOrEmpty(dirRel))
+            {
+                if (!state.ContainsKey(dirRel))
+                {
+                    var fullDir = new DirectoryInfo(Path.Combine(rootFullName, dirRel));
+                    state[dirRel] = new FileState
+                    {
+                        RelativePath = dirRel,
+                        IsDirectory = true,
+                        Size = 0,
+                        LastModifiedUtc = fullDir.Exists ? fullDir.LastWriteTimeUtc.ToString("O") : DateTime.UtcNow.ToString("O"),
+                        Classification = IsProxyPath(dirRel) ? FileClassification.Proxy : FileClassification.Standard
+                    };
+                }
+                dirRel = Path.GetDirectoryName(dirRel);
+            }
         }
     }
 }

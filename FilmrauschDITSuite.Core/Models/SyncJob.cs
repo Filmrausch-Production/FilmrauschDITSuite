@@ -20,7 +20,9 @@
 
         // Settings for this specific job
         public string ProxyMode { get; set; } = "Standard (Sync Everything)";
-        public string VerificationMode { get; set; } = "None (Fast Sync)";
+        public string VerificationMode { get; set; } = "xxHash64 (Ultra-Fast Camera Standard)";
+        public string Ignore { get; set; } = string.Empty;
+        public int HashRetries { get; set; } = 3;
         public bool IsAdHoc { get; set; }
 
         public SyncJobStatus Status { get; set; } = SyncJobStatus.Queued;
