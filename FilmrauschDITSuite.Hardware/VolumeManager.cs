@@ -32,9 +32,14 @@ namespace FilmrauschDITSuite.Hardware
             }
         }
 
-        // --- WIN32 LISTENER LOGIC (Keep exactly as it was) ---
         [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-        private static extern bool GetVolumeInformation(string rootPathName, StringBuilder volumeNameBuffer, int volumeNameSize, out uint volumeSerialNumber, out uint maximumComponentLength, out uint fileSystemFlags, StringBuilder fileSystemNameBuffer, int nFileSystemNameSize);
+        private static extern bool GetVolumeInformation(
+            string rootPathName, StringBuilder volumeNameBuffer, int volumeNameSize,
+            out uint volumeSerialNumber, out uint maximumComponentLength, out uint fileSystemFlags,
+            StringBuilder fileSystemNameBuffer, int nFileSystemNameSize);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern uint QueryDosDevice(string lpDeviceName, StringBuilder lpTargetPath, int ucchMax);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
         private static extern IntPtr GetModuleHandle(string? lpModuleName);
@@ -54,7 +59,9 @@ namespace FilmrauschDITSuite.Hardware
         private static extern ushort RegisterClassEx(ref WNDCLASSEX lpwcx);
 
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-        private static extern IntPtr CreateWindowEx(uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
+        private static extern IntPtr CreateWindowEx(
+            uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle,
+            int x, int y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
 
         [DllImport("user32.dll")]
         private static extern bool GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
@@ -89,14 +96,12 @@ namespace FilmrauschDITSuite.Hardware
 
                 RegisterClassEx(ref wndClass);
 
-                // THE FIX: Use IntPtr.Zero for the parent to create a hidden TOP-LEVEL window.
-                // Top-level windows receive OS broadcasts; message-only windows do not!
-                IntPtr hwnd = CreateWindowEx(
+                CreateWindowEx(
                     0,
                     "FilmrauschVolumeWatcherClass",
                     "VolumeWatcher",
                     0, 0, 0, 0, 0,
-                    IntPtr.Zero, // Changed from HWND_MESSAGE
+                    IntPtr.Zero,
                     IntPtr.Zero,
                     wndClass.hInstance,
                     IntPtr.Zero);
@@ -127,39 +132,71 @@ namespace FilmrauschDITSuite.Hardware
             return DefWindowProc(hWnd, msg, wParam, lParam);
         }
 
-        private void GetVolumeInfo(string driveLetter, out string serial, out string volumeName)
+        private void InspectDriveIdentity(DriveInfo drive, out string uniqueId, out string volumeName, out bool isVirtual)
         {
-            serial = "UNKNOWN"; volumeName = "Local Disk";
+            uniqueId = "UNKNOWN";
+            volumeName = "Local Disk";
+            isVirtual = drive.DriveType == DriveType.Network;
+
+            string root = drive.Name.EndsWith("\\") ? drive.Name : drive.Name + "\\";
+
             try
             {
-                if (!driveLetter.EndsWith("\\")) driveLetter += "\\";
-                StringBuilder volNameBuf = new StringBuilder(261); StringBuilder fsNameBuf = new StringBuilder(261);
-                if (GetVolumeInformation(driveLetter, volNameBuf, volNameBuf.Capacity, out uint serialNum, out _, out _, fsNameBuf, fsNameBuf.Capacity))
+                var volNameBuf = new StringBuilder(261);
+                var fsNameBuf = new StringBuilder(261);
+                if (GetVolumeInformation(root, volNameBuf, volNameBuf.Capacity, out uint serialNum, out _, out _, fsNameBuf, fsNameBuf.Capacity))
                 {
-                    serial = serialNum.ToString("X8");
+                    uniqueId = serialNum.ToString("X8");
                     if (volNameBuf.Length > 0) volumeName = volNameBuf.ToString();
+                }
+
+                // Detect Virtual / Cloud filesystems (such as multiple Google Drive for Desktop mounts
+                // which all share synthetic Serial 19831116, but expose unique \Device\Volume{GUID} targets!)
+                var dosTargetBuf = new StringBuilder(512);
+                if (QueryDosDevice(root.TrimEnd('\\'), dosTargetBuf, dosTargetBuf.Capacity) > 0)
+                {
+                    string dosTarget = dosTargetBuf.ToString();
+                    if (!dosTarget.StartsWith(@"\Device\HarddiskVolume", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isVirtual = true;
+
+                        int braceStart = dosTarget.IndexOf('{');
+                        int braceEnd = dosTarget.IndexOf('}');
+                        if (braceStart >= 0 && braceEnd > braceStart)
+                        {
+                            string guidToken = dosTarget.Substring(braceStart + 1, braceEnd - braceStart - 1).ToUpperInvariant();
+                            uniqueId = $"V-{guidToken}";
+                        }
+                        else
+                        {
+                            uniqueId = $"V-{uniqueId}-{root.TrimEnd('\\', ':').ToUpperInvariant()}";
+                        }
+                    }
                 }
             }
             catch { }
-        }
 
-        // --- HARDWARE HEURISTICS & DATABASE SYNC ---
+            if (volumeName == "Local Disk" && !string.IsNullOrWhiteSpace(drive.VolumeLabel))
+            {
+                volumeName = drive.VolumeLabel;
+            }
+        }
 
         public List<VolumeEntity> GetActiveDrives()
         {
             var liveDrives = DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType != DriveType.CDRom).ToList();
+            var liveLetters = new HashSet<string>(liveDrives.Select(d => d.Name), StringComparer.OrdinalIgnoreCase);
 
             lock (_dbLock)
             {
                 bool databaseChanged = false;
+                var activeEntities = new List<VolumeEntity>();
 
-                // Step 1: Scan and Merge Heuristics
                 foreach (var d in liveDrives)
                 {
-                    GetVolumeInfo(d.Name, out string liveSerial, out string liveVolName);
-                    if (liveVolName == "Local Disk" && !string.IsNullOrWhiteSpace(d.VolumeLabel)) liveVolName = d.VolumeLabel;
+                    InspectDriveIdentity(d, out string liveUniqueId, out string liveVolName, out bool isVirtual);
+                    bool isEjectable = SafeEjector.CanVolumeBeEjected(d.Name, d.DriveType, isVirtual);
 
-                    // Grab live telemetry
                     double totalGB = 0, freeGB = 0, usedPct = 0;
                     try
                     {
@@ -169,8 +206,10 @@ namespace FilmrauschDITSuite.Hardware
                     }
                     catch { }
 
-                    // Check for exact match in database
-                    var match = _savedDatabase.FirstOrDefault(db => db.Serial == liveSerial && db.LastKnownLetter == d.Name);
+                    // 1. Exact (UniqueId + DriveLetter) match
+                    var match = _savedDatabase.FirstOrDefault(db =>
+                        string.Equals(db.Serial, liveUniqueId, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(db.LastKnownLetter, d.Name, StringComparison.OrdinalIgnoreCase));
 
                     if (match != null)
                     {
@@ -182,8 +221,15 @@ namespace FilmrauschDITSuite.Hardware
                     }
                     else
                     {
-                        // Remap Heuristics: Serial matches, but Drive Letter changed
-                        var offlineMatches = _savedDatabase.Where(db => db.Serial == liveSerial && db.Serial != "UNKNOWN").ToList();
+                        // 2. Remap Heuristics: ONLY match entries whose LastKnownLetter is currently OFFLINE!
+                        // Never overwrite another drive that is simultaneously mounted!
+                        var offlineMatches = _savedDatabase
+                            .Where(db =>
+                                string.Equals(db.Serial, liveUniqueId, StringComparison.OrdinalIgnoreCase) &&
+                                db.Serial != "UNKNOWN" &&
+                                !liveLetters.Contains(db.LastKnownLetter))
+                            .ToList();
+
                         if (offlineMatches.Count == 1)
                         {
                             match = offlineMatches[0];
@@ -193,13 +239,17 @@ namespace FilmrauschDITSuite.Hardware
                         }
                         else
                         {
-                            // Completely new drive Registration
+                            int nextOrder = _savedDatabase.Count == 0
+                                ? 0
+                                : _savedDatabase.Where(x => x.SortOrder < int.MaxValue).Select(x => x.SortOrder).DefaultIfEmpty(-1).Max() + 1;
+
                             match = new VolumeEntity
                             {
-                                Serial = liveSerial,
+                                Serial = liveUniqueId,
                                 LastKnownLetter = d.Name,
                                 HardwareName = liveVolName,
-                                IsHidden = (d.Name == "C:\\"),
+                                IsHidden = string.Equals(d.Name, "C:\\", StringComparison.OrdinalIgnoreCase),
+                                SortOrder = nextOrder,
                                 FirstSeen = DateTime.UtcNow
                             };
                             _savedDatabase.Add(match);
@@ -207,20 +257,45 @@ namespace FilmrauschDITSuite.Hardware
                         }
                     }
 
-                    // Apply the non-saved telemetry to the object in memory
+                    match.IsVirtualDrive = isVirtual;
+                    match.IsEjectable = isEjectable;
                     match.TotalSpaceGB = totalGB;
                     match.FreeSpaceGB = freeGB;
                     match.UsedPercentage = usedPct;
+
+                    activeEntities.Add(match);
                 }
 
-                // Step 2: Save to disk if any remapping or additions occurred
                 if (databaseChanged)
                 {
                     _stateManager.SaveVolumes(_savedDatabase);
                 }
 
-                // Step 3: Return ONLY the drives that are physically plugged in right now
-                return _savedDatabase.Where(db => liveDrives.Any(ld => ld.Name == db.LastKnownLetter)).ToList();
+                return activeEntities
+                    .OrderBy(v => v.SortOrder)
+                    .ThenBy(v => v.LastKnownLetter, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+        }
+
+        public void SaveVolumeSortOrder(IList<VolumeEntity> orderedActiveVolumes)
+        {
+            if (orderedActiveVolumes == null) return;
+
+            lock (_dbLock)
+            {
+                for (int i = 0; i < orderedActiveVolumes.Count; i++)
+                {
+                    orderedActiveVolumes[i].SortOrder = i;
+                    var dbMatch = _savedDatabase.FirstOrDefault(db =>
+                        string.Equals(db.Serial, orderedActiveVolumes[i].Serial, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(db.LastKnownLetter, orderedActiveVolumes[i].LastKnownLetter, StringComparison.OrdinalIgnoreCase));
+                    if (dbMatch != null)
+                    {
+                        dbMatch.SortOrder = i;
+                    }
+                }
+                _stateManager.SaveVolumes(_savedDatabase);
             }
         }
 
@@ -263,10 +338,11 @@ namespace FilmrauschDITSuite.Hardware
                     if (match != null) return match.Serial;
                 }
 
-                if (OperatingSystem.IsWindows() && Directory.Exists(root))
+                var di = new DriveInfo(root);
+                if (di.IsReady)
                 {
-                    GetVolumeInfo(root, out string liveSerial, out _);
-                    if (liveSerial != "UNKNOWN") return liveSerial;
+                    InspectDriveIdentity(di, out string liveId, out _, out _);
+                    if (liveId != "UNKNOWN") return liveId;
                 }
             }
             catch { }
@@ -280,10 +356,6 @@ namespace FilmrauschDITSuite.Hardware
             return RemapPathRoot(savedPath, savedSerial, active);
         }
 
-        /// <summary>
-        /// Rewrites the drive-letter root of <paramref name="savedPath"/> if a live drive matching
-        /// <paramref name="savedSerial"/> is now mounted at a different drive letter.
-        /// </summary>
         public static string RemapPathRoot(string savedPath, string? savedSerial, IEnumerable<VolumeEntity> activeDrives)
         {
             if (string.IsNullOrWhiteSpace(savedPath) ||

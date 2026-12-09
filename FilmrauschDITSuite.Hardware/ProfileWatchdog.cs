@@ -11,6 +11,7 @@ namespace FilmrauschDITSuite.Hardware
         private static readonly HashSet<string> IgnoredSegments = new(StringComparer.OrdinalIgnoreCase)
         {
             ".pingpong-sync-id",
+            ".filmrausch-sync-id",
             "ascmhl",
             "CacheClip",
             "Media Cache",
@@ -24,60 +25,86 @@ namespace FilmrauschDITSuite.Hardware
             "Thumbs.db"
         };
 
-        private readonly FileSystemWatcher? _sourceWatcher;
+        private readonly List<FileSystemWatcher> _watchers = new();
         private readonly System.Timers.Timer _debounceTimer;
         private readonly object _timerLock = new();
         private readonly string[] _customIgnorePatterns;
         private bool _disposed;
+        private long _suppressedUntilTick;
+        private volatile bool _isSuppressed;
 
         public string ProfileId { get; }
-        public string SourcePath { get; }
-        public bool IsHealthy { get; }
+        public IReadOnlyList<string> MonitoredPaths { get; }
+        public bool IsHealthy => _watchers.Count > 0;
 
-        // Fires once file system writes settle for 5 continuous seconds
         public event Action<string>? SyncTriggered;
 
-        public ProfileWatchdog(string profileId, string sourcePath, IEnumerable<string>? customIgnorePatterns = null)
+        public ProfileWatchdog(string profileId, IEnumerable<string> peerPaths, IEnumerable<string>? customIgnorePatterns = null)
         {
             ProfileId = profileId;
-            SourcePath = sourcePath;
             _customIgnorePatterns = customIgnorePatterns?.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray() ?? Array.Empty<string>();
 
             _debounceTimer = new System.Timers.Timer(5000) { AutoReset = false };
             _debounceTimer.Elapsed += (_, _) =>
             {
-                if (!_disposed)
+                if (!_disposed && !_isSuppressed && Environment.TickCount64 >= _suppressedUntilTick)
                 {
                     SyncTriggered?.Invoke(ProfileId);
                 }
             };
 
-            try
+            var onlineList = new List<string>();
+            foreach (var path in peerPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (!string.IsNullOrWhiteSpace(sourcePath) && Directory.Exists(sourcePath))
+                try
                 {
-                    // Watch ONLY the Source directory so our own sync writes & MHL generation
-                    // on Destination targets never create a self-triggering infinite loop!
-                    _sourceWatcher = new FileSystemWatcher(sourcePath)
+                    if (Directory.Exists(path))
                     {
-                        IncludeSubdirectories = true,
-                        InternalBufferSize = 64 * 1024 // 64KB buffer prevents event drops during burst camera writes
-                    };
-                    AttachEvents(_sourceWatcher);
-                    _sourceWatcher.EnableRaisingEvents = true;
-                    IsHealthy = true;
+                        var watcher = new FileSystemWatcher(path)
+                        {
+                            IncludeSubdirectories = true,
+                            InternalBufferSize = 64 * 1024
+                        };
+                        AttachEvents(watcher);
+                        watcher.EnableRaisingEvents = true;
+                        _watchers.Add(watcher);
+                        onlineList.Add(path);
+                    }
+                }
+                catch
+                {
+                    // Skip offline or inaccessible peer
                 }
             }
-            catch
-            {
-                IsHealthy = false;
-            }
+
+            MonitoredPaths = onlineList;
         }
 
-        // Backwards-compatible constructor for existing callers / TestRunner
-        public ProfileWatchdog(string profileName, string sideA, string sideB)
-            : this(profileName, sideA, (IEnumerable<string>?)null)
+        public ProfileWatchdog(string profileId, string sourcePath, IEnumerable<string>? customIgnorePatterns = null)
+            : this(profileId, new[] { sourcePath }, customIgnorePatterns)
         {
+        }
+
+        public ProfileWatchdog(string profileName, string sideA, string sideB)
+            : this(profileName, new[] { sideA, sideB }, null)
+        {
+        }
+
+        public void SetSuppressed(bool suppressed)
+        {
+            lock (_timerLock)
+            {
+                _isSuppressed = suppressed;
+                if (suppressed)
+                {
+                    _debounceTimer.Stop();
+                }
+                else
+                {
+                    // Ignore trailing OS timestamp/flush events for 2.5s right after our own sync completes
+                    _suppressedUntilTick = Environment.TickCount64 + 2500;
+                }
+            }
         }
 
         private void AttachEvents(FileSystemWatcher watcher)
@@ -90,12 +117,15 @@ namespace FilmrauschDITSuite.Hardware
 
         private void OnFileSystemEvent(object sender, FileSystemEventArgs e)
         {
-            if (_disposed || ShouldIgnoreEvent(e.FullPath, e.Name))
+            if (_disposed || _isSuppressed || Environment.TickCount64 < _suppressedUntilTick)
+                return;
+
+            if (ShouldIgnoreEvent(e.FullPath, e.Name))
                 return;
 
             lock (_timerLock)
             {
-                if (_disposed) return;
+                if (_disposed || _isSuppressed) return;
                 _debounceTimer.Stop();
                 _debounceTimer.Start();
             }
@@ -141,11 +171,16 @@ namespace FilmrauschDITSuite.Hardware
                 _debounceTimer.Dispose();
             }
 
-            if (_sourceWatcher != null)
+            foreach (var watcher in _watchers)
             {
-                _sourceWatcher.EnableRaisingEvents = false;
-                _sourceWatcher.Dispose();
+                try
+                {
+                    watcher.EnableRaisingEvents = false;
+                    watcher.Dispose();
+                }
+                catch { }
             }
+            _watchers.Clear();
         }
     }
 }

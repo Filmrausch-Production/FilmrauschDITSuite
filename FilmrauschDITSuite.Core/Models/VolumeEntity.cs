@@ -14,6 +14,9 @@ namespace FilmrauschDITSuite.Core.Models
         private string _hardwareName = "Local Disk";
         private string _customLabel = string.Empty;
         private bool _isHidden;
+        private int _sortOrder = int.MaxValue;
+        private bool _isEjectable;
+        private bool _isVirtualDrive;
         private double _totalSpaceGb;
         private double _freeSpaceGb;
         private double _usedPercentage;
@@ -82,6 +85,12 @@ namespace FilmrauschDITSuite.Core.Models
             set => SetField(ref _isHidden, value);
         }
 
+        public int SortOrder
+        {
+            get => _sortOrder;
+            set => SetField(ref _sortOrder, value);
+        }
+
         public DateTime FirstSeen { get; set; }
 
         // --- LIVE RUNTIME TELEMETRY & UI PROPERTIES (NOT SERIALIZED) ---
@@ -95,9 +104,19 @@ namespace FilmrauschDITSuite.Core.Models
             : HardwareName;
 
         [JsonIgnore]
-        public string HardwareSubtext => !string.IsNullOrWhiteSpace(CustomLabel)
-            ? $"{HardwareName} • SN {Serial}"
-            : $"SN {Serial}";
+        public string HardwareSubtext
+        {
+            get
+            {
+                string kindPrefix = IsVirtualDrive ? "Cloud / Virtual" : $"SN {ShortSerial}";
+                return !string.IsNullOrWhiteSpace(CustomLabel)
+                    ? $"{HardwareName} • {kindPrefix}"
+                    : kindPrefix;
+            }
+        }
+
+        [JsonIgnore]
+        private string ShortSerial => Serial.Length > 14 ? Serial.Substring(0, 14) : Serial;
 
         [JsonIgnore]
         public bool IsSystemDrive
@@ -110,6 +129,33 @@ namespace FilmrauschDITSuite.Core.Models
                            LastKnownLetter.TrimEnd('\\') + "\\",
                            sysRoot.TrimEnd('\\') + "\\",
                            StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        [JsonIgnore]
+        public bool IsVirtualDrive
+        {
+            get => _isVirtualDrive;
+            set
+            {
+                if (SetField(ref _isVirtualDrive, value))
+                {
+                    OnPropertyChanged(nameof(HardwareSubtext));
+                    OnPropertyChanged(nameof(CanEject));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public bool IsEjectable
+        {
+            get => _isEjectable;
+            set
+            {
+                if (SetField(ref _isEjectable, value))
+                {
+                    OnPropertyChanged(nameof(CanEject));
+                }
             }
         }
 
@@ -127,7 +173,7 @@ namespace FilmrauschDITSuite.Core.Models
         }
 
         [JsonIgnore]
-        public bool CanEject => !IsSystemDrive && !IsBusyInTransfer;
+        public bool CanEject => IsEjectable && !IsVirtualDrive && !IsSystemDrive && !IsBusyInTransfer;
 
         [JsonIgnore]
         public bool IsEditingLabel

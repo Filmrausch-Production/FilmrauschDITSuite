@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
@@ -9,11 +11,16 @@ namespace FilmrauschDITSuite.Core.Models
     public class SyncProfile : INotifyPropertyChanged
     {
         private string _syncId = Guid.NewGuid().ToString();
-        private string _name = "New Sync Profile";
+        private string _name = "New Multi-Folder Sync";
+        private List<string> _peerFolders = new();
+        private Dictionary<string, string> _peerVolumeSerials = new(StringComparer.OrdinalIgnoreCase);
+
+        // Kept for backwards compatibility when reading older SyncProfiles.json files
         private string _sourceFolder = string.Empty;
         private string _sourceVolumeSerial = string.Empty;
         private List<string> _destinationFolders = new();
         private Dictionary<string, string> _destinationVolumeSerials = new();
+
         private string _ignore = string.Empty;
         private string _proxyMode = "Standard (Sync Everything)";
         private string _verificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
@@ -34,6 +41,28 @@ namespace FilmrauschDITSuite.Core.Models
             set => SetField(ref _name, value);
         }
 
+        /// <summary>
+        /// All member folders/drives participating in N-way Smart Mirror synchronization.
+        /// </summary>
+        public List<string> PeerFolders
+        {
+            get => _peerFolders;
+            set
+            {
+                if (SetField(ref _peerFolders, value ?? new List<string>()))
+                {
+                    RefreshComputedStatuses();
+                }
+            }
+        }
+
+        public Dictionary<string, string> PeerVolumeSerials
+        {
+            get => _peerVolumeSerials;
+            set => SetField(ref _peerVolumeSerials, value ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+        }
+
+        // Legacy fields preserved for JSON migration compatibility
         public string SourceFolder
         {
             get => _sourceFolder;
@@ -49,13 +78,7 @@ namespace FilmrauschDITSuite.Core.Models
         public List<string> DestinationFolders
         {
             get => _destinationFolders;
-            set
-            {
-                if (SetField(ref _destinationFolders, value ?? new List<string>()))
-                {
-                    OnPropertyChanged(nameof(DestinationsSummary));
-                }
-            }
+            set => SetField(ref _destinationFolders, value ?? new List<string>());
         }
 
         public Dictionary<string, string> DestinationVolumeSerials
@@ -88,10 +111,56 @@ namespace FilmrauschDITSuite.Core.Models
             set => SetField(ref _hashRetries, value);
         }
 
+        /// <summary>
+        /// Migrates legacy SourceFolder + DestinationFolders into PeerFolders automatically.
+        /// </summary>
+        public void EnsurePeersMigrated()
+        {
+            if (_peerFolders.Count == 0)
+            {
+                var combined = new List<string>();
+                if (!string.IsNullOrWhiteSpace(_sourceFolder)) combined.Add(_sourceFolder);
+                foreach (var d in _destinationFolders)
+                {
+                    if (!string.IsNullOrWhiteSpace(d) && !combined.Contains(d, StringComparer.OrdinalIgnoreCase))
+                    {
+                        combined.Add(d);
+                    }
+                }
+
+                if (combined.Count > 0)
+                {
+                    _peerFolders = combined;
+                    if (!string.IsNullOrWhiteSpace(_sourceFolder) && !string.IsNullOrWhiteSpace(_sourceVolumeSerial))
+                    {
+                        _peerVolumeSerials[_sourceFolder] = _sourceVolumeSerial;
+                    }
+                    foreach (var kv in _destinationVolumeSerials)
+                    {
+                        _peerVolumeSerials[kv.Key] = kv.Value;
+                    }
+                }
+            }
+        }
+
         [JsonIgnore]
-        public string DestinationsSummary => _destinationFolders.Count > 0
-            ? $"Targets ({_destinationFolders.Count}): {string.Join("  •  ", _destinationFolders)}"
-            : "Targets: None configured";
+        public List<PeerFolderStatus> PeerStatuses => _peerFolders
+            .Select(p => new PeerFolderStatus
+            {
+                Path = p,
+                IsOnline = !string.IsNullOrWhiteSpace(p) && Directory.Exists(p)
+            })
+            .ToList();
+
+        [JsonIgnore]
+        public string PeersHeadline
+        {
+            get
+            {
+                int online = _peerFolders.Count(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p));
+                return $"Synced Locations: {online} of {_peerFolders.Count} online (Smart Mirror)";
+            }
+        }
 
         [JsonIgnore]
         public bool IsWatchdogActive
@@ -109,10 +178,11 @@ namespace FilmrauschDITSuite.Core.Models
         [JsonIgnore]
         public string WatchdogButtonText => _isWatchdogActive ? "● Watchdog ON" : "Watchdog";
 
-        public void NotifyDestinationsChanged()
+        public void RefreshComputedStatuses()
         {
-            OnPropertyChanged(nameof(DestinationFolders));
-            OnPropertyChanged(nameof(DestinationsSummary));
+            OnPropertyChanged(nameof(PeerFolders));
+            OnPropertyChanged(nameof(PeerStatuses));
+            OnPropertyChanged(nameof(PeersHeadline));
         }
 
         protected bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)

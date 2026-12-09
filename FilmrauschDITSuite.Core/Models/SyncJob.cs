@@ -22,6 +22,13 @@ namespace FilmrauschDITSuite.Core.Models
         public string ProjectName { get; set; } = string.Empty;
         public string ShootDay { get; set; } = string.Empty;
 
+        // N-Way Multi-Folder Sync Payload (when running a multi-peer SyncProfile)
+        [System.Text.Json.Serialization.JsonIgnore]
+        public SyncProfile? MultiPeerProfile { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public MultiSyncPlan? PrecomputedPlan { get; set; }
+
         // Settings for this specific job
         public string ProxyMode { get; set; } = "Standard (Sync Everything)";
         public string VerificationMode { get; set; } = "xxHash64 (Ultra-Fast Camera Standard)";

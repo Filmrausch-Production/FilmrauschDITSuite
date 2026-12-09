@@ -11,14 +11,12 @@ namespace FilmrauschDITSuite.Hardware
 
         public event Action<string>? OnAutoSyncTriggered;
 
-        /// <summary>
-        /// Toggles monitoring for a SyncProfile keyed by its immutable SyncID.
-        /// Returns true if the watchdog is now active, or false if turned off / source unavailable.
-        /// </summary>
         public bool ToggleWatchdog(SyncProfile profile, IEnumerable<string>? ignorePatterns = null)
         {
             if (profile == null || string.IsNullOrWhiteSpace(profile.SyncID))
                 return false;
+
+            profile.EnsurePeersMigrated();
 
             lock (_lock)
             {
@@ -30,18 +28,30 @@ namespace FilmrauschDITSuite.Hardware
                     return false;
                 }
 
-                var watchdog = new ProfileWatchdog(profile.SyncID, profile.SourceFolder, ignorePatterns);
+                var watchdog = new ProfileWatchdog(profile.SyncID, profile.PeerFolders, ignorePatterns);
                 if (!watchdog.IsHealthy)
                 {
                     watchdog.Dispose();
-                    Console.WriteLine($"[Watchdog] Cannot start for '{profile.Name}': Source folder '{profile.SourceFolder}' is offline or does not exist.");
+                    Console.WriteLine($"[Watchdog] Cannot start for '{profile.Name}': No online peer folders found.");
                     return false;
                 }
 
                 watchdog.SyncTriggered += id => OnAutoSyncTriggered?.Invoke(id);
                 _activeWatchdogs[profile.SyncID] = watchdog;
-                Console.WriteLine($"[Watchdog] ON for '{profile.Name}' ({profile.SourceFolder})");
+                Console.WriteLine($"[Watchdog] ON for '{profile.Name}' ({watchdog.MonitoredPaths.Count} online folders)");
                 return true;
+            }
+        }
+
+        public void SetSyncSuppression(string? profileId, bool suppressed)
+        {
+            if (string.IsNullOrWhiteSpace(profileId)) return;
+            lock (_lock)
+            {
+                if (_activeWatchdogs.TryGetValue(profileId, out var wd))
+                {
+                    wd.SetSuppressed(suppressed);
+                }
             }
         }
 
@@ -57,7 +67,7 @@ namespace FilmrauschDITSuite.Hardware
                 }
                 else
                 {
-                    var watchdog = new ProfileWatchdog(profileKey, sideA);
+                    var watchdog = new ProfileWatchdog(profileKey, sideA, sideB);
                     watchdog.SyncTriggered += id => OnAutoSyncTriggered?.Invoke(id);
                     _activeWatchdogs[profileKey] = watchdog;
                 }

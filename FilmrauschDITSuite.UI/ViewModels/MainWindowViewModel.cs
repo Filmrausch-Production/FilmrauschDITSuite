@@ -21,11 +21,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly StateManager _stateManager;
         private readonly WatchdogManager _watchdogManager;
         private readonly SafeEjector _safeEjector = new();
+        private readonly MultiFolderSyncEngine _multiSyncEngine = new();
         private readonly AsyncPauseGate _pauseGate = new();
         private string? _editingProfileId;
         private bool _suppressContextAutoSave;
 
-        public event Action? RequestOpenProfileBuilder;
         public event Action? RequestOpenSettings;
 
         // --- PRODUCTION CONTEXT (TOP BAR) ---
@@ -45,38 +45,30 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _isReportsViewVisible = false;
         [ObservableProperty] private bool _isCloudViewVisible = false;
 
+        // --- SYNC PROFILES INLINE SUB-VIEWS (LIST vs INLINE EDITOR vs DRY-RUN PREVIEW) ---
+        [ObservableProperty] private bool _isProfileListOpen = true;
+        [ObservableProperty] private bool _isProfileEditorOpen = false;
+        [ObservableProperty] private bool _isDryRunPreviewOpen = false;
+
         // --- SAVED PROFILES & STATUS BANNER ---
         [ObservableProperty] private ObservableCollection<SyncProfile> _savedProfiles = new();
         [ObservableProperty] private string _profilesStatusMessage = string.Empty;
         [ObservableProperty] private bool _hasProfilesStatusMessage = false;
 
-        // --- SMART FOOTER (PIPELINE & ACTIVE TRANSFER) ---
-        [ObservableProperty] private bool _hasActiveTransfer = false;
-        [ObservableProperty] private bool _isPipelineVisible = false;
+        // --- DRY-RUN PREVIEW STATE ---
+        [ObservableProperty] private MultiSyncPlan? _activeDryRunPlan;
+        [ObservableProperty] private SyncProfile? _activeDryRunProfile;
+        [ObservableProperty] private bool _isAnalyzingDryRun = false;
 
-        [ObservableProperty] private ObservableCollection<SyncJob> _pipelineQueue = new();
-        [ObservableProperty] private bool _isPipelineQueueEmpty = true;
-        [ObservableProperty] private SyncJob? _currentJob;
-        [ObservableProperty] private double _currentJobProgress;
-        [ObservableProperty] private string _currentJobSpeed = "0 MB/s";
-        [ObservableProperty] private string _currentJobData = "0 B / 0 B";
-
-        [ObservableProperty] private string _currentActionText = "Preparing...";
-        [ObservableProperty] private string _currentActiveFile = "";
-
-        [ObservableProperty] private bool _isTransferPaused = false;
-        [ObservableProperty] private string _pauseButtonText = "⏸ Pause";
-        private System.Threading.CancellationTokenSource? _activeTransferCts;
-
-        // --- PROFILE BUILDER PROPERTIES ---
-        [ObservableProperty] private string _profileBuilderTitle = "NEW SYNC PROFILE";
+        // --- INLINE PROFILE EDITOR PROPERTIES ---
+        [ObservableProperty] private string _profileBuilderTitle = "NEW MULTI-FOLDER SYNC PROFILE";
         [ObservableProperty] private string _profileBuilderSaveText = "Save Sync Profile";
         [ObservableProperty] private string _profileValidationError = string.Empty;
         [ObservableProperty] private bool _hasProfileValidationError = false;
+        [ObservableProperty] private bool _isDropZoneHighlighted = false;
 
-        [ObservableProperty] private string _profileName = "New Camera Offload";
-        [ObservableProperty] private string _sourceFolderPath = string.Empty;
-        [ObservableProperty] private ObservableCollection<string> _destinationPaths = new();
+        [ObservableProperty] private string _profileName = "New Multi-Folder Sync";
+        [ObservableProperty] private ObservableCollection<string> _editorPeerPaths = new();
         [ObservableProperty]
         private List<string> _verificationModes = new()
         {
@@ -95,6 +87,24 @@ namespace FilmrauschDITSuite.UI.ViewModels
         };
         [ObservableProperty] private string _selectedProxyMode = "Standard (Sync Everything)";
         [ObservableProperty] private string _customIgnorePatterns = string.Empty;
+
+        // --- SMART FOOTER (PIPELINE & ACTIVE TRANSFER) ---
+        [ObservableProperty] private bool _hasActiveTransfer = false;
+        [ObservableProperty] private bool _isPipelineVisible = false;
+
+        [ObservableProperty] private ObservableCollection<SyncJob> _pipelineQueue = new();
+        [ObservableProperty] private bool _isPipelineQueueEmpty = true;
+        [ObservableProperty] private SyncJob? _currentJob;
+        [ObservableProperty] private double _currentJobProgress;
+        [ObservableProperty] private string _currentJobSpeed = "0 MB/s";
+        [ObservableProperty] private string _currentJobData = "0 B / 0 B";
+
+        [ObservableProperty] private string _currentActionText = "Preparing...";
+        [ObservableProperty] private string _currentActiveFile = "";
+
+        [ObservableProperty] private bool _isTransferPaused = false;
+        [ObservableProperty] private string _pauseButtonText = "⏸ Pause";
+        private System.Threading.CancellationTokenSource? _activeTransferCts;
 
         // --- GLOBAL SETTINGS MODAL PROPERTIES ---
         [ObservableProperty] private string _settingsProjectName = "Untitled Production";
@@ -133,7 +143,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     var profile = SavedProfiles.FirstOrDefault(p => p.SyncID == profileId);
                     if (profile != null)
                     {
-                        ShowProfilesBanner($"Watchdog change settled — auto-syncing '{profile.Name}'...");
+                        ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
                         SyncNow(profile);
                     }
                 });
@@ -185,6 +195,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
             IsCloudViewVisible = (page == "Cloud");
         }
 
+        private void ShowProfilesSubView(string mode)
+        {
+            IsProfileListOpen = (mode == "List");
+            IsProfileEditorOpen = (mode == "Editor");
+            IsDryRunPreviewOpen = (mode == "DryRun");
+        }
+
         // --- SETTINGS MODAL COMMANDS ---
         [RelayCommand]
         private void OpenSettings()
@@ -218,15 +235,22 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ShowProfilesBanner("Saved global suite settings.");
         }
 
-        // --- HARDWARE BAY COMMANDS (NICKNAMES, SERIAL REMAP & SAFE EJECT) ---
+        // --- HARDWARE BAY COMMANDS (SORTING, NICKNAMES, SERIAL REMAP & SAFE EJECT) ---
 
         private void OnHardwareVolumesChanged()
         {
             RefreshHardwareStatus();
             RemapSavedProfilesToActiveVolumes();
+            foreach (var p in SavedProfiles) p.RefreshComputedStatuses();
 
             int resumed = _pipelineManager.ResumeHardwareWaitJobs(job =>
             {
+                if (job.MultiPeerProfile != null)
+                {
+                    int onlineCount = job.MultiPeerProfile.PeerFolders.Count(Directory.Exists);
+                    return onlineCount >= 2;
+                }
+
                 job.SideA = _volumeManager.ResolvePathBySerial(job.SideA, job.SideAVolumeSerial);
                 job.SideB = _volumeManager.ResolvePathBySerial(job.SideB, job.SideBVolumeSerial);
                 string? rootA = Path.GetPathRoot(job.SideA);
@@ -254,6 +278,32 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
+        public void ReorderVolumes(string sourceHybridKey, string targetHybridKey)
+        {
+            if (string.IsNullOrWhiteSpace(sourceHybridKey) ||
+                string.IsNullOrWhiteSpace(targetHybridKey) ||
+                string.Equals(sourceHybridKey, targetHybridKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            int fromIndex = -1;
+            int toIndex = -1;
+            for (int i = 0; i < ActiveVolumes.Count; i++)
+            {
+                if (string.Equals(ActiveVolumes[i].HybridKey, sourceHybridKey, StringComparison.OrdinalIgnoreCase))
+                    fromIndex = i;
+                if (string.Equals(ActiveVolumes[i].HybridKey, targetHybridKey, StringComparison.OrdinalIgnoreCase))
+                    toIndex = i;
+            }
+
+            if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex)
+                return;
+
+            ActiveVolumes.Move(fromIndex, toIndex);
+            _volumeManager.SaveVolumeSortOrder(ActiveVolumes.ToList());
+        }
+
         private void UpdateVolumeBusyLocks()
         {
             foreach (var drive in ActiveVolumes)
@@ -269,45 +319,39 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             foreach (var p in SavedProfiles)
             {
-                string resolvedSource = VolumeManager.RemapPathRoot(p.SourceFolder, p.SourceVolumeSerial, active);
-                if (!string.Equals(resolvedSource, p.SourceFolder, StringComparison.OrdinalIgnoreCase))
-                {
-                    p.SourceFolder = resolvedSource;
-                    anyRemapped = true;
-                }
+                p.EnsurePeersMigrated();
+                bool changed = false;
+                var updatedPeers = new List<string>();
+                var updatedSerials = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-                bool destChanged = false;
-                var updatedDests = new List<string>();
-                var updatedSerialMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var dest in p.DestinationFolders)
+                foreach (var peer in p.PeerFolders)
                 {
-                    p.DestinationVolumeSerials.TryGetValue(dest, out string? serial);
-                    string resolvedDest = VolumeManager.RemapPathRoot(dest, serial, active);
-                    if (!string.Equals(resolvedDest, dest, StringComparison.OrdinalIgnoreCase))
+                    p.PeerVolumeSerials.TryGetValue(peer, out string? serial);
+                    string resolved = VolumeManager.RemapPathRoot(peer, serial, active);
+                    if (!string.Equals(resolved, peer, StringComparison.OrdinalIgnoreCase))
                     {
-                        destChanged = true;
+                        changed = true;
                         anyRemapped = true;
                     }
-                    updatedDests.Add(resolvedDest);
+                    updatedPeers.Add(resolved);
                     if (!string.IsNullOrWhiteSpace(serial))
                     {
-                        updatedSerialMap[resolvedDest] = serial;
+                        updatedSerials[resolved] = serial;
                     }
                 }
 
-                if (destChanged)
+                if (changed)
                 {
-                    p.DestinationFolders = updatedDests;
-                    p.DestinationVolumeSerials = updatedSerialMap;
-                    p.NotifyDestinationsChanged();
+                    p.PeerFolders = updatedPeers;
+                    p.PeerVolumeSerials = updatedSerials;
                 }
+                p.RefreshComputedStatuses();
             }
 
             if (anyRemapped)
             {
                 _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
-                ShowProfilesBanner("Remapped profile paths automatically via hardware drive serials.");
+                ShowProfilesBanner("Remapped profile paths automatically via hardware drive IDs.");
             }
         }
 
@@ -324,7 +368,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (volume == null) return;
             _volumeManager.UpdateCustomLabel(volume, volume.CustomLabel);
             volume.IsEditingLabel = false;
-            ShowHardwareBanner($"Saved label for {volume.LastKnownLetter}");
+            ShowHardwareBanner($"Saved nickname for {volume.LastKnownLetter}");
         }
 
         [RelayCommand]
@@ -332,50 +376,49 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (volume == null) return;
 
-            if (volume.IsSystemDrive)
+            if (!volume.CanEject)
             {
-                ShowHardwareBanner("System boot drive cannot be ejected.");
+                ShowHardwareBanner($"{volume.LastKnownLetter} cannot be ejected right now.");
                 return;
             }
 
-            if (_pipelineManager.IsDriveRootInUse(volume.LastKnownLetter))
-            {
-                ShowHardwareBanner($"{volume.LastKnownLetter} is locked by an active transfer.");
-                return;
-            }
-
-            // Stop any active Watchdogs pointing to this drive before locking the volume
             string normRoot = volume.LastKnownLetter.TrimEnd('\\') + "\\";
-            foreach (var p in SavedProfiles.Where(p => p.IsWatchdogActive && p.SourceFolder.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase)))
+            foreach (var p in SavedProfiles.Where(p => p.IsWatchdogActive && p.PeerFolders.Any(f => f.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))))
             {
                 _watchdogManager.StopWatchdog(p.SyncID);
                 p.IsWatchdogActive = false;
             }
 
-            ShowHardwareBanner($"Flushing caches & dismounting {volume.LastKnownLetter}...");
+            ShowHardwareBanner($"Flushing caches & safely removing {volume.LastKnownLetter}...");
             string letter = volume.LastKnownLetter;
 
-            bool ejected = await Task.Run(() => _safeEjector.DismountVolume(letter));
-            if (ejected)
-            {
-                ShowHardwareBanner($"Safely dismounted {letter} — safe to unplug.");
-                RefreshHardwareStatus();
-            }
-            else
-            {
-                ShowHardwareBanner($"Could not lock {letter} (close open files or run as Admin for fixed drives).");
-            }
+            var result = await Task.Run(() => _safeEjector.EjectVolume(letter));
+            ShowHardwareBanner(result.Message);
+
+            await Task.Delay(400);
+            RefreshHardwareStatus();
+            foreach (var p in SavedProfiles) p.RefreshComputedStatuses();
         }
 
-        // --- PROFILE MANAGEMENT COMMANDS ---
+        // --- INLINE SYNC PROFILE MANAGEMENT & DRY-RUN COMMANDS ---
         private void LoadSavedProfiles()
         {
             var profiles = _stateManager.LoadSyncProfiles();
+            bool migrated = false;
             SavedProfiles.Clear();
             foreach (var p in profiles)
             {
+                int before = p.PeerFolders.Count;
+                p.EnsurePeersMigrated();
+                if (before == 0 && p.PeerFolders.Count > 0) migrated = true;
                 p.IsWatchdogActive = _watchdogManager.IsWatching(p.SyncID);
+                p.RefreshComputedStatuses();
                 SavedProfiles.Add(p);
+            }
+
+            if (migrated)
+            {
+                _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
             }
         }
 
@@ -383,44 +426,236 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void StartNewProfile()
         {
             ResetProfileBuilderForm();
-            RequestOpenProfileBuilder?.Invoke();
+            NavigateTo("Profiles");
+            ShowProfilesSubView("Editor");
         }
 
         [RelayCommand]
         private void EditProfile(SyncProfile? profile)
         {
             if (profile == null) return;
+            profile.EnsurePeersMigrated();
 
             _editingProfileId = profile.SyncID;
-            ProfileBuilderTitle = "EDIT SYNC PROFILE";
-            ProfileBuilderSaveText = "Save Changes";
+            ProfileBuilderTitle = "EDIT MULTI-FOLDER SYNC PROFILE";
+            ProfileBuilderSaveText = "Save Profile Changes";
             ClearBuilderValidation();
 
             ProfileName = profile.Name;
-            SourceFolderPath = profile.SourceFolder;
-            DestinationPaths.Clear();
-            foreach (var dest in profile.DestinationFolders)
+            EditorPeerPaths.Clear();
+            foreach (var peer in profile.PeerFolders)
             {
-                DestinationPaths.Add(dest);
+                EditorPeerPaths.Add(peer);
             }
 
             SelectedVerificationMode = MatchVerificationOption(profile.VerificationMode);
             SelectedProxyMode = MatchProxyOption(profile.ProxyMode);
             CustomIgnorePatterns = profile.Ignore ?? string.Empty;
 
-            RequestOpenProfileBuilder?.Invoke();
+            NavigateTo("Profiles");
+            ShowProfilesSubView("Editor");
+        }
+
+        [RelayCommand]
+        private void CancelProfileEditor()
+        {
+            ResetProfileBuilderForm();
+            ShowProfilesSubView("List");
+        }
+
+        public void AddPeerFolderToEditor(string? rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return;
+
+            try
+            {
+                string candidate = Path.GetFullPath(rawPath.Trim());
+                // If user dropped a file instead of a folder, resolve its parent folder
+                if (File.Exists(candidate))
+                {
+                    candidate = Path.GetDirectoryName(candidate) ?? candidate;
+                }
+
+                // Keep trailing backslash on drive roots like "E:\", trim on regular subfolders
+                string? root = Path.GetPathRoot(candidate);
+                if (!string.Equals(candidate, root, StringComparison.OrdinalIgnoreCase))
+                {
+                    candidate = Path.TrimEndingDirectorySeparator(candidate);
+                }
+
+                if (!EditorPeerPaths.Any(existing => string.Equals(existing, candidate, StringComparison.OrdinalIgnoreCase)))
+                {
+                    EditorPeerPaths.Add(candidate);
+                    ClearBuilderValidation();
+                }
+            }
+            catch (Exception ex)
+            {
+                SetBuilderValidation($"Could not add '{rawPath}': {ex.Message}");
+            }
+        }
+
+        [RelayCommand]
+        private void RemovePeerFolder(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var match = EditorPeerPaths.FirstOrDefault(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            if (match != null)
+            {
+                EditorPeerPaths.Remove(match);
+            }
+        }
+
+        [RelayCommand]
+        private void SaveSyncProfile()
+        {
+            ClearBuilderValidation();
+
+            string trimmedName = ProfileName?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(trimmedName))
+            {
+                SetBuilderValidation("Please enter a profile name.");
+                return;
+            }
+
+            if (EditorPeerPaths.Count < 2)
+            {
+                SetBuilderValidation("Please add at least 2 folders or drives to synchronize together.");
+                return;
+            }
+
+            var cleanedPeers = EditorPeerPaths.ToList();
+            for (int i = 0; i < cleanedPeers.Count; i++)
+            {
+                for (int j = i + 1; j < cleanedPeers.Count; j++)
+                {
+                    if (MasterSyncController.ArePathsOverlapping(cleanedPeers[i], cleanedPeers[j]))
+                    {
+                        SetBuilderValidation($"'{cleanedPeers[i]}' and '{cleanedPeers[j]}' overlap (one folder is nested inside the other).");
+                        return;
+                    }
+                }
+            }
+
+            var peerSerials = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var peer in cleanedPeers)
+            {
+                string s = _volumeManager.GetSerialForPath(peer);
+                if (!string.IsNullOrWhiteSpace(s))
+                {
+                    peerSerials[peer] = s;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(_editingProfileId))
+            {
+                var existing = SavedProfiles.FirstOrDefault(p => p.SyncID == _editingProfileId);
+                if (existing != null)
+                {
+                    bool wasWatching = _watchdogManager.IsWatching(existing.SyncID);
+                    if (wasWatching) _watchdogManager.StopWatchdog(existing.SyncID);
+
+                    existing.Name = trimmedName;
+                    existing.PeerFolders = cleanedPeers;
+                    existing.PeerVolumeSerials = peerSerials;
+                    existing.SourceFolder = string.Empty;
+                    existing.DestinationFolders = new List<string>();
+                    existing.VerificationMode = SelectedVerificationMode;
+                    existing.ProxyMode = SelectedProxyMode;
+                    existing.Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty;
+                    existing.RefreshComputedStatuses();
+
+                    _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
+
+                    if (wasWatching)
+                    {
+                        var appSettings = _stateManager.LoadSettings();
+                        var ignores = ScannerOptions.ParseCsvList(appSettings.GlobalIgnores, existing.Ignore);
+                        existing.IsWatchdogActive = _watchdogManager.ToggleWatchdog(existing, ignores);
+                    }
+
+                    ShowProfilesBanner($"Updated multi-folder profile '{existing.Name}'.");
+                    ResetProfileBuilderForm();
+                    ShowProfilesSubView("List");
+                    return;
+                }
+            }
+
+            var newProfile = new SyncProfile
+            {
+                Name = trimmedName,
+                PeerFolders = cleanedPeers,
+                PeerVolumeSerials = peerSerials,
+                VerificationMode = SelectedVerificationMode,
+                ProxyMode = SelectedProxyMode,
+                Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty,
+                HashRetries = 3
+            };
+
+            SavedProfiles.Add(newProfile);
+            _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
+            ShowProfilesBanner($"Created multi-folder profile '{newProfile.Name}'.");
+
+            ResetProfileBuilderForm();
+            ShowProfilesSubView("List");
+        }
+
+        // --- DRY RUN PREVIEW WORKFLOW ---
+
+        [RelayCommand]
+        private async Task AnalyzeDryRunAsync(SyncProfile? profile)
+        {
+            if (profile == null || IsAnalyzingDryRun) return;
+
+            RemapSavedProfilesToActiveVolumes();
+            profile.RefreshComputedStatuses();
+
+            IsAnalyzingDryRun = true;
+            ShowProfilesBanner($"Scanning folders for '{profile.Name}' (Dry Run)...");
+
+            try
+            {
+                var plan = await Task.Run(() => _multiSyncEngine.BuildSyncPlan(profile));
+                ActiveDryRunProfile = profile;
+                ActiveDryRunPlan = plan;
+                ShowProfilesSubView("DryRun");
+                ShowProfilesBanner($"Dry-run ready for '{profile.Name}'.");
+            }
+            finally
+            {
+                IsAnalyzingDryRun = false;
+            }
+        }
+
+        [RelayCommand]
+        private void CloseDryRunPreview()
+        {
+            ActiveDryRunPlan = null;
+            ActiveDryRunProfile = null;
+            ShowProfilesSubView("List");
+        }
+
+        [RelayCommand]
+        private void ExecuteApprovedDryRun()
+        {
+            if (ActiveDryRunProfile == null || ActiveDryRunPlan == null || !ActiveDryRunPlan.CanExecute)
+                return;
+
+            EnqueueMultiFolderSync(ActiveDryRunProfile, ActiveDryRunPlan);
+            CloseDryRunPreview();
         }
 
         [RelayCommand]
         private void ToggleWatchdog(SyncProfile? profile)
         {
             if (profile == null) return;
+            profile.EnsurePeersMigrated();
 
             if (!_watchdogManager.IsWatching(profile.SyncID) &&
-                (string.IsNullOrWhiteSpace(profile.SourceFolder) || !Directory.Exists(profile.SourceFolder)))
+                profile.PeerFolders.Count(Directory.Exists) == 0)
             {
                 profile.IsWatchdogActive = false;
-                ShowProfilesBanner($"Cannot start Watchdog for '{profile.Name}': Source folder '{profile.SourceFolder}' is offline.");
+                ShowProfilesBanner($"Cannot start Watchdog for '{profile.Name}': No peer folders are currently online.");
                 return;
             }
 
@@ -431,7 +666,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             profile.IsWatchdogActive = isNowWatching;
 
             ShowProfilesBanner(isNowWatching
-                ? $"Watchdog ON for '{profile.Name}' — monitoring '{profile.SourceFolder}' (5s settle delay)."
+                ? $"Watchdog ON for '{profile.Name}' — monitoring all online folders (5s settle delay)."
                 : $"Watchdog OFF for '{profile.Name}'.");
         }
 
@@ -451,48 +686,40 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private void SyncNow(SyncProfile? profile)
         {
-            if (profile == null || string.IsNullOrWhiteSpace(profile.SourceFolder) || profile.DestinationFolders.Count == 0)
-                return;
+            if (profile == null) return;
+            EnqueueMultiFolderSync(profile, precomputedPlan: null);
+        }
 
+        private void EnqueueMultiFolderSync(SyncProfile profile, MultiSyncPlan? precomputedPlan)
+        {
             RemapSavedProfilesToActiveVolumes();
+            profile.EnsurePeersMigrated();
+            profile.RefreshComputedStatuses();
 
-            if (!Directory.Exists(profile.SourceFolder))
+            int onlineCount = profile.PeerFolders.Count(Directory.Exists);
+            if (onlineCount < 2)
             {
-                ShowProfilesBanner($"Cannot sync '{profile.Name}': Source folder '{profile.SourceFolder}' is not accessible.");
+                ShowProfilesBanner($"Cannot sync '{profile.Name}': At least 2 folders must be online ({onlineCount} of {profile.PeerFolders.Count} online).");
                 return;
             }
 
             HasActiveTransfer = true;
 
-            foreach (var destination in profile.DestinationFolders)
+            var job = new SyncJob
             {
-                profile.DestinationVolumeSerials.TryGetValue(destination, out string? destSerial);
-                if (string.IsNullOrWhiteSpace(destSerial))
-                {
-                    destSerial = _volumeManager.GetSerialForPath(destination);
-                }
+                Name = $"{profile.Name} ({onlineCount} folders • Smart Mirror)",
+                MultiPeerProfile = profile,
+                PrecomputedPlan = precomputedPlan,
+                ProjectName = ActiveProjectName,
+                ShootDay = ActiveShootDay,
+                VerificationMode = profile.VerificationMode,
+                ProxyMode = profile.ProxyMode,
+                Ignore = profile.Ignore,
+                HashRetries = profile.HashRetries > 0 ? profile.HashRetries : 3,
+                Status = SyncJobStatus.Queued
+            };
 
-                var job = new SyncJob
-                {
-                    Name = $"{profile.Name} ➔ {destination}",
-                    SideA = profile.SourceFolder,
-                    SideB = destination,
-                    SideAVolumeSerial = !string.IsNullOrWhiteSpace(profile.SourceVolumeSerial)
-                        ? profile.SourceVolumeSerial
-                        : _volumeManager.GetSerialForPath(profile.SourceFolder),
-                    SideBVolumeSerial = destSerial ?? string.Empty,
-                    ProjectName = ActiveProjectName,
-                    ShootDay = ActiveShootDay,
-                    VerificationMode = profile.VerificationMode,
-                    ProxyMode = profile.ProxyMode,
-                    Ignore = profile.Ignore,
-                    HashRetries = profile.HashRetries > 0 ? profile.HashRetries : 3,
-                    Status = SyncJobStatus.Queued
-                };
-
-                _pipelineManager.Enqueue(job);
-            }
-
+            _pipelineManager.Enqueue(job);
             RefreshPipelineUI();
             UpdateVolumeBusyLocks();
         }
@@ -512,6 +739,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             else
             {
                 _pauseGate.Resume();
+                PauseButtonText = "⏸ Resume";
                 PauseButtonText = "⏸ Pause";
                 CurrentActionText = "Resuming...";
             }
@@ -574,9 +802,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         CurrentJob = job;
                         CurrentJobProgress = 0;
                         CurrentJobSpeed = "Calculating...";
-                        CurrentJobData = "Scanning folder tree...";
-                        CurrentActionText = "Scanning deltas:";
-                        CurrentActiveFile = job.SideA;
+                        CurrentJobData = "Comparing folder trees...";
+                        CurrentActionText = "Analyzing deltas:";
+                        CurrentActiveFile = job.Name;
                         IsTransferPaused = false;
                         PauseButtonText = "⏸ Pause";
                         UpdateVolumeBusyLocks();
@@ -584,17 +812,42 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                     var cts = new System.Threading.CancellationTokenSource();
                     _activeTransferCts = cts;
+                    string? suppressedProfileId = job.MultiPeerProfile?.SyncID;
+                    _watchdogManager.SetSyncSuppression(suppressedProfileId, true);
 
                     try
                     {
-                        await syncController.ExecuteJobAsync(
-                            job,
-                            progress,
-                            cts.Token,
-                            _pauseGate);
+                        if (job.MultiPeerProfile != null)
+                        {
+                            bool ok = await _multiSyncEngine.ExecuteSyncPlanAsync(
+                                job.MultiPeerProfile,
+                                job.PrecomputedPlan,
+                                progress,
+                                cts.Token,
+                                _pauseGate);
+                            job.Status = ok ? SyncJobStatus.Completed : SyncJobStatus.Failed;
+                        }
+                        else
+                        {
+                            await syncController.ExecuteJobAsync(
+                                job,
+                                progress,
+                                cts.Token,
+                                _pauseGate);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        job.Status = SyncJobStatus.Cancelled;
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[Pipeline Error] {ex.Message}");
+                        job.Status = SyncJobStatus.Failed;
                     }
                     finally
                     {
+                        _watchdogManager.SetSyncSuppression(suppressedProfileId, false);
                         _pauseGate.Resume();
                         _activeTransferCts = null;
                         cts.Dispose();
@@ -651,145 +904,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
-        // --- PROFILE BUILDER SAVE & SERIAL CAPTURE ---
-
-        public bool TrySaveSyncProfile()
-        {
-            ClearBuilderValidation();
-
-            string trimmedName = ProfileName?.Trim() ?? string.Empty;
-            string trimmedSource = SourceFolderPath?.Trim() ?? string.Empty;
-
-            if (string.IsNullOrWhiteSpace(trimmedName))
-            {
-                SetBuilderValidation("Please enter a profile name.");
-                return false;
-            }
-
-            if (string.IsNullOrWhiteSpace(trimmedSource))
-            {
-                SetBuilderValidation("Please select a source folder.");
-                return false;
-            }
-
-            if (DestinationPaths.Count == 0)
-            {
-                SetBuilderValidation("Please add at least one destination target folder.");
-                return false;
-            }
-
-            foreach (var dest in DestinationPaths)
-            {
-                try
-                {
-                    if (MasterSyncController.ArePathsOverlapping(trimmedSource, dest))
-                    {
-                        SetBuilderValidation($"Source and target '{dest}' cannot be identical or nested inside one another.");
-                        return false;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    SetBuilderValidation($"Invalid folder path '{dest}': {ex.Message}");
-                    return false;
-                }
-            }
-
-            string sourceSerial = _volumeManager.GetSerialForPath(trimmedSource);
-            var destSerials = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var dest in DestinationPaths)
-            {
-                string s = _volumeManager.GetSerialForPath(dest);
-                if (!string.IsNullOrWhiteSpace(s))
-                {
-                    destSerials[dest] = s;
-                }
-            }
-
-            if (!string.IsNullOrEmpty(_editingProfileId))
-            {
-                var existing = SavedProfiles.FirstOrDefault(p => p.SyncID == _editingProfileId);
-                if (existing != null)
-                {
-                    bool wasWatching = _watchdogManager.IsWatching(existing.SyncID);
-                    if (wasWatching)
-                    {
-                        _watchdogManager.StopWatchdog(existing.SyncID);
-                    }
-
-                    existing.Name = trimmedName;
-                    existing.SourceFolder = trimmedSource;
-                    existing.SourceVolumeSerial = sourceSerial;
-                    existing.DestinationFolders = DestinationPaths.ToList();
-                    existing.DestinationVolumeSerials = destSerials;
-                    existing.VerificationMode = SelectedVerificationMode;
-                    existing.ProxyMode = SelectedProxyMode;
-                    existing.Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty;
-                    existing.NotifyDestinationsChanged();
-
-                    _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
-
-                    if (wasWatching && Directory.Exists(existing.SourceFolder))
-                    {
-                        var appSettings = _stateManager.LoadSettings();
-                        var ignores = ScannerOptions.ParseCsvList(appSettings.GlobalIgnores, existing.Ignore);
-                        existing.IsWatchdogActive = _watchdogManager.ToggleWatchdog(existing, ignores);
-                    }
-                    else
-                    {
-                        existing.IsWatchdogActive = false;
-                    }
-
-                    ShowProfilesBanner($"Updated profile '{existing.Name}'.");
-                    ResetProfileBuilderForm();
-                    return true;
-                }
-            }
-
-            var newProfile = new SyncProfile
-            {
-                Name = trimmedName,
-                SourceFolder = trimmedSource,
-                SourceVolumeSerial = sourceSerial,
-                DestinationFolders = DestinationPaths.ToList(),
-                DestinationVolumeSerials = destSerials,
-                VerificationMode = SelectedVerificationMode,
-                ProxyMode = SelectedProxyMode,
-                Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty,
-                HashRetries = 3
-            };
-
-            SavedProfiles.Add(newProfile);
-            _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
-            ShowProfilesBanner($"Created profile '{newProfile.Name}'.");
-
-            ResetProfileBuilderForm();
-            return true;
-        }
-
-        [RelayCommand]
-        private void SaveSyncProfile() => TrySaveSyncProfile();
-
-        [RelayCommand]
-        private void RemoveDestination(string path)
-        {
-            if (DestinationPaths.Contains(path))
-            {
-                DestinationPaths.Remove(path);
-            }
-        }
-
         public void ResetProfileBuilderForm()
         {
             var settings = _stateManager.LoadSettings();
             _editingProfileId = null;
-            ProfileBuilderTitle = "NEW SYNC PROFILE";
+            ProfileBuilderTitle = "NEW MULTI-FOLDER SYNC PROFILE";
             ProfileBuilderSaveText = "Save Sync Profile";
             ClearBuilderValidation();
+            IsDropZoneHighlighted = false;
 
-            ProfileName = "New Camera Offload";
-            SourceFolderPath = string.Empty;
-            DestinationPaths.Clear();
+            ProfileName = "New Multi-Folder Sync";
+            EditorPeerPaths.Clear();
             SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
             SelectedProxyMode = "Standard (Sync Everything)";
             CustomIgnorePatterns = string.Empty;

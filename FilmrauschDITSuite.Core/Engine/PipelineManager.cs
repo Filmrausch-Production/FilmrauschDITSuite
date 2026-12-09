@@ -179,6 +179,13 @@ namespace FilmrauschDITSuite.Core.Engine
 
         private static bool JobTouchesRoot(SyncJob job, string normalizedDriveRoot)
         {
+            if (job.MultiPeerProfile != null)
+            {
+                return job.MultiPeerProfile.PeerFolders.Any(p =>
+                    !string.IsNullOrWhiteSpace(p) &&
+                    p.StartsWith(normalizedDriveRoot, StringComparison.OrdinalIgnoreCase));
+            }
+
             return (!string.IsNullOrWhiteSpace(job.SideA) && job.SideA.StartsWith(normalizedDriveRoot, StringComparison.OrdinalIgnoreCase)) ||
                    (!string.IsNullOrWhiteSpace(job.SideB) && job.SideB.StartsWith(normalizedDriveRoot, StringComparison.OrdinalIgnoreCase));
         }
@@ -186,8 +193,16 @@ namespace FilmrauschDITSuite.Core.Engine
         private static bool IsSameTargetPair(SyncJob? existing, SyncJob incoming)
         {
             if (existing == null) return false;
+            if (existing.MultiPeerProfile != null && incoming.MultiPeerProfile != null)
+            {
+                return string.Equals(existing.MultiPeerProfile.SyncID, incoming.MultiPeerProfile.SyncID, StringComparison.OrdinalIgnoreCase);
+            }
+
             if (string.Equals(existing.Name, incoming.Name, StringComparison.OrdinalIgnoreCase))
                 return true;
+
+            if (string.IsNullOrWhiteSpace(existing.SideA) || string.IsNullOrWhiteSpace(incoming.SideA))
+                return false;
 
             try
             {

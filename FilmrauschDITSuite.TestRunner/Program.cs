@@ -189,6 +189,67 @@ namespace FilmrauschDITSuite.TestRunner
                 Assert(resumedCount == 1 && pm.GetQueueSnapshot()[0].Status == SyncJobStatus.Queued, "Hardware_Wait job did not resume.");
                 Console.WriteLine("PASS");
 
+                // TEST 6: 3-Folder N-Way Smart Mirror (Newer Wins, Real Deletion via Baseline & Local Move)
+                Console.Write("[6/7] Verifying 3-folder Smart Mirror (newer-wins, real delete, local move, dry-run)... ");
+                string peer1 = Path.Combine(testRoot, "Peer_RAID");
+                string peer2 = Path.Combine(testRoot, "Peer_ShuttleA");
+                string peer3 = Path.Combine(testRoot, "Peer_ShuttleB");
+                Directory.CreateDirectory(peer1);
+                Directory.CreateDirectory(peer2);
+                Directory.CreateDirectory(peer3);
+
+                File.WriteAllText(Path.Combine(peer1, "edit.drp"), "v1_old");
+                File.SetLastWriteTimeUtc(Path.Combine(peer1, "edit.drp"), DateTime.UtcNow.AddMinutes(-10));
+                File.WriteAllText(Path.Combine(peer2, "edit.drp"), "v2_newer_updated");
+                File.SetLastWriteTimeUtc(Path.Combine(peer2, "edit.drp"), DateTime.UtcNow);
+                File.WriteAllText(Path.Combine(peer1, "to_delete_later.txt"), "will be deleted in round 2");
+                WriteRandomFile(Path.Combine(peer3, "big_clip.braw"), 128 * 1024); // 128KB for Move test
+
+                var multiProfile = new SyncProfile
+                {
+                    Name = "3-Way Project Sync",
+                    PeerFolders = new List<string> { peer1, peer2, peer3 },
+                    VerificationMode = "xxHash64 (Ultra-Fast Camera Standard)"
+                };
+
+                var multiEngine = new MultiFolderSyncEngine();
+                var round1DryRun = multiEngine.BuildSyncPlan(multiProfile);
+                Assert(round1DryRun.CanExecute, $"Round 1 dry-run failed: {round1DryRun.ErrorMessage}");
+                bool r1Ok = await multiEngine.ExecuteSyncPlanAsync(multiProfile, round1DryRun);
+                Assert(r1Ok, "Round 1 multi-sync execution failed.");
+
+                // Verify newer-file-wins copied v2_newer_updated to BOTH peer1 and peer3!
+                Assert(File.ReadAllText(Path.Combine(peer1, "edit.drp")) == "v2_newer_updated", "Peer 1 did not receive newer edit.drp!");
+                Assert(File.ReadAllText(Path.Combine(peer3, "edit.drp")) == "v2_newer_updated", "Peer 3 did not receive newer edit.drp!");
+                Assert(File.Exists(Path.Combine(peer2, "to_delete_later.txt")) && File.Exists(Path.Combine(peer3, "to_delete_later.txt")), "to_delete_later.txt did not propagate!");
+                Assert(File.Exists(Path.Combine(peer1, "big_clip.braw")) && File.Exists(Path.Combine(peer2, "big_clip.braw")), "big_clip.braw did not propagate!");
+
+                // Round 2: Delete 'to_delete_later.txt' on Peer 2, AND rename 'big_clip.braw' -> 'Selects\big_clip.braw' on Peer 1!
+                File.Delete(Path.Combine(peer2, "to_delete_later.txt"));
+                Directory.CreateDirectory(Path.Combine(peer1, "Selects"));
+                File.Move(Path.Combine(peer1, "big_clip.braw"), Path.Combine(peer1, "Selects", "big_clip.braw"));
+
+                var round2DryRun = multiEngine.BuildSyncPlan(multiProfile);
+                Assert(round2DryRun.DeleteCount == 2, $"Expected 2 mirrored deletions (on Peer 1 & Peer 3), got {round2DryRun.DeleteCount}");
+                Assert(round2DryRun.MoveCount == 2, $"Expected 2 local moves (on Peer 2 & Peer 3), got {round2DryRun.MoveCount}");
+
+                bool r2Ok = await multiEngine.ExecuteSyncPlanAsync(multiProfile, round2DryRun);
+                Assert(r2Ok, "Round 2 multi-sync failed.");
+                Assert(!File.Exists(Path.Combine(peer1, "to_delete_later.txt")) && !File.Exists(Path.Combine(peer3, "to_delete_later.txt")), "Real mirrored deletion failed!");
+                Assert(File.Exists(Path.Combine(peer2, "Selects", "big_clip.braw")) && !File.Exists(Path.Combine(peer2, "big_clip.braw")), "Local move on Peer 2 failed!");
+                Assert(File.Exists(Path.Combine(peer3, "Selects", "big_clip.braw")) && !File.Exists(Path.Combine(peer3, "big_clip.braw")), "Local move on Peer 3 failed!");
+                Console.WriteLine("PASS");
+
+                // TEST 7: Live Hardware Bay Volume Enumeration (verifies all mounted drives incl. virtual Google Drives)
+                Console.Write("[7/7] Verifying live VolumeManager enumeration & BusType ejectable flags... ");
+                var vm = new VolumeManager();
+                var activeVols = vm.GetActiveDrives();
+                int osMountCount = DriveInfo.GetDrives().Count(d => d.IsReady && d.DriveType != DriveType.CDRom);
+                Assert(activeVols.Count == osMountCount, $"Expected {osMountCount} volumes, but VolumeManager returned {activeVols.Count}!");
+                Assert(activeVols.All(v => !(v.IsSystemDrive && v.CanEject)), "System drive must never show CanEject!");
+                Assert(activeVols.All(v => !(v.IsVirtualDrive && v.CanEject)), "Virtual/Cloud drives must never show CanEject!");
+                Console.WriteLine($"PASS ({activeVols.Count} volumes detected: {string.Join(", ", activeVols.Select(v => $"{v.LastKnownLetter}[Eject={v.CanEject},Virt={v.IsVirtualDrive}]"))})");
+
                 // TEST 6: Watchdog Debounce Check
                 if (!ciMode)
                 {
