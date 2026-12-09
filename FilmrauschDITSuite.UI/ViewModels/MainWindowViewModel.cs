@@ -507,6 +507,36 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
+        private void OpenFolderInExplorer(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            try
+            {
+                string fullPath = Path.GetFullPath(path);
+                if (!Directory.Exists(fullPath))
+                {
+                    ShowProfilesBanner($"Cannot open '{fullPath}': folder is currently offline or does not exist.");
+                    return;
+                }
+
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = OperatingSystem.IsWindows() ? "explorer.exe"
+                        : OperatingSystem.IsMacOS() ? "open"
+                        : "xdg-open",
+                    UseShellExecute = false
+                };
+                psi.ArgumentList.Add(fullPath);
+                System.Diagnostics.Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                ShowProfilesBanner($"Could not open folder: {ex.Message}");
+            }
+        }
+
+        [RelayCommand]
         private void SaveSyncProfile()
         {
             ClearBuilderValidation();
