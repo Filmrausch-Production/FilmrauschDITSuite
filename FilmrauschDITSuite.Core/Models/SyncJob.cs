@@ -1,4 +1,4 @@
-﻿namespace FilmrauschDITSuite.Core.Models
+namespace FilmrauschDITSuite.Core.Models
 {
     public enum SyncJobStatus
     {
