@@ -23,15 +23,48 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly SafeEjector _safeEjector = new();
         private readonly MultiFolderSyncEngine _multiSyncEngine = new();
         private readonly AsyncPauseGate _pauseGate = new();
+        private readonly System.Timers.Timer _dateRolloverTimer;
+
         private string? _editingProfileId;
-        private bool _suppressContextAutoSave;
+        private string? _editingProjectId;
+        private DitProject? _previousActiveProject;
+        private bool _suppressShootDaySave;
 
         public event Action? RequestOpenSettings;
+        public event Action? RequestOpenProjectEditor;
 
-        // --- PRODUCTION CONTEXT (TOP BAR) ---
-        [ObservableProperty] private string _activeProjectName = "Untitled Production";
-        [ObservableProperty] private string _activeShootDay = "Day 01";
+        // --- PROJECTS & AUTO-INCREMENTING SHOOT DAY ---
+        [ObservableProperty] private ObservableCollection<DitProject> _projects = new();
+        [ObservableProperty] private DitProject? _activeProject;
+        [ObservableProperty] private decimal? _activeShootDayNumber = 1;
         [ObservableProperty] private string _operatorName = string.Empty;
+
+        [ObservableProperty] private string _shootDayRolloverNotice = string.Empty;
+        [ObservableProperty] private bool _hasShootDayRolloverNotice = false;
+        private int? _rolloverPreviousDay;
+
+        // --- PROJECT EDITOR MODAL PROPERTIES ---
+        [ObservableProperty] private string _projectEditorTitle = "NEW PRODUCTION PROJECT";
+        [ObservableProperty] private string _editProjectName = string.Empty;
+        [ObservableProperty] private decimal? _editProjectShootDay = 1;
+        [ObservableProperty] private string _editProjectProduction = string.Empty;
+        [ObservableProperty] private string _editProjectClient = string.Empty;
+        [ObservableProperty] private string _editProjectDirector = string.Empty;
+        [ObservableProperty] private string _editProjectDop = string.Empty;
+        [ObservableProperty] private string _editProjectOperator = string.Empty;
+        [ObservableProperty] private string _editProjectLogoPath = string.Empty;
+        [ObservableProperty] private string _editProjectNotes = string.Empty;
+        [ObservableProperty] private string _projectValidationError = string.Empty;
+        [ObservableProperty] private bool _hasProjectValidationError = false;
+        [ObservableProperty] private bool _canDeleteEditingProject = false;
+        [ObservableProperty]
+        private List<string> _projectWatchdogPolicyOptions = new()
+        {
+            "Use Global Setting (Default)",
+            "Always Keep Active in Background",
+            "Stop When Switching Away from Project"
+        };
+        [ObservableProperty] private string _editProjectWatchdogPolicyOption = "Use Global Setting (Default)";
 
         // --- HARDWARE BAY ---
         [ObservableProperty] private string _hardwareStatus = "Scanning for drives...";
@@ -45,13 +78,20 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _isReportsViewVisible = false;
         [ObservableProperty] private bool _isCloudViewVisible = false;
 
-        // --- SYNC PROFILES INLINE SUB-VIEWS (LIST vs INLINE EDITOR vs DRY-RUN PREVIEW) ---
+        // --- SYNC PROFILES INLINE SUB-VIEWS ---
         [ObservableProperty] private bool _isProfileListOpen = true;
         [ObservableProperty] private bool _isProfileEditorOpen = false;
         [ObservableProperty] private bool _isDryRunPreviewOpen = false;
 
-        // --- SAVED PROFILES & STATUS BANNER ---
-        [ObservableProperty] private ObservableCollection<SyncProfile> _savedProfiles = new();
+        // --- ALL SAVED PROFILES + GROUPED/FILTERED VIEWS (OPTION A) ---
+        private readonly List<SyncProfile> _allSyncProfiles = new();
+        [ObservableProperty] private ObservableCollection<SyncProfile> _projectSyncProfiles = new();
+        [ObservableProperty] private ObservableCollection<SyncProfile> _globalSyncProfiles = new();
+        [ObservableProperty] private string _profileScopeFilter = "All"; // "All" | "Project" | "Global"
+        [ObservableProperty] private bool _showProjectSyncSection = true;
+        [ObservableProperty] private bool _showGlobalSyncSection = true;
+        [ObservableProperty] private bool _hasNoProjectSyncs = true;
+        [ObservableProperty] private bool _hasNoGlobalSyncs = true;
         [ObservableProperty] private string _profilesStatusMessage = string.Empty;
         [ObservableProperty] private bool _hasProfilesStatusMessage = false;
 
@@ -65,10 +105,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _profileBuilderSaveText = "Save Sync Profile";
         [ObservableProperty] private string _profileValidationError = string.Empty;
         [ObservableProperty] private bool _hasProfileValidationError = false;
-        [ObservableProperty] private bool _isDropZoneHighlighted = false;
 
         [ObservableProperty] private string _profileName = "New Multi-Folder Sync";
         [ObservableProperty] private ObservableCollection<string> _editorPeerPaths = new();
+        [ObservableProperty]
+        private List<string> _editorScopeOptions = new()
+        {
+            "Link to Active Project",
+            "Global (Not connected to any project)"
+        };
+        [ObservableProperty] private string _selectedEditorScopeOption = "Link to Active Project";
         [ObservableProperty]
         private List<string> _verificationModes = new()
         {
@@ -88,7 +134,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _selectedProxyMode = "Standard (Sync Everything)";
         [ObservableProperty] private string _customIgnorePatterns = string.Empty;
 
-        // --- SMART FOOTER (PIPELINE & ACTIVE TRANSFER) ---
+        // --- SMART FOOTER (GLOBAL PIPELINE & ACTIVE TRANSFER) ---
         [ObservableProperty] private bool _hasActiveTransfer = false;
         [ObservableProperty] private bool _isPipelineVisible = false;
 
@@ -107,9 +153,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private System.Threading.CancellationTokenSource? _activeTransferCts;
 
         // --- GLOBAL SETTINGS MODAL PROPERTIES ---
-        [ObservableProperty] private string _settingsProjectName = "Untitled Production";
-        [ObservableProperty] private string _settingsShootDay = "Day 01";
         [ObservableProperty] private string _settingsOperatorName = string.Empty;
+        [ObservableProperty] private bool _settingsKeepWatchdogsOnSwitch = true;
         [ObservableProperty] private string _settingsDefaultHashAlgo = "xxHash64 (Ultra-Fast Camera Standard)";
         [ObservableProperty] private string _settingsHashRetries = "3";
         [ObservableProperty] private string _settingsGlobalIgnores = string.Empty;
@@ -122,7 +167,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _stateManager = new StateManager();
             _watchdogManager = new WatchdogManager();
 
-            LoadAppSettingsIntoContext();
+            LoadGlobalSettingsAndProjects();
 
             _pipelineManager.QueueChanged += () => Dispatcher.UIThread.Post(() =>
             {
@@ -140,7 +185,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    var profile = SavedProfiles.FirstOrDefault(p => p.SyncID == profileId);
+                    var profile = _allSyncProfiles.FirstOrDefault(p => p.SyncID == profileId);
                     if (profile != null)
                     {
                         ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
@@ -149,40 +194,339 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 });
             };
 
+            // Check once per minute for midnight calendar-date rollover so Shooting Day auto-increments live
+            _dateRolloverTimer = new System.Timers.Timer(60_000) { AutoReset = true };
+            _dateRolloverTimer.Elapsed += (_, _) => Dispatcher.UIThread.Post(CheckActiveProjectDateRollover);
+            _dateRolloverTimer.Start();
+
             RefreshHardwareStatus();
             LoadSavedProfiles();
             RemapSavedProfilesToActiveVolumes();
+            RebuildFilteredProfileLists();
             Task.Run(ProcessPipelineAsync);
         }
 
-        // --- PRODUCTION CONTEXT AUTO-SAVE ---
-        partial void OnActiveProjectNameChanged(string value) => PersistProductionContext();
-        partial void OnActiveShootDayChanged(string value) => PersistProductionContext();
+        // --- PROJECT LOADING, SWITCHING & AUTO-INCREMENTING SHOOT DAY ---
 
-        private void LoadAppSettingsIntoContext()
+        private void LoadGlobalSettingsAndProjects()
         {
             var settings = _stateManager.LoadSettings();
-            _suppressContextAutoSave = true;
+            OperatorName = settings.OperatorName ?? string.Empty;
+            SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
+
+            var loadedProjects = _stateManager.LoadProjects();
+            if (loadedProjects.Count == 0)
+            {
+                int migratedDay = 1;
+                if (!string.IsNullOrWhiteSpace(settings.ActiveShootDay))
+                {
+                    var digits = new string(settings.ActiveShootDay.Where(char.IsDigit).ToArray());
+                    if (int.TryParse(digits, out int parsed) && parsed >= 1) migratedDay = parsed;
+                }
+
+                var defaultProject = new DitProject
+                {
+                    Name = string.IsNullOrWhiteSpace(settings.ActiveProjectName) ? "Untitled Production" : settings.ActiveProjectName,
+                    ShootDayNumber = migratedDay,
+                    LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd"),
+                    DitOperator = settings.OperatorName ?? string.Empty
+                };
+                loadedProjects.Add(defaultProject);
+                _stateManager.SaveProjects(loadedProjects);
+            }
+
+            Projects.Clear();
+            foreach (var p in loadedProjects) Projects.Add(p);
+
+            var initial = Projects.FirstOrDefault(p => string.Equals(p.ProjectId, settings.ActiveProjectId, StringComparison.OrdinalIgnoreCase))
+                          ?? Projects[0];
+
+            ActiveProject = initial;
+        }
+
+        partial void OnActiveProjectChanged(DitProject? value)
+        {
+            if (value == null) return;
+
+            var oldProject = _previousActiveProject;
+            if (oldProject != null && !string.Equals(oldProject.ProjectId, value.ProjectId, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyProjectSwitchWatchdogPolicy(oldProject);
+            }
+
+            _previousActiveProject = value;
+            value.LastOpenedUtc = DateTime.UtcNow;
+
+            var settings = _stateManager.LoadSettings();
+            settings.ActiveProjectId = value.ProjectId;
+            settings.ActiveProjectName = value.Name;
+            settings.ActiveShootDay = value.ShootDayDisplay;
+            _stateManager.SaveSettings(settings);
+
+            _suppressShootDaySave = true;
             try
             {
-                ActiveProjectName = string.IsNullOrWhiteSpace(settings.ActiveProjectName) ? "Untitled Production" : settings.ActiveProjectName;
-                ActiveShootDay = string.IsNullOrWhiteSpace(settings.ActiveShootDay) ? "Day 01" : settings.ActiveShootDay;
-                OperatorName = settings.OperatorName ?? string.Empty;
-                SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
+                ActiveShootDayNumber = value.ShootDayNumber;
             }
             finally
             {
-                _suppressContextAutoSave = false;
+                _suppressShootDaySave = false;
+            }
+
+            CheckActiveProjectDateRollover();
+            RebuildFilteredProfileLists();
+        }
+
+        partial void OnActiveShootDayNumberChanged(decimal? value)
+        {
+            if (_suppressShootDaySave || ActiveProject == null || value == null) return;
+
+            int newDay = Math.Max(1, (int)Math.Round(value.Value));
+            if (ActiveProject.ShootDayNumber != newDay)
+            {
+                ActiveProject.ShootDayNumber = newDay;
+                ActiveProject.LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd");
+                _stateManager.SaveProjects(Projects.ToList());
+
+                var settings = _stateManager.LoadSettings();
+                settings.ActiveShootDay = ActiveProject.ShootDayDisplay;
+                _stateManager.SaveSettings(settings);
             }
         }
 
-        private void PersistProductionContext()
+        private void CheckActiveProjectDateRollover()
         {
-            if (_suppressContextAutoSave) return;
+            if (ActiveProject == null) return;
+
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            if (ActiveProject.CheckAndAutoIncrementShootDay(today, out int prevDay, out string prevDate))
+            {
+                _rolloverPreviousDay = prevDay;
+
+                _suppressShootDaySave = true;
+                try
+                {
+                    ActiveShootDayNumber = ActiveProject.ShootDayNumber;
+                }
+                finally
+                {
+                    _suppressShootDaySave = false;
+                }
+
+                _stateManager.SaveProjects(Projects.ToList());
+
+                var settings = _stateManager.LoadSettings();
+                settings.ActiveShootDay = ActiveProject.ShootDayDisplay;
+                _stateManager.SaveSettings(settings);
+
+                ShootDayRolloverNotice = $"New calendar day detected ({today:yyyy-MM-dd}) — Shooting Day for '{ActiveProject.Name}' automatically incremented from Day {prevDay:D2} ({prevDate}) to {ActiveProject.ShootDayDisplay}.";
+                HasShootDayRolloverNotice = true;
+            }
+        }
+
+        [RelayCommand]
+        private void UndoShootDayRollover()
+        {
+            if (ActiveProject != null && _rolloverPreviousDay.HasValue)
+            {
+                ActiveProject.ShootDayNumber = _rolloverPreviousDay.Value;
+                ActiveProject.LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd");
+                _suppressShootDaySave = true;
+                try { ActiveShootDayNumber = ActiveProject.ShootDayNumber; }
+                finally { _suppressShootDaySave = false; }
+
+                _stateManager.SaveProjects(Projects.ToList());
+            }
+            DismissShootDayRollover();
+        }
+
+        [RelayCommand]
+        private void DismissShootDayRollover()
+        {
+            HasShootDayRolloverNotice = false;
+            ShootDayRolloverNotice = string.Empty;
+            _rolloverPreviousDay = null;
+        }
+
+        private void ApplyProjectSwitchWatchdogPolicy(DitProject leavingProject)
+        {
             var settings = _stateManager.LoadSettings();
-            settings.ActiveProjectName = string.IsNullOrWhiteSpace(ActiveProjectName) ? "Untitled Production" : ActiveProjectName.Trim();
-            settings.ActiveShootDay = string.IsNullOrWhiteSpace(ActiveShootDay) ? "Day 01" : ActiveShootDay.Trim();
-            _stateManager.SaveSettings(settings);
+            bool shouldKeepActive = leavingProject.WatchdogPolicy switch
+            {
+                ProjectWatchdogSwitchPolicy.KeepActive => true,
+                ProjectWatchdogSwitchPolicy.StopOnSwitch => false,
+                _ => settings.KeepProjectWatchdogsActiveOnSwitch
+            };
+
+            if (shouldKeepActive) return;
+
+            int stopped = 0;
+            foreach (var p in _allSyncProfiles.Where(p => string.Equals(p.ProjectId, leavingProject.ProjectId, StringComparison.OrdinalIgnoreCase) && p.IsWatchdogActive))
+            {
+                _watchdogManager.StopWatchdog(p.SyncID);
+                p.IsWatchdogActive = false;
+                stopped++;
+            }
+
+            if (stopped > 0)
+            {
+                ShowProfilesBanner($"Stopped {stopped} Watchdog(s) from '{leavingProject.Name}' upon switching project.");
+            }
+        }
+
+        // --- PROJECT EDITOR COMMANDS ---
+
+        [RelayCommand]
+        private void StartNewProject()
+        {
+            _editingProjectId = null;
+            ProjectEditorTitle = "NEW PRODUCTION PROJECT";
+            CanDeleteEditingProject = false;
+            ClearProjectValidation();
+
+            EditProjectName = string.Empty;
+            EditProjectShootDay = 1;
+            EditProjectProduction = string.Empty;
+            EditProjectClient = string.Empty;
+            EditProjectDirector = string.Empty;
+            EditProjectDop = string.Empty;
+            EditProjectOperator = OperatorName;
+            EditProjectLogoPath = string.Empty;
+            EditProjectNotes = string.Empty;
+            EditProjectWatchdogPolicyOption = ProjectWatchdogPolicyOptions[0];
+
+            RequestOpenProjectEditor?.Invoke();
+        }
+
+        [RelayCommand]
+        private void EditActiveProject()
+        {
+            if (ActiveProject == null) return;
+
+            _editingProjectId = ActiveProject.ProjectId;
+            ProjectEditorTitle = $"PROJECT SETTINGS — {ActiveProject.Name}";
+            CanDeleteEditingProject = Projects.Count > 1;
+            ClearProjectValidation();
+
+            EditProjectName = ActiveProject.Name;
+            EditProjectShootDay = ActiveProject.ShootDayNumber;
+            EditProjectProduction = ActiveProject.ProductionCompany;
+            EditProjectClient = ActiveProject.Client;
+            EditProjectDirector = ActiveProject.Director;
+            EditProjectDop = ActiveProject.Cinematographer;
+            EditProjectOperator = ActiveProject.DitOperator;
+            EditProjectLogoPath = ActiveProject.CustomLogoPath;
+            EditProjectNotes = ActiveProject.Notes;
+            EditProjectWatchdogPolicyOption = ActiveProject.WatchdogPolicy switch
+            {
+                ProjectWatchdogSwitchPolicy.KeepActive => ProjectWatchdogPolicyOptions[1],
+                ProjectWatchdogSwitchPolicy.StopOnSwitch => ProjectWatchdogPolicyOptions[2],
+                _ => ProjectWatchdogPolicyOptions[0]
+            };
+
+            RequestOpenProjectEditor?.Invoke();
+        }
+
+        public bool TrySaveProjectEditor()
+        {
+            ClearProjectValidation();
+            string name = EditProjectName?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                ProjectValidationError = "Please enter a project name.";
+                HasProjectValidationError = true;
+                return false;
+            }
+
+            int dayNum = Math.Max(1, (int)Math.Round(EditProjectShootDay ?? 1));
+            var policy = EditProjectWatchdogPolicyOption == ProjectWatchdogPolicyOptions[1]
+                ? ProjectWatchdogSwitchPolicy.KeepActive
+                : EditProjectWatchdogPolicyOption == ProjectWatchdogPolicyOptions[2]
+                    ? ProjectWatchdogSwitchPolicy.StopOnSwitch
+                    : ProjectWatchdogSwitchPolicy.InheritGlobal;
+
+            if (!string.IsNullOrEmpty(_editingProjectId))
+            {
+                var existing = Projects.FirstOrDefault(p => p.ProjectId == _editingProjectId);
+                if (existing != null)
+                {
+                    existing.Name = name;
+                    existing.ShootDayNumber = dayNum;
+                    existing.LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd");
+                    existing.ProductionCompany = EditProjectProduction?.Trim() ?? string.Empty;
+                    existing.Client = EditProjectClient?.Trim() ?? string.Empty;
+                    existing.Director = EditProjectDirector?.Trim() ?? string.Empty;
+                    existing.Cinematographer = EditProjectDop?.Trim() ?? string.Empty;
+                    existing.DitOperator = EditProjectOperator?.Trim() ?? string.Empty;
+                    existing.CustomLogoPath = EditProjectLogoPath?.Trim() ?? string.Empty;
+                    existing.Notes = EditProjectNotes?.Trim() ?? string.Empty;
+                    existing.WatchdogPolicy = policy;
+
+                    _stateManager.SaveProjects(Projects.ToList());
+
+                    _suppressShootDaySave = true;
+                    try { ActiveShootDayNumber = existing.ShootDayNumber; }
+                    finally { _suppressShootDaySave = false; }
+
+                    ShowProfilesBanner($"Saved project '{existing.Name}' ({existing.ShootDayDisplay}).");
+                    return true;
+                }
+            }
+
+            var created = new DitProject
+            {
+                Name = name,
+                ShootDayNumber = dayNum,
+                LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd"),
+                ProductionCompany = EditProjectProduction?.Trim() ?? string.Empty,
+                Client = EditProjectClient?.Trim() ?? string.Empty,
+                Director = EditProjectDirector?.Trim() ?? string.Empty,
+                Cinematographer = EditProjectDop?.Trim() ?? string.Empty,
+                DitOperator = EditProjectOperator?.Trim() ?? string.Empty,
+                CustomLogoPath = EditProjectLogoPath?.Trim() ?? string.Empty,
+                Notes = EditProjectNotes?.Trim() ?? string.Empty,
+                WatchdogPolicy = policy
+            };
+
+            Projects.Add(created);
+            _stateManager.SaveProjects(Projects.ToList());
+            ActiveProject = created;
+            ShowProfilesBanner($"Created and switched to project '{created.Name}'.");
+            return true;
+        }
+
+        public bool TryDeleteEditingProject()
+        {
+            if (string.IsNullOrEmpty(_editingProjectId) || Projects.Count <= 1)
+                return false;
+
+            var target = Projects.FirstOrDefault(p => p.ProjectId == _editingProjectId);
+            if (target == null) return false;
+
+            // Safely convert any project-linked SyncProfiles into Global so no sync configuration is lost
+            bool profilesModified = false;
+            foreach (var p in _allSyncProfiles.Where(p => string.Equals(p.ProjectId, target.ProjectId, StringComparison.OrdinalIgnoreCase)))
+            {
+                p.ProjectId = null;
+                profilesModified = true;
+            }
+            if (profilesModified)
+            {
+                _stateManager.SaveSyncProfiles(_allSyncProfiles);
+            }
+
+            Projects.Remove(target);
+            _stateManager.SaveProjects(Projects.ToList());
+            ActiveProject = Projects[0];
+            RebuildFilteredProfileLists();
+            ShowProfilesBanner($"Deleted project '{target.Name}' (any linked Sync Profiles were moved to Global).");
+            return true;
+        }
+
+        private void ClearProjectValidation()
+        {
+            ProjectValidationError = string.Empty;
+            HasProjectValidationError = false;
         }
 
         // --- NAVIGATION COMMANDS ---
@@ -207,9 +551,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void OpenSettings()
         {
             var settings = _stateManager.LoadSettings();
-            SettingsProjectName = ActiveProjectName;
-            SettingsShootDay = ActiveShootDay;
             SettingsOperatorName = settings.OperatorName ?? string.Empty;
+            SettingsKeepWatchdogsOnSwitch = settings.KeepProjectWatchdogsActiveOnSwitch;
             SettingsDefaultHashAlgo = MatchVerificationOption(settings.DefaultHashAlgo);
             SettingsHashRetries = string.IsNullOrWhiteSpace(settings.HashRetries) ? "3" : settings.HashRetries;
             SettingsGlobalIgnores = settings.GlobalIgnores;
@@ -222,26 +565,25 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void SaveAppSettings()
         {
             var settings = _stateManager.LoadSettings();
-            settings.ActiveProjectName = string.IsNullOrWhiteSpace(SettingsProjectName) ? "Untitled Production" : SettingsProjectName.Trim();
-            settings.ActiveShootDay = string.IsNullOrWhiteSpace(SettingsShootDay) ? "Day 01" : SettingsShootDay.Trim();
             settings.OperatorName = SettingsOperatorName?.Trim() ?? string.Empty;
+            settings.KeepProjectWatchdogsActiveOnSwitch = SettingsKeepWatchdogsOnSwitch;
             settings.DefaultHashAlgo = SettingsDefaultHashAlgo;
             settings.HashRetries = int.TryParse(SettingsHashRetries, out int r) && r > 0 ? Math.Min(r, 10).ToString() : "3";
             settings.GlobalIgnores = SettingsGlobalIgnores?.Trim() ?? string.Empty;
             settings.HeavyExts = SettingsHeavyExts?.Trim() ?? string.Empty;
 
             _stateManager.SaveSettings(settings);
-            LoadAppSettingsIntoContext();
+            OperatorName = settings.OperatorName;
             ShowProfilesBanner("Saved global suite settings.");
         }
 
-        // --- HARDWARE BAY COMMANDS (SORTING, NICKNAMES, SERIAL REMAP & SAFE EJECT) ---
+        // --- HARDWARE BAY COMMANDS ---
 
         private void OnHardwareVolumesChanged()
         {
             RefreshHardwareStatus();
             RemapSavedProfilesToActiveVolumes();
-            foreach (var p in SavedProfiles) p.RefreshComputedStatuses();
+            foreach (var p in _allSyncProfiles) p.RefreshComputedStatuses();
 
             int resumed = _pipelineManager.ResumeHardwareWaitJobs(job =>
             {
@@ -287,8 +629,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 return;
             }
 
-            int fromIndex = -1;
-            int toIndex = -1;
+            int fromIndex = -1, toIndex = -1;
             for (int i = 0; i < ActiveVolumes.Count; i++)
             {
                 if (string.Equals(ActiveVolumes[i].HybridKey, sourceHybridKey, StringComparison.OrdinalIgnoreCase))
@@ -297,8 +638,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     toIndex = i;
             }
 
-            if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex)
-                return;
+            if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return;
 
             ActiveVolumes.Move(fromIndex, toIndex);
             _volumeManager.SaveVolumeSortOrder(ActiveVolumes.ToList());
@@ -317,7 +657,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             bool anyRemapped = false;
             var active = ActiveVolumes.ToList();
 
-            foreach (var p in SavedProfiles)
+            foreach (var p in _allSyncProfiles)
             {
                 p.EnsurePeersMigrated();
                 bool changed = false;
@@ -350,7 +690,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             if (anyRemapped)
             {
-                _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
+                _stateManager.SaveSyncProfiles(_allSyncProfiles);
                 ShowProfilesBanner("Remapped profile paths automatically via hardware drive IDs.");
             }
         }
@@ -374,16 +714,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private async Task EjectVolumeAsync(VolumeEntity? volume)
         {
-            if (volume == null) return;
-
-            if (!volume.CanEject)
-            {
-                ShowHardwareBanner($"{volume.LastKnownLetter} cannot be ejected right now.");
-                return;
-            }
+            if (volume == null || !volume.CanEject) return;
 
             string normRoot = volume.LastKnownLetter.TrimEnd('\\') + "\\";
-            foreach (var p in SavedProfiles.Where(p => p.IsWatchdogActive && p.PeerFolders.Any(f => f.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))))
+            foreach (var p in _allSyncProfiles.Where(p => p.IsWatchdogActive && p.PeerFolders.Any(f => f.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))))
             {
                 _watchdogManager.StopWatchdog(p.SyncID);
                 p.IsWatchdogActive = false;
@@ -397,15 +731,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             await Task.Delay(400);
             RefreshHardwareStatus();
-            foreach (var p in SavedProfiles) p.RefreshComputedStatuses();
+            foreach (var p in _allSyncProfiles) p.RefreshComputedStatuses();
         }
 
-        // --- INLINE SYNC PROFILE MANAGEMENT & DRY-RUN COMMANDS ---
+        // --- GROUPED & FILTERED SYNC PROFILES (OPTION A) ---
+
         private void LoadSavedProfiles()
         {
             var profiles = _stateManager.LoadSyncProfiles();
             bool migrated = false;
-            SavedProfiles.Clear();
+            _allSyncProfiles.Clear();
             foreach (var p in profiles)
             {
                 int before = p.PeerFolders.Count;
@@ -413,13 +748,45 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 if (before == 0 && p.PeerFolders.Count > 0) migrated = true;
                 p.IsWatchdogActive = _watchdogManager.IsWatching(p.SyncID);
                 p.RefreshComputedStatuses();
-                SavedProfiles.Add(p);
+                _allSyncProfiles.Add(p);
             }
 
             if (migrated)
             {
-                _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
+                _stateManager.SaveSyncProfiles(_allSyncProfiles);
             }
+        }
+
+        [RelayCommand]
+        private void SetProfileScopeFilter(string filter)
+        {
+            ProfileScopeFilter = filter;
+            ShowProjectSyncSection = filter == "All" || filter == "Project";
+            ShowGlobalSyncSection = filter == "All" || filter == "Global";
+        }
+
+        private void RebuildFilteredProfileLists()
+        {
+            string? activeId = ActiveProject?.ProjectId;
+
+            ProjectSyncProfiles.Clear();
+            GlobalSyncProfiles.Clear();
+
+            foreach (var p in _allSyncProfiles)
+            {
+                if (p.IsGlobal)
+                {
+                    GlobalSyncProfiles.Add(p);
+                }
+                else if (!string.IsNullOrEmpty(activeId) &&
+                         string.Equals(p.ProjectId, activeId, StringComparison.OrdinalIgnoreCase))
+                {
+                    ProjectSyncProfiles.Add(p);
+                }
+            }
+
+            HasNoProjectSyncs = ProjectSyncProfiles.Count == 0;
+            HasNoGlobalSyncs = GlobalSyncProfiles.Count == 0;
         }
 
         [RelayCommand]
@@ -442,6 +809,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ClearBuilderValidation();
 
             ProfileName = profile.Name;
+            SelectedEditorScopeOption = profile.IsGlobal ? EditorScopeOptions[1] : EditorScopeOptions[0];
             EditorPeerPaths.Clear();
             foreach (var peer in profile.PeerFolders)
             {
@@ -470,13 +838,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
             try
             {
                 string candidate = Path.GetFullPath(rawPath.Trim());
-                // If user dropped a file instead of a folder, resolve its parent folder
                 if (File.Exists(candidate))
                 {
                     candidate = Path.GetDirectoryName(candidate) ?? candidate;
                 }
 
-                // Keep trailing backslash on drive roots like "E:\", trim on regular subfolders
                 string? root = Path.GetPathRoot(candidate);
                 if (!string.Equals(candidate, root, StringComparison.OrdinalIgnoreCase))
                 {
@@ -500,10 +866,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (string.IsNullOrWhiteSpace(path)) return;
             var match = EditorPeerPaths.FirstOrDefault(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-            if (match != null)
-            {
-                EditorPeerPaths.Remove(match);
-            }
+            if (match != null) EditorPeerPaths.Remove(match);
         }
 
         [RelayCommand]
@@ -571,21 +934,23 @@ namespace FilmrauschDITSuite.UI.ViewModels
             foreach (var peer in cleanedPeers)
             {
                 string s = _volumeManager.GetSerialForPath(peer);
-                if (!string.IsNullOrWhiteSpace(s))
-                {
-                    peerSerials[peer] = s;
-                }
+                if (!string.IsNullOrWhiteSpace(s)) peerSerials[peer] = s;
             }
+
+            string? assignedProjectId = SelectedEditorScopeOption == EditorScopeOptions[1]
+                ? null
+                : ActiveProject?.ProjectId;
 
             if (!string.IsNullOrEmpty(_editingProfileId))
             {
-                var existing = SavedProfiles.FirstOrDefault(p => p.SyncID == _editingProfileId);
+                var existing = _allSyncProfiles.FirstOrDefault(p => p.SyncID == _editingProfileId);
                 if (existing != null)
                 {
                     bool wasWatching = _watchdogManager.IsWatching(existing.SyncID);
                     if (wasWatching) _watchdogManager.StopWatchdog(existing.SyncID);
 
                     existing.Name = trimmedName;
+                    existing.ProjectId = assignedProjectId;
                     existing.PeerFolders = cleanedPeers;
                     existing.PeerVolumeSerials = peerSerials;
                     existing.SourceFolder = string.Empty;
@@ -595,7 +960,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty;
                     existing.RefreshComputedStatuses();
 
-                    _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
+                    _stateManager.SaveSyncProfiles(_allSyncProfiles);
 
                     if (wasWatching)
                     {
@@ -604,7 +969,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         existing.IsWatchdogActive = _watchdogManager.ToggleWatchdog(existing, ignores);
                     }
 
-                    ShowProfilesBanner($"Updated multi-folder profile '{existing.Name}'.");
+                    RebuildFilteredProfileLists();
+                    ShowProfilesBanner($"Updated profile '{existing.Name}'.");
                     ResetProfileBuilderForm();
                     ShowProfilesSubView("List");
                     return;
@@ -614,6 +980,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             var newProfile = new SyncProfile
             {
                 Name = trimmedName,
+                ProjectId = assignedProjectId,
                 PeerFolders = cleanedPeers,
                 PeerVolumeSerials = peerSerials,
                 VerificationMode = SelectedVerificationMode,
@@ -622,9 +989,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 HashRetries = 3
             };
 
-            SavedProfiles.Add(newProfile);
-            _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
-            ShowProfilesBanner($"Created multi-folder profile '{newProfile.Name}'.");
+            _allSyncProfiles.Add(newProfile);
+            _stateManager.SaveSyncProfiles(_allSyncProfiles);
+            RebuildFilteredProfileLists();
+            ShowProfilesBanner($"Created {(newProfile.IsGlobal ? "global" : "project")} profile '{newProfile.Name}'.");
 
             ResetProfileBuilderForm();
             ShowProfilesSubView("List");
@@ -708,8 +1076,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _watchdogManager.StopWatchdog(profile.SyncID);
             profile.IsWatchdogActive = false;
 
-            SavedProfiles.Remove(profile);
-            _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
+            _allSyncProfiles.Remove(profile);
+            _stateManager.SaveSyncProfiles(_allSyncProfiles);
+            RebuildFilteredProfileLists();
             ShowProfilesBanner($"Deleted profile '{profile.Name}'.");
         }
 
@@ -735,13 +1104,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             HasActiveTransfer = true;
 
+            // Tag job with originating project (or Global) so the global pipeline always logs to the right project
+            var ownerProject = !profile.IsGlobal
+                ? Projects.FirstOrDefault(p => string.Equals(p.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase)) ?? ActiveProject
+                : null;
+
             var job = new SyncJob
             {
                 Name = $"{profile.Name} ({onlineCount} folders • Smart Mirror)",
                 MultiPeerProfile = profile,
                 PrecomputedPlan = precomputedPlan,
-                ProjectName = ActiveProjectName,
-                ShootDay = ActiveShootDay,
+                ProjectId = ownerProject?.ProjectId ?? string.Empty,
+                ProjectName = ownerProject?.Name ?? "Global",
+                ShootDay = ownerProject?.ShootDayDisplay ?? string.Empty,
                 VerificationMode = profile.VerificationMode,
                 ProxyMode = profile.ProxyMode,
                 Ignore = profile.Ignore,
@@ -754,7 +1129,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             UpdateVolumeBusyLocks();
         }
 
-        // --- ACTIVE TRANSFER & QUEUE CONTROL COMMANDS ---
+        // --- GLOBAL PIPELINE & TRANSFER CONTROLS ---
 
         [RelayCommand]
         private void TogglePauseActiveJob()
@@ -769,37 +1144,22 @@ namespace FilmrauschDITSuite.UI.ViewModels
             else
             {
                 _pauseGate.Resume();
-                PauseButtonText = "⏸ Resume";
                 PauseButtonText = "⏸ Pause";
                 CurrentActionText = "Resuming...";
             }
         }
 
         [RelayCommand]
-        private void CancelActiveJob()
-        {
-            _activeTransferCts?.Cancel();
-        }
+        private void CancelActiveJob() => _activeTransferCts?.Cancel();
 
         [RelayCommand]
-        private void MoveJobUp(SyncJob? job)
-        {
-            if (job != null) _pipelineManager.MoveUp(job.Id);
-        }
+        private void MoveJobUp(SyncJob? job) { if (job != null) _pipelineManager.MoveUp(job.Id); }
 
         [RelayCommand]
-        private void MoveJobDown(SyncJob? job)
-        {
-            if (job != null) _pipelineManager.MoveDown(job.Id);
-        }
+        private void MoveJobDown(SyncJob? job) { if (job != null) _pipelineManager.MoveDown(job.Id); }
 
         [RelayCommand]
-        private void CancelQueuedJob(SyncJob? job)
-        {
-            if (job != null) _pipelineManager.Cancel(job.Id);
-        }
-
-        // --- ENGINE BACKGROUND LOOP ---
+        private void CancelQueuedJob(SyncJob? job) { if (job != null) _pipelineManager.Cancel(job.Id); }
 
         private async Task ProcessPipelineAsync()
         {
@@ -859,11 +1219,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         }
                         else
                         {
-                            await syncController.ExecuteJobAsync(
-                                job,
-                                progress,
-                                cts.Token,
-                                _pauseGate);
+                            await syncController.ExecuteJobAsync(job, progress, cts.Token, _pauseGate);
                         }
                     }
                     catch (OperationCanceledException)
@@ -914,10 +1270,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void TogglePipeline()
-        {
-            IsPipelineVisible = !IsPipelineVisible;
-        }
+        private void TogglePipeline() => IsPipelineVisible = !IsPipelineVisible;
 
         private void RefreshPipelineUI()
         {
@@ -941,9 +1294,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ProfileBuilderTitle = "NEW MULTI-FOLDER SYNC PROFILE";
             ProfileBuilderSaveText = "Save Sync Profile";
             ClearBuilderValidation();
-            IsDropZoneHighlighted = false;
 
             ProfileName = "New Multi-Folder Sync";
+            SelectedEditorScopeOption = ProfileScopeFilter == "Global" ? EditorScopeOptions[1] : EditorScopeOptions[0];
             EditorPeerPaths.Clear();
             SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
             SelectedProxyMode = "Standard (Sync Everything)";
@@ -997,6 +1350,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public void Dispose()
         {
+            _dateRolloverTimer.Stop();
+            _dateRolloverTimer.Dispose();
             _activeTransferCts?.Cancel();
             _watchdogManager.Dispose();
         }

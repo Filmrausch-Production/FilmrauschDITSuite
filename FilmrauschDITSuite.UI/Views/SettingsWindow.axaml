@@ -13,30 +13,24 @@
 		<StackPanel Spacing="16">
 			<StackPanel Spacing="2">
 				<TextBlock Text="GLOBAL SUITE SETTINGS" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
-				<TextBlock Text="Defaults applied across Offload Media, Sync Profiles, and Daily PDF Reports." FontSize="12" Foreground="#71717A"/>
+				<TextBlock Text="Application-wide defaults across all projects, Sync Profiles, and Daily PDF Reports." FontSize="12" Foreground="#71717A"/>
 			</StackPanel>
 
-			<!-- Production & Operator Context -->
+			<!-- Operator & Watchdog Defaults -->
 			<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
 				<StackPanel Spacing="12">
-					<TextBlock Text="PRODUCTION &amp; OPERATOR CONTEXT" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B"/>
-
-					<Grid ColumnDefinitions="*, 14, *">
-						<StackPanel Grid.Column="0" Spacing="5">
-							<TextBlock Text="Active Project Name" FontSize="12" Foreground="#9EC3E8"/>
-							<TextBox Text="{Binding SettingsProjectName}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-						</StackPanel>
-
-						<StackPanel Grid.Column="2" Spacing="5">
-							<TextBlock Text="Active Shoot Day" FontSize="12" Foreground="#9EC3E8"/>
-							<TextBox Text="{Binding SettingsShootDay}" PlaceholderText="e.g., Day 01" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-						</StackPanel>
-					</Grid>
+					<TextBlock Text="OPERATOR &amp; WORKSPACE BEHAVIOR" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B"/>
 
 					<StackPanel Spacing="5">
-						<TextBlock Text="DIT / Operator Name (printed on MHL &amp; Daily PDF Reports)" FontSize="12" Foreground="#9EC3E8"/>
+						<TextBlock Text="Default DIT / Operator Name (used when a project does not set an override)" FontSize="12" Foreground="#9EC3E8"/>
 						<TextBox Text="{Binding SettingsOperatorName}" PlaceholderText="e.g., Shiva Rauch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
 					</StackPanel>
+
+					<CheckBox IsChecked="{Binding SettingsKeepWatchdogsOnSwitch}"
+                              Content="Keep project-linked Watchdogs active in the background when switching projects"
+                              Foreground="#E8ECEF" FontSize="12"/>
+					<TextBlock Text="Global (project-independent) Watchdogs always stay active. Individual projects can override this in Project Settings."
+                               FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>
 				</StackPanel>
 			</Border>
 

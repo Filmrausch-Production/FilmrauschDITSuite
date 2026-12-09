@@ -19,6 +19,7 @@ namespace FilmrauschDITSuite.Core.Models
         public string SideB { get; set; } = string.Empty;
         public string SideAVolumeSerial { get; set; } = string.Empty;
         public string SideBVolumeSerial { get; set; } = string.Empty;
+        public string ProjectId { get; set; } = string.Empty;
         public string ProjectName { get; set; } = string.Empty;
         public string ShootDay { get; set; } = string.Empty;
 

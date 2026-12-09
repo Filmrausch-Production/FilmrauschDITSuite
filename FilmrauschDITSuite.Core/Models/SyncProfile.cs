@@ -11,6 +11,7 @@ namespace FilmrauschDITSuite.Core.Models
     public class SyncProfile : INotifyPropertyChanged
     {
         private string _syncId = Guid.NewGuid().ToString();
+        private string? _projectId; // null = Global / Standalone sync (not tied to any project)
         private string _name = "New Multi-Folder Sync";
         private List<string> _peerFolders = new();
         private Dictionary<string, string> _peerVolumeSerials = new(StringComparer.OrdinalIgnoreCase);
@@ -34,6 +35,28 @@ namespace FilmrauschDITSuite.Core.Models
             get => _syncId;
             set => SetField(ref _syncId, value);
         }
+
+        /// <summary>
+        /// ProjectId this sync belongs to, or null if it is a Global / Standalone sync.
+        /// </summary>
+        public string? ProjectId
+        {
+            get => _projectId;
+            set
+            {
+                if (SetField(ref _projectId, string.IsNullOrWhiteSpace(value) ? null : value))
+                {
+                    OnPropertyChanged(nameof(IsGlobal));
+                    OnPropertyChanged(nameof(ScopeBadgeText));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public bool IsGlobal => string.IsNullOrWhiteSpace(_projectId);
+
+        [JsonIgnore]
+        public string ScopeBadgeText => IsGlobal ? "GLOBAL SYNC" : "PROJECT SYNC";
 
         public string Name
         {

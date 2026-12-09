@@ -250,6 +250,26 @@ namespace FilmrauschDITSuite.TestRunner
                 Assert(activeVols.All(v => !(v.IsVirtualDrive && v.CanEject)), "Virtual/Cloud drives must never show CanEject!");
                 Console.WriteLine($"PASS ({activeVols.Count} volumes detected: {string.Join(", ", activeVols.Select(v => $"{v.LastKnownLetter}[Eject={v.CanEject},Virt={v.IsVirtualDrive}]"))})");
 
+                // TEST 8: DitProject Auto-Incrementing Shoot Day & Global/Project Sync Scoping
+                Console.Write("[8/8] Verifying DitProject date-rollover auto-increment & profile scoping... ");
+                var testProj = new DitProject
+                {
+                    Name = "BMW Commercial",
+                    ShootDayNumber = 2,
+                    LastShootDateIso = "2026-12-09",
+                    Director = "Max Mustermann",
+                    Cinematographer = "Jane DoP"
+                };
+                bool rolledSameDay = testProj.CheckAndAutoIncrementShootDay(new DateOnly(2026, 12, 9), out _, out _);
+                Assert(!rolledSameDay && testProj.ShootDayNumber == 2, "Should NOT increment on the same calendar date.");
+                bool rolledNextDay = testProj.CheckAndAutoIncrementShootDay(new DateOnly(2026, 12, 10), out int prevD, out string prevDt);
+                Assert(rolledNextDay && prevD == 2 && prevDt == "2026-12-09" && testProj.ShootDayNumber == 3 && testProj.ShootDayDisplay == "Day 03", "ShootDayNumber did not auto-increment on new calendar date!");
+
+                var globalSync = new SyncProfile { Name = "Global LUTs", ProjectId = null };
+                var projSync = new SyncProfile { Name = "BMW Sync", ProjectId = testProj.ProjectId };
+                Assert(globalSync.IsGlobal && !projSync.IsGlobal, "Global vs Project SyncProfile scoping failed.");
+                Console.WriteLine("PASS");
+
                 // TEST 6: Watchdog Debounce Check
                 if (!ciMode)
                 {

@@ -115,5 +115,9 @@ namespace FilmrauschDITSuite.Core.Engine
         // --- SYNC PROFILES ---
         public void SaveSyncProfiles(List<SyncProfile> profiles) => SaveJson("SyncProfiles.json", profiles);
         public List<SyncProfile> LoadSyncProfiles() => LoadJson<List<SyncProfile>>("SyncProfiles.json") ?? new List<SyncProfile>();
+
+        // --- DIT PROJECTS ---
+        public void SaveProjects(List<DitProject> projects) => SaveJson("Projects.json", projects);
+        public List<DitProject> LoadProjects() => LoadJson<List<DitProject>>("Projects.json") ?? new List<DitProject>();
     }
 }

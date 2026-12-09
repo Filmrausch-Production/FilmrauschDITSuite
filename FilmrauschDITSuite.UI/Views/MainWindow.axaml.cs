@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -29,6 +30,10 @@ namespace FilmrauschDITSuite.UI.Views
             InitializeComponent();
             DataContextChanged += OnDataContextChanged;
             Closed += OnMainWindowClosed;
+
+            // Tunnel DragOver at the Window root so the floating ghost card tracks the cursor
+            // smoothly over EVERY control (volume cards, dropzone, empty workspace)
+            AddHandler(DragDrop.DragOverEvent, RootWindow_DragOver, RoutingStrategies.Tunnel, handledEventsToo: true);
         }
 
         private void OnDataContextChanged(object? sender, EventArgs e)
@@ -36,25 +41,42 @@ namespace FilmrauschDITSuite.UI.Views
             if (_subscribedVm != null)
             {
                 _subscribedVm.RequestOpenSettings -= OpenSettingsDialog;
+                _subscribedVm.RequestOpenProjectEditor -= OpenProjectEditorDialog;
             }
 
             _subscribedVm = DataContext as MainWindowViewModel;
             if (_subscribedVm != null)
             {
                 _subscribedVm.RequestOpenSettings += OpenSettingsDialog;
+                _subscribedVm.RequestOpenProjectEditor += OpenProjectEditorDialog;
             }
         }
 
         private async void OpenSettingsDialog()
         {
-            if (_isDialogOpen || DataContext is not MainWindowViewModel vm)
-                return;
+            if (_isDialogOpen || DataContext is not MainWindowViewModel vm) return;
 
             _isDialogOpen = true;
             try
             {
                 var settingsWindow = new SettingsWindow { DataContext = vm };
                 await settingsWindow.ShowDialog(this);
+            }
+            finally
+            {
+                _isDialogOpen = false;
+            }
+        }
+
+        private async void OpenProjectEditorDialog()
+        {
+            if (_isDialogOpen || DataContext is not MainWindowViewModel vm) return;
+
+            _isDialogOpen = true;
+            try
+            {
+                var projectWindow = new ProjectEditorWindow { DataContext = vm };
+                await projectWindow.ShowDialog(this);
             }
             finally
             {
@@ -89,13 +111,24 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        // --- FLOATING DRAG GHOST POSITIONING ---
+        private void RootWindow_DragOver(object? sender, DragEventArgs e)
+        {
+            if (!_isDraggingVolume || VolumeDragGhost == null || DragGhostLayer == null)
+                return;
+
+            Point pos = e.GetPosition(DragGhostLayer);
+            Canvas.SetLeft(VolumeDragGhost, pos.X + 14);
+            Canvas.SetTop(VolumeDragGhost, pos.Y - 22);
+        }
+
         // --- HARDWARE BAY VOLUME DRAG & SORT HANDLERS ---
         private void VolumeCard_PointerPressed(object? sender, PointerPressedEventArgs e)
         {
-            // Ignore clicks directly on interactive Buttons or TextBoxes inside the card
             if (e.Source is Visual v && (v.FindAncestorOfType<Button>() != null || v.FindAncestorOfType<TextBox>() != null))
             {
                 _pressedVolume = null;
+                _lastPressArgs = null;
                 return;
             }
 
@@ -128,6 +161,18 @@ namespace FilmrauschDITSuite.UI.Views
             _lastPressArgs = null;
             _isDraggingVolume = true;
 
+            // Populate & reveal floating ghost card
+            if (VolumeDragGhost != null && DragGhostLayer != null)
+            {
+                GhostDriveLetter.Text = vol.LastKnownLetter;
+                GhostDriveName.Text = vol.DisplayName;
+                GhostDriveStorage.Text = vol.StorageText;
+                Point startPos = e.GetPosition(DragGhostLayer);
+                Canvas.SetLeft(VolumeDragGhost, startPos.X + 14);
+                Canvas.SetTop(VolumeDragGhost, startPos.Y - 22);
+                VolumeDragGhost.IsVisible = true;
+            }
+
             try
             {
                 var dt = new DataTransfer();
@@ -138,6 +183,10 @@ namespace FilmrauschDITSuite.UI.Views
             finally
             {
                 _isDraggingVolume = false;
+                if (VolumeDragGhost != null)
+                {
+                    VolumeDragGhost.IsVisible = false;
+                }
             }
         }
 
@@ -147,21 +196,42 @@ namespace FilmrauschDITSuite.UI.Views
             _lastPressArgs = null;
         }
 
+        private void VolumeCard_DragEnter(object? sender, DragEventArgs e)
+        {
+            if (sender is Border border &&
+                e.DataTransfer.TryGetText() is { } text &&
+                text.StartsWith(VolumeDragPrefix, StringComparison.Ordinal))
+            {
+                border.BorderBrush = Brush.Parse("#DFCA9B");
+                border.BorderThickness = new Thickness(2);
+            }
+        }
+
+        private void VolumeCard_DragLeave(object? sender, DragEventArgs e)
+        {
+            if (sender is Border border)
+            {
+                border.BorderBrush = Brush.Parse("#2D2D2D");
+                border.BorderThickness = new Thickness(1);
+            }
+        }
+
         private void VolumeCard_DragOver(object? sender, DragEventArgs e)
         {
             string? text = e.DataTransfer.TryGetText();
-            if (text != null && text.StartsWith(VolumeDragPrefix, StringComparison.Ordinal))
-            {
-                e.DragEffects = DragDropEffects.Move;
-            }
-            else
-            {
-                e.DragEffects = DragDropEffects.None;
-            }
+            e.DragEffects = text != null && text.StartsWith(VolumeDragPrefix, StringComparison.Ordinal)
+                ? DragDropEffects.Move
+                : DragDropEffects.None;
         }
 
         private void VolumeCard_Drop(object? sender, DragEventArgs e)
         {
+            if (sender is Border border)
+            {
+                border.BorderBrush = Brush.Parse("#2D2D2D");
+                border.BorderThickness = new Thickness(1);
+            }
+
             if (DataContext is not MainWindowViewModel vm ||
                 sender is not Control { DataContext: VolumeEntity targetVolume })
             {
@@ -176,7 +246,7 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
-        // --- INLINE PROFILE DROPZONE HANDLERS (ACCEPTS EXPLORER FOLDERS + HARDWARE BAY VOLUMES) ---
+        // --- INLINE PROFILE DROPZONE HANDLERS ---
         private void PeerDropZone_DragEnter(object? sender, DragEventArgs e)
         {
             if (PeerFolderDropZone != null)
@@ -199,7 +269,7 @@ namespace FilmrauschDITSuite.UI.Views
             var files = e.DataTransfer.TryGetFiles();
 
             if ((text != null && text.StartsWith(VolumeDragPrefix, StringComparison.Ordinal)) ||
-                (files != null && System.Linq.Enumerable.Any(files)))
+                (files != null && files.Any()))
             {
                 e.DragEffects = DragDropEffects.Copy;
             }
@@ -218,7 +288,6 @@ namespace FilmrauschDITSuite.UI.Views
 
             if (DataContext is not MainWindowViewModel vm) return;
 
-            // 1. Check if user dragged a Volume Card from the Hardware Bay sidebar
             string? text = e.DataTransfer.TryGetText();
             if (TryParseVolumeDragPayload(text, out _, out string driveRoot))
             {
@@ -227,7 +296,6 @@ namespace FilmrauschDITSuite.UI.Views
                 return;
             }
 
-            // 2. Check if user dragged folder(s) / drive(s) from Windows Explorer
             var items = e.DataTransfer.TryGetFiles();
             if (items != null)
             {
@@ -263,6 +331,7 @@ namespace FilmrauschDITSuite.UI.Views
             if (_subscribedVm != null)
             {
                 _subscribedVm.RequestOpenSettings -= OpenSettingsDialog;
+                _subscribedVm.RequestOpenProjectEditor -= OpenProjectEditorDialog;
                 _subscribedVm.Dispose();
             }
         }

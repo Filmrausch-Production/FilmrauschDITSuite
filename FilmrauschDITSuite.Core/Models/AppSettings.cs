@@ -2,10 +2,14 @@ namespace FilmrauschDITSuite.Core.Models
 {
     public class AppSettings
     {
-        // Active Production Context (inherited by Offloads, Syncs & Daily PDF Reports)
+        // Active Production Context (persisted last-opened project + global operator default)
+        public string ActiveProjectId { get; set; } = string.Empty;
         public string ActiveProjectName { get; set; } = "Untitled Production";
         public string ActiveShootDay { get; set; } = "Day 01";
         public string OperatorName { get; set; } = string.Empty;
+
+        // Global Watchdog Behavior when switching between projects (default: keep active in background)
+        public bool KeepProjectWatchdogsActiveOnSwitch { get; set; } = true;
 
         // Global Scanner & Verification Defaults
         public string GlobalIgnores { get; set; } = "CacheClip, Media Cache, *.tmp, *.pkf, .DS_Store, Thumbs.db, TRASH";

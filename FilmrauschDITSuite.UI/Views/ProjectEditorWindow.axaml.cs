@@ -1,0 +1,69 @@
+using System.Collections.Generic;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using FilmrauschDITSuite.UI.ViewModels;
+
+namespace FilmrauschDITSuite.UI.Views
+{
+    public partial class ProjectEditorWindow : Window
+    {
+        public ProjectEditorWindow()
+        {
+            InitializeComponent();
+        }
+
+        private async void BrowseLogo_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Select Production / Company Logo",
+                AllowMultiple = false,
+                FileTypeFilter = new List<FilePickerFileType>
+                {
+                    new("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.bmp" } }
+                }
+            });
+
+            if (files != null && files.Count > 0)
+            {
+                string? local = files[0].TryGetLocalPath();
+                if (!string.IsNullOrWhiteSpace(local))
+                {
+                    vm.EditProjectLogoPath = local;
+                }
+            }
+        }
+
+        private void ClearLogo_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm)
+            {
+                vm.EditProjectLogoPath = string.Empty;
+            }
+        }
+
+        private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
+
+        private void Save_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm && vm.TrySaveProjectEditor())
+            {
+                Close();
+            }
+        }
+
+        private void Delete_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm && vm.TryDeleteEditingProject())
+            {
+                Close();
+            }
+        }
+    }
+}
