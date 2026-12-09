@@ -18,6 +18,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly PipelineManager _pipelineManager;
         private readonly VolumeManager _volumeManager;
         private readonly StateManager _stateManager;
+        private readonly AsyncPauseGate _pauseGate = new();
 
         // --- HARDWARE ---
         [ObservableProperty] private string _hardwareStatus = "Scanning for drives...";
@@ -39,9 +40,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private SyncJob? _currentJob;
         [ObservableProperty] private double _currentJobProgress;
         [ObservableProperty] private string _currentJobSpeed = "0 MB/s";
-        [ObservableProperty] private string _currentJobData = "0.00 GB / 0.00 GB"; // NEW PROPERTY
+        [ObservableProperty] private string _currentJobData = "0 B / 0 B";
 
-        // New granular UI feedback properties
+        // Granular UI feedback properties
         [ObservableProperty] private string _currentActionText = "Preparing...";
         [ObservableProperty] private string _currentActiveFile = "";
 
@@ -58,9 +59,26 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty]
         private ObservableCollection<string> _destinationPaths = new();
         [ObservableProperty]
-        private List<string> _verificationModes = new() { "SHA1 (Fast & Secure)", "MD5 (Legacy)", "None (Fast Copy)" };
+        private List<string> _verificationModes = new()
+        {
+            "xxHash64 (Ultra-Fast Camera Standard)",
+            "SHA1 (Fast & Secure)",
+            "MD5 (Legacy)",
+            "None (Fast Copy)"
+        };
         [ObservableProperty]
-        private string _selectedVerificationMode = "SHA1 (Fast & Secure)";
+        private string _selectedVerificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
+        [ObservableProperty]
+        private List<string> _proxyModes = new()
+        {
+            "Standard (Sync Everything)",
+            "Proxies Only",
+            "Exclude Heavy RAW"
+        };
+        [ObservableProperty]
+        private string _selectedProxyMode = "Standard (Sync Everything)";
+        [ObservableProperty]
+        private string _customIgnorePatterns = string.Empty;
 
         public MainWindowViewModel()
         {
@@ -116,6 +134,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     SideA = profile.SourceFolder,
                     SideB = destination,
                     VerificationMode = profile.VerificationMode,
+                    ProxyMode = profile.ProxyMode,
+                    Ignore = profile.Ignore,
+                    HashRetries = profile.HashRetries > 0 ? profile.HashRetries : 3,
                     Status = SyncJobStatus.Queued
                 };
 
@@ -128,13 +149,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private void EditProfile(SyncProfile profile)
         {
-            // TODO: Open Profile Builder popup with this profile's data
+            // TODO (Phase 2): Open Profile Builder popup with this profile's data
         }
 
         [RelayCommand]
         private void ToggleWatchdog(SyncProfile profile)
         {
-            // TODO: Activate background polling for this profile
+            // TODO (Phase 2): Activate background polling for this profile
         }
 
         [RelayCommand]
@@ -152,18 +173,24 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void TogglePauseActiveJob()
         {
             IsTransferPaused = !IsTransferPaused;
-            PauseButtonText = IsTransferPaused ? "▶ Resume" : "⏸ Pause";
-
-            CurrentActionText = IsTransferPaused ? "PAUSED:" : "Copying:";
-
-            // NOTE: To make this physically freeze the IO engine, you will pass a 
-            // ManualResetEventSlim into your MasterSyncController and call .Reset() / .Set() here.
+            if (IsTransferPaused)
+            {
+                _pauseGate.Pause();
+                PauseButtonText = "▶ Resume";
+                CurrentActionText = "PAUSED:";
+            }
+            else
+            {
+                _pauseGate.Resume();
+                PauseButtonText = "⏸ Pause";
+                CurrentActionText = "Resuming...";
+            }
         }
 
         [RelayCommand]
         private void CancelActiveJob()
         {
-            // Triggers the OperationCanceledException in the engine loop
+            // Triggers OperationCanceledException in TransferEngine / AsyncPauseGate immediately
             _activeTransferCts?.Cancel();
         }
 
@@ -171,19 +198,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         private async Task ProcessPipelineAsync()
         {
-            var syncController = new FilmrauschDITSuite.IO.MasterSyncController();
+            var syncController = new MasterSyncController();
 
             var progress = new Progress<JobProgress>(p =>
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    // Update UI only if not paused (so the UI freezes in place)
                     if (!IsTransferPaused)
                     {
                         CurrentJobProgress = p.Percentage;
-                        CurrentJobSpeed = $"{p.FilesCompleted} / {p.TotalFiles} Files Done";
+                        CurrentJobSpeed = p.FormattedSpeedAndEta;
+                        CurrentJobData = p.FormattedData;
                         CurrentActiveFile = p.CurrentFileName;
-                        CurrentActionText = p.Percentage >= 100 ? "Hashing..." : "Copying:";
+                        CurrentActionText = p.CurrentAction;
                     }
                 });
             });
@@ -193,33 +220,46 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 var job = _pipelineManager.GetNextJob();
                 if (job != null)
                 {
+                    _pauseGate.Resume();
+
                     Dispatcher.UIThread.Post(() =>
                     {
                         CurrentJob = job;
-                        CurrentActionText = "Scanning deltas...";
+                        CurrentJobProgress = 0;
+                        CurrentJobSpeed = "Calculating...";
+                        CurrentJobData = "Scanning folder tree...";
+                        CurrentActionText = "Scanning deltas:";
                         CurrentActiveFile = job.SideA;
                         IsTransferPaused = false;
                         PauseButtonText = "⏸ Pause";
                     });
 
-                    // Generate a fresh cancellation token for this specific job
                     _activeTransferCts = new System.Threading.CancellationTokenSource();
 
                     try
                     {
-                        // Execute Native File IO with Cancellation Support
-                        await syncController.ExecuteJobAsync(job, progress, _activeTransferCts.Token);
+                        await syncController.ExecuteJobAsync(
+                            job,
+                            progress,
+                            _activeTransferCts.Token,
+                            _pauseGate);
                     }
-                    catch (System.OperationCanceledException)
+                    catch (OperationCanceledException)
                     {
                         Dispatcher.UIThread.Post(() => CurrentActionText = "ABORTING...");
-                        await Task.Delay(1000); // Give the engine a moment to release file locks
+                        await Task.Delay(500);
+                    }
+                    finally
+                    {
+                        _pauseGate.Resume();
                     }
 
                     Dispatcher.UIThread.Post(() =>
                     {
                         CurrentJob = null;
                         CurrentJobProgress = 0;
+                        CurrentJobSpeed = "0 MB/s";
+                        CurrentJobData = "0 B / 0 B";
                         CurrentActionText = "";
                         CurrentActiveFile = "";
                         RefreshPipelineUI();
@@ -227,7 +267,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
                 else
                 {
-                    await Task.Delay(1000);
+                    await Task.Delay(500);
                 }
             }
         }
@@ -255,7 +295,6 @@ namespace FilmrauschDITSuite.UI.ViewModels
             foreach (var job in _pipelineManager.Queue) PipelineQueue.Add(job);
             CurrentJob = _pipelineManager.CurrentJob;
 
-            // Auto-hide footer if nothing is running and queue is empty
             if (CurrentJob == null && PipelineQueue.Count == 0)
             {
                 HasActiveTransfer = false;
@@ -268,7 +307,6 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private void SaveSyncProfile()
         {
-            // Don't save if the user left the source or destinations empty
             if (string.IsNullOrWhiteSpace(SourceFolderPath) || DestinationPaths.Count == 0) return;
 
             var profiles = _stateManager.LoadSyncProfiles();
@@ -279,20 +317,22 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 SourceFolder = SourceFolderPath,
                 DestinationFolders = DestinationPaths.ToList(),
                 VerificationMode = SelectedVerificationMode,
+                ProxyMode = SelectedProxyMode,
+                Ignore = CustomIgnorePatterns.Trim(),
                 HashRetries = 3
             };
 
-            // Save to the JSON file
             profiles.Add(newProfile);
             _stateManager.SaveSyncProfiles(profiles);
 
-            // Force the UI list to update instantly so the new card appears!
             SavedProfiles.Add(newProfile);
 
-            // Clear the form fields for the next time the popup opens
             ProfileName = "New Camera Offload";
             SourceFolderPath = string.Empty;
             DestinationPaths.Clear();
+            SelectedVerificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
+            SelectedProxyMode = "Standard (Sync Everything)";
+            CustomIgnorePatterns = string.Empty;
         }
 
         [RelayCommand]

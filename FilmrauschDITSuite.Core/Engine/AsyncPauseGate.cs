@@ -12,6 +12,8 @@ namespace FilmrauschDITSuite.Core.Engine
         private readonly object _lock = new();
         private TaskCompletionSource<bool>? _pauseTcs;
 
+        public event System.Action<bool>? PauseStateChanged;
+
         public bool IsPaused
         {
             get
@@ -25,10 +27,16 @@ namespace FilmrauschDITSuite.Core.Engine
 
         public void Pause()
         {
+            bool changed = false;
             lock (_lock)
             {
-                _pauseTcs ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (_pauseTcs == null)
+                {
+                    _pauseTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    changed = true;
+                }
             }
+            if (changed) PauseStateChanged?.Invoke(true);
         }
 
         public void Resume()
@@ -39,7 +47,11 @@ namespace FilmrauschDITSuite.Core.Engine
                 toRelease = _pauseTcs;
                 _pauseTcs = null;
             }
-            toRelease?.TrySetResult(true);
+            if (toRelease != null)
+            {
+                toRelease.TrySetResult(true);
+                PauseStateChanged?.Invoke(false);
+            }
         }
 
         public Task WaitWhilePausedAsync(CancellationToken cancellationToken = default)

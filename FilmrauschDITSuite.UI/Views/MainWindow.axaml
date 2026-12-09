@@ -101,7 +101,17 @@
 								<DataTemplate x:DataType="models:SyncProfile">
 									<Border Background="#05080C" CornerRadius="8" Padding="20" Margin="0,0,0,15" BorderBrush="#2A2A2A" BorderThickness="1">
 										<StackPanel Spacing="10">
-											<TextBlock Text="{Binding Name}" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
+											<Grid ColumnDefinitions="*, Auto">
+												<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
+												<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+													<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="8,3">
+														<TextBlock Text="{Binding VerificationMode}" FontSize="11" Foreground="#10B981"/>
+													</Border>
+													<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="8,3">
+														<TextBlock Text="{Binding ProxyMode}" FontSize="11" Foreground="#9EC3E8"/>
+													</Border>
+												</StackPanel>
+											</Grid>
 											<TextBlock Text="{Binding SourceFolder, StringFormat='Source: {0}'}" FontSize="14" Foreground="#9EC3E8"/>
 
 											<!-- QA Buttons with Fixed Padding & Borders -->
@@ -133,11 +143,14 @@
 				<Grid Margin="20" ColumnDefinitions="Auto, *, Auto, Auto">
 
 					<!-- Text Info (Left) -->
-					<StackPanel Grid.Column="0" Spacing="2" Margin="0,0,20,0" VerticalAlignment="Center">
-						<TextBlock Text="ACTIVE TRANSFER" FontWeight="Bold" Foreground="#DFCA9B" FontSize="12"/>
+					<StackPanel Grid.Column="0" Spacing="3" Margin="0,0,20,0" VerticalAlignment="Center">
+						<StackPanel Orientation="Horizontal" Spacing="10">
+							<TextBlock Text="ACTIVE TRANSFER" FontWeight="Bold" Foreground="#DFCA9B" FontSize="12"/>
+							<TextBlock Text="{Binding CurrentJobData}" Foreground="#71717A" FontSize="11" VerticalAlignment="Center"/>
+						</StackPanel>
 						<StackPanel Orientation="Horizontal" Spacing="6">
 							<TextBlock Text="{Binding CurrentActionText}" Foreground="#10B981" FontSize="11" FontWeight="SemiBold"/>
-							<TextBlock Text="{Binding CurrentActiveFile}" Foreground="#9EC3E8" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="350"/>
+							<TextBlock Text="{Binding CurrentActiveFile}" Foreground="#9EC3E8" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
 						</StackPanel>
 					</StackPanel>
 

@@ -1,53 +1,230 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.IO.Hashing;
+using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
+using System.Xml.Linq;
+using FilmrauschDITSuite.Core.Engine;
+using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Hardware;
+using FilmrauschDITSuite.IO;
 
 namespace FilmrauschDITSuite.TestRunner
 {
     class Program
     {
-        static async Task Main(string[] args)
+        static async Task<int> Main(string[] args)
         {
-            Console.WriteLine("--- DIT SUITE WATCHDOG TEST ---\n");
+            bool ciMode = args.Any(a => a.Equals("--ci", StringComparison.OrdinalIgnoreCase));
 
-            string testPath = Path.Combine(Path.GetTempPath(), "PingPong_WatchdogTest");
-            Directory.CreateDirectory(testPath);
+            Console.WriteLine("====================================================");
+            Console.WriteLine("   FILMRAUSCH DIT SUITE v6.0 — VERIFICATION SUITE   ");
+            Console.WriteLine("====================================================\n");
 
-            var manager = new WatchdogManager();
+            string testRoot = Path.Combine(Path.GetTempPath(), $"Filmrausch_Phase1Test_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(testRoot);
 
-            // Hook up the trigger event
-            manager.OnAutoSyncTriggered += (profileName) =>
+            try
             {
-                Console.WriteLine($"\n>>> [TRIGGERED] Auto-Sync queued for profile: {profileName} <<<");
-            };
+                // TEST 1: Canonical xxHash64 Vector Check
+                Console.Write("[1/5] Verifying canonical xxHash64 vector... ");
+                string emptyXxh64 = XxHash64.HashToUInt64(Array.Empty<byte>()).ToString("x16");
+                Assert(emptyXxh64 == "ef46db3751d8e999", $"Expected ef46db3751d8e999, got {emptyXxh64}");
+                Console.WriteLine($"PASS ({emptyXxh64})");
 
-            Console.WriteLine($"Created test folder: {testPath}");
+                // Prepare simulated camera card (24 MB .braw + 4 MB Proxy + LUT + Ignored CacheClip/*.tmp)
+                string cardDir = Path.Combine(testRoot, "Card_A001");
+                string backupDir = Path.Combine(testRoot, "Backup_RAID_A");
+                string proxyDestDir = Path.Combine(testRoot, "Shuttle_ProxiesOnly");
 
-            // Turn the watchdog ON
-            manager.ToggleWatchdog("Test Project", testPath, testPath);
+                Directory.CreateDirectory(Path.Combine(cardDir, "Clips"));
+                Directory.CreateDirectory(Path.Combine(cardDir, "Proxy"));
+                Directory.CreateDirectory(Path.Combine(cardDir, "LUTs"));
+                Directory.CreateDirectory(Path.Combine(cardDir, "CacheClip"));
+                Directory.CreateDirectory(backupDir);
+                Directory.CreateDirectory(proxyDestDir);
 
-            Console.WriteLine("\nSimulating a file being written over 3 seconds...");
-            string dummyFile = Path.Combine(testPath, "recording.braw");
+                string brawPath = Path.Combine(cardDir, "Clips", "A001_C001.braw");
+                WriteRandomFile(brawPath, 24 * 1024 * 1024); // 3 x 8MB chunks
+                string expectedBrawXxh64 = ComputeFileXxHash64Hex(brawPath);
 
-            // Simulate file changes every 1 second (which should constantly reset our 5-second timer)
-            for (int i = 0; i < 3; i++)
-            {
-                File.AppendAllText(dummyFile, "Data...");
-                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] File changed...");
-                await Task.Delay(1000);
+                string proxyPath = Path.Combine(cardDir, "Proxy", "A001_C001_Proxy.mp4");
+                WriteRandomFile(proxyPath, 4 * 1024 * 1024);
+
+                File.WriteAllText(Path.Combine(cardDir, "LUTs", "ShowLook.cube"), "LUT_3D_SIZE 33");
+                File.WriteAllText(Path.Combine(cardDir, "CacheClip", "ignored_cache.dat"), "junk");
+                File.WriteAllText(Path.Combine(cardDir, "Clips", "partial.tmp"), "temp");
+
+                // TEST 2: Full Sync with xxHash64, Ignore Pruning, Telemetry & Real ASC-MHL Output
+                Console.Write("[2/5] Running xxHash64 sync + ASC-MHL v2.0 verification... ");
+                var controller = new MasterSyncController();
+                var progressSnapshots = new List<JobProgress>();
+                var progressReporter = new SimpleProgress<JobProgress>(p => progressSnapshots.Add(p));
+
+                var fullJob = new SyncJob
+                {
+                    Name = "A001 Full Backup",
+                    SideA = cardDir,
+                    SideB = backupDir,
+                    VerificationMode = "xxHash64 (Ultra-Fast Camera Standard)",
+                    ProxyMode = "Standard (Sync Everything)",
+                    Ignore = "*.tmp"
+                };
+
+                bool ok = await controller.ExecuteJobAsync(fullJob, progressReporter);
+                Assert(ok && fullJob.Status == SyncJobStatus.Completed, "Full sync job did not complete.");
+                Assert(File.Exists(Path.Combine(backupDir, "Clips", "A001_C001.braw")), "Copied .braw missing.");
+                Assert(!Directory.Exists(Path.Combine(backupDir, "CacheClip")), "Ignored CacheClip folder was copied!");
+                Assert(!File.Exists(Path.Combine(backupDir, "Clips", "partial.tmp")), "Ignored *.tmp file was copied!");
+                Assert(progressSnapshots.Count > 0 && progressSnapshots.Any(s => s.TotalBytes > 24 * 1024 * 1024), "Byte telemetry did not report expected TotalBytes.");
+
+                string mhlDir = Path.Combine(backupDir, "ascmhl");
+                string mhlFile = Directory.GetFiles(mhlDir, "Ingest_*.mhl").Single();
+                XNamespace ns = "urn:ASC:MHL:v2.0";
+                var doc = XDocument.Load(mhlFile);
+                var brawHashNode = doc.Descendants(ns + "hash")
+                    .Single(h => h.Element(ns + "file")!.Element(ns + "path")!.Value.EndsWith("A001_C001.braw", StringComparison.OrdinalIgnoreCase));
+
+                string mhlFormat = brawHashNode.Element(ns + "hashformat")!.Value;
+                string mhlValue = brawHashNode.Element(ns + "hashvalue")!.Value;
+                Assert(mhlFormat == "xxh64", $"Expected hashformat 'xxh64', got '{mhlFormat}'");
+                Assert(mhlValue == expectedBrawXxh64, $"MHL hash mismatch: expected {expectedBrawXxh64}, got {mhlValue}");
+                Console.WriteLine($"PASS (MHL xxh64={mhlValue})");
+
+                // TEST 3: Proxies Only Mode
+                Console.Write("[3/5] Verifying 'Proxies Only' filter mode... ");
+                var proxyJob = new SyncJob
+                {
+                    Name = "A001 Proxies Only",
+                    SideA = cardDir,
+                    SideB = proxyDestDir,
+                    VerificationMode = "SHA1 (Fast & Secure)",
+                    ProxyMode = "Proxies Only"
+                };
+                bool proxyOk = await controller.ExecuteJobAsync(proxyJob);
+                Assert(proxyOk, "Proxy job failed.");
+                Assert(File.Exists(Path.Combine(proxyDestDir, "Proxy", "A001_C001_Proxy.mp4")), "Proxy .mp4 missing.");
+                Assert(!File.Exists(Path.Combine(proxyDestDir, "Clips", "A001_C001.braw")), "Heavy .braw should be excluded in Proxies Only mode!");
+                Assert(!File.Exists(Path.Combine(proxyDestDir, "LUTs", "ShowLook.cube")), "Standard .cube should be excluded in Proxies Only mode!");
+                Console.WriteLine("PASS");
+
+                // TEST 4: Cooperative AsyncPauseGate Mid-Transfer Freeze & Resume
+                Console.Write("[4/5] Verifying AsyncPauseGate freezes and resumes real disk I/O... ");
+                string pauseDestFile = Path.Combine(testRoot, "PausedCopy.braw");
+                var pauseGate = new AsyncPauseGate();
+                pauseGate.Pause(); // Start already paused right after stream open before chunk 1 writes
+
+                var engine = new TransferEngine();
+                long latestChunkBytes = 0;
+                var chunkProgress = new SimpleProgress<TransferTelemetry>(t => latestChunkBytes = t.BytesProcessed);
+
+                Task<TransferResult> pausedTransferTask = engine.CopyAndVerifyAsync(
+                    brawPath,
+                    pauseDestFile,
+                    VerificationMode.SHA1,
+                    chunkProgress,
+                     default,
+                    pauseGate);
+
+                await Task.Delay(250);
+                Assert(!pausedTransferTask.IsCompleted, "Transfer completed even though AsyncPauseGate was paused!");
+                Assert(latestChunkBytes == 0, $"Expected 0 bytes written while paused, got {latestChunkBytes}");
+
+                pauseGate.Resume();
+                TransferResult resumedResult = await pausedTransferTask;
+                using var sha1 = SHA1.Create();
+                using var srcStream = File.OpenRead(brawPath);
+                string expectedSha1 = Convert.ToHexString(await sha1.ComputeHashAsync(srcStream)).ToLowerInvariant();
+                Assert(resumedResult.HashHex == expectedSha1, $"Resumed SHA1 mismatch: {resumedResult.HashHex} != {expectedSha1}");
+                Console.WriteLine($"PASS (SHA1={resumedResult.HashHex[..12]}...)");
+
+                // TEST 5: Watchdog Debounce Check
+                if (!ciMode)
+                {
+                    Console.WriteLine("[5/5] Verifying 5-second Watchdog settling timer...");
+                    string watchDir = Path.Combine(testRoot, "WatchdogTest");
+                    Directory.CreateDirectory(watchDir);
+                    bool triggered = false;
+                    var manager = new WatchdogManager();
+                    manager.OnAutoSyncTriggered += _ => triggered = true;
+                    manager.ToggleWatchdog("Test Project", watchDir, watchDir);
+
+                    string dummyClip = Path.Combine(watchDir, "recording.braw");
+                    for (int i = 0; i < 2; i++)
+                    {
+                        File.AppendAllText(dummyClip, "Chunk...");
+                        await Task.Delay(500);
+                    }
+                    Assert(!triggered, "Watchdog fired prematurely during active writes!");
+                    await Task.Delay(5600);
+                    Assert(triggered, "Watchdog did not fire after 5-second cooldown!");
+                    manager.ToggleWatchdog("Test Project", watchDir, watchDir);
+                    Console.WriteLine("      PASS (Watchdog fired cleanly after cooldown)");
+                }
+                else
+                {
+                    Console.WriteLine("[5/5] Skipping 6s Watchdog sleep in --ci fast mode (run without --ci to include).");
+                }
+
+                Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
+                if (!ciMode && !Console.IsInputRedirected)
+                {
+                    Console.WriteLine("Press Enter to exit.");
+                    Console.ReadLine();
+                }
+                return 0;
             }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"\n[FAIL] {ex.Message}");
+                return 1;
+            }
+            finally
+            {
+                try { Directory.Delete(testRoot, recursive: true); } catch { }
+            }
+        }
 
-            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Done writing! Waiting for the 5-second settling delay to finish...");
+        private static void Assert(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
 
-            // Wait 6 seconds to let the timer elapse
-            await Task.Delay(6000);
+        private static void WriteRandomFile(string path, int totalBytes)
+        {
+            byte[] buf = new byte[1024 * 1024];
+            using var rng = RandomNumberGenerator.Create();
+            using var fs = File.Create(path);
+            int remaining = totalBytes;
+            while (remaining > 0)
+            {
+                int chunk = Math.Min(buf.Length, remaining);
+                rng.GetBytes(buf, 0, chunk);
+                fs.Write(buf, 0, chunk);
+                remaining -= chunk;
+            }
+        }
 
-            Console.WriteLine("Test complete. Press Enter to clean up and exit.");
-            Console.ReadLine();
+        private static string ComputeFileXxHash64Hex(string path)
+        {
+            var hasher = new XxHash64();
+            byte[] buf = new byte[1024 * 1024];
+            using var fs = File.OpenRead(path);
+            int read;
+            while ((read = fs.Read(buf, 0, buf.Length)) > 0)
+            {
+                hasher.Append(buf.AsSpan(0, read));
+            }
+            return hasher.GetCurrentHashAsUInt64().ToString("x16");
+        }
 
-            manager.ToggleWatchdog("Test Project", testPath, testPath); // Turn off
-            Directory.Delete(testPath, true);
+        private sealed class SimpleProgress<T> : IProgress<T>
+        {
+            private readonly Action<T> _callback;
+            public SimpleProgress(Action<T> callback) => _callback = callback;
+            public void Report(T value) => _callback(value);
         }
     }
 }
