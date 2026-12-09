@@ -1,25 +1,115 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 namespace FilmrauschDITSuite.Core.Models
 {
-    public class SyncProfile
+    public class SyncProfile : INotifyPropertyChanged
     {
-        // The unique identifier for this specific sync relationship
-        public string SyncID { get; set; } = Guid.NewGuid().ToString();
+        private string _syncId = Guid.NewGuid().ToString();
+        private string _name = "New Sync Profile";
+        private string _sourceFolder = string.Empty;
+        private List<string> _destinationFolders = new();
+        private string _ignore = string.Empty;
+        private string _proxyMode = "Standard (Sync Everything)";
+        private string _verificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
+        private int _hashRetries = 3;
+        private bool _isWatchdogActive;
 
-        public string Name { get; set; } = "New Sync Profile";
+        public event PropertyChangedEventHandler? PropertyChanged;
 
-        // The Root Source Directory
-        public string SourceFolder { get; set; } = string.Empty;
+        public string SyncID
+        {
+            get => _syncId;
+            set => SetField(ref _syncId, value);
+        }
 
-        // Supports two or more destination paths!
-        public List<string> DestinationFolders { get; set; } = new();
+        public string Name
+        {
+            get => _name;
+            set => SetField(ref _name, value);
+        }
 
-        // Values from your original JSON architecture
-        public string Ignore { get; set; } = string.Empty;
-        public string ProxyMode { get; set; } = "Standard (Sync Everything)";
-        public string VerificationMode { get; set; } = "xxHash64 (Ultra-Fast Camera Standard)";
-        public int HashRetries { get; set; } = 3;
+        public string SourceFolder
+        {
+            get => _sourceFolder;
+            set => SetField(ref _sourceFolder, value);
+        }
+
+        public List<string> DestinationFolders
+        {
+            get => _destinationFolders;
+            set
+            {
+                if (SetField(ref _destinationFolders, value ?? new List<string>()))
+                {
+                    OnPropertyChanged(nameof(DestinationsSummary));
+                }
+            }
+        }
+
+        public string Ignore
+        {
+            get => _ignore;
+            set => SetField(ref _ignore, value);
+        }
+
+        public string ProxyMode
+        {
+            get => _proxyMode;
+            set => SetField(ref _proxyMode, value);
+        }
+
+        public string VerificationMode
+        {
+            get => _verificationMode;
+            set => SetField(ref _verificationMode, value);
+        }
+
+        public int HashRetries
+        {
+            get => _hashRetries;
+            set => SetField(ref _hashRetries, value);
+        }
+
+        [JsonIgnore]
+        public string DestinationsSummary => _destinationFolders.Count > 0
+            ? $"Targets ({_destinationFolders.Count}): {string.Join("  •  ", _destinationFolders)}"
+            : "Targets: None configured";
+
+        [JsonIgnore]
+        public bool IsWatchdogActive
+        {
+            get => _isWatchdogActive;
+            set
+            {
+                if (SetField(ref _isWatchdogActive, value))
+                {
+                    OnPropertyChanged(nameof(WatchdogButtonText));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public string WatchdogButtonText => _isWatchdogActive ? "● Watchdog ON" : "Watchdog";
+
+        public void NotifyDestinationsChanged()
+        {
+            OnPropertyChanged(nameof(DestinationFolders));
+            OnPropertyChanged(nameof(DestinationsSummary));
+        }
+
+        protected bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+            field = value;
+            OnPropertyChanged(propertyName);
+            return true;
+        }
+
+        protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -103,6 +103,13 @@ namespace FilmrauschDITSuite.IO
 
             try
             {
+                if (ArePathsOverlapping(job.SideA, job.SideB))
+                {
+                    throw new InvalidOperationException("Source and Destination folders cannot be identical or nested inside one another.");
+                }
+
+                string normalizedDestRoot = EnsureTrailingSeparator(Path.GetFullPath(job.SideB));
+
                 // 1. Build ScannerOptions from persisted AppSettings + per-job settings
                 var appSettings = _stateManager.LoadSettings();
                 var scannerOptions = new ScannerOptions
@@ -206,8 +213,13 @@ namespace FilmrauschDITSuite.IO
                         await pauseGate.WaitWhilePausedAsync(cancellationToken);
                     }
 
-                    string sourcePath = Path.Combine(job.SideA, task.RelativePath);
-                    string destPath = Path.Combine(job.SideB, task.RelativePath);
+                    string sourcePath = Path.GetFullPath(Path.Combine(job.SideA, task.RelativePath));
+                    string destPath = Path.GetFullPath(Path.Combine(job.SideB, task.RelativePath));
+
+                    if (!destPath.StartsWith(normalizedDestRoot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new UnauthorizedAccessException($"Blocked destination path traversal: {task.RelativePath}");
+                    }
 
                     if (task.IsDirectory)
                     {
@@ -319,6 +331,23 @@ namespace FilmrauschDITSuite.IO
                 }
             }
         }
+
+        public static bool ArePathsOverlapping(string pathA, string pathB)
+        {
+            if (string.IsNullOrWhiteSpace(pathA) || string.IsNullOrWhiteSpace(pathB))
+                return false;
+
+            string fullA = EnsureTrailingSeparator(Path.GetFullPath(pathA));
+            string fullB = EnsureTrailingSeparator(Path.GetFullPath(pathB));
+
+            return fullA.StartsWith(fullB, StringComparison.OrdinalIgnoreCase) ||
+                   fullB.StartsWith(fullA, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string EnsureTrailingSeparator(string fullPath)
+            => fullPath.EndsWith(Path.DirectorySeparatorChar)
+                ? fullPath
+                : fullPath + Path.DirectorySeparatorChar;
 
         /// <summary>
         /// Synchronous IProgress implementation that invokes callbacks directly on the I/O worker

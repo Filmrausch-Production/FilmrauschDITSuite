@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -11,6 +12,7 @@ namespace FilmrauschDITSuite.UI.Views
         public ProfileBuilderWindow()
         {
             InitializeComponent();
+            Closed += OnWindowClosed;
         }
 
         private async Task<string?> PickFolderAsync(string title)
@@ -57,9 +59,19 @@ namespace FilmrauschDITSuite.UI.Views
         {
             if (DataContext is MainWindowViewModel vm)
             {
-                vm.SaveSyncProfileCommand.Execute(null);
+                if (vm.TrySaveSyncProfile())
+                {
+                    Close();
+                }
             }
-            Close();
+        }
+
+        private void OnWindowClosed(object? sender, EventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm)
+            {
+                vm.ResetProfileBuilderForm();
+            }
         }
     }
 }

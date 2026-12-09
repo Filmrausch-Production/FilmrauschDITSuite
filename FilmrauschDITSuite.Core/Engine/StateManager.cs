@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using FilmrauschDITSuite.Core.Models;
 
@@ -9,12 +10,12 @@ namespace FilmrauschDITSuite.Core.Engine
     public class StateManager
     {
         private readonly string _dataDirectory;
+        private readonly object _ioLock = new();
 
         public StateManager()
         {
-            // Point to %LOCALAPPDATA%\FilmrauschDITSuite
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            _dataDirectory = Path.Combine(localAppData, "FilmrauschDITSuite");
+            _dataDirectory = Path.GetFullPath(Path.Combine(localAppData, "FilmrauschDITSuite"));
 
             if (!Directory.Exists(_dataDirectory))
             {
@@ -22,22 +23,76 @@ namespace FilmrauschDITSuite.Core.Engine
             }
         }
 
-        // Generic Save Method
-        private void SaveJson<T>(string fileName, T data)
+        private string ResolveSafeFilePath(string fileName)
         {
-            var options = new JsonSerializerOptions { WriteIndented = true };
-            var json = JsonSerializer.Serialize(data, options);
-            File.WriteAllText(Path.Combine(_dataDirectory, fileName), json);
+            string safeName = Path.GetFileName(fileName);
+            if (string.IsNullOrWhiteSpace(safeName))
+            {
+                throw new ArgumentException("Invalid state file name.", nameof(fileName));
+            }
+
+            string fullPath = Path.GetFullPath(Path.Combine(_dataDirectory, safeName));
+            string rootWithSep = _dataDirectory.EndsWith(Path.DirectorySeparatorChar)
+                ? _dataDirectory
+                : _dataDirectory + Path.DirectorySeparatorChar;
+
+            if (!fullPath.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UnauthorizedAccessException("State path traversal blocked.");
+            }
+
+            return fullPath;
         }
 
-        // Generic Load Method
+        private static string SanitizeIdentifier(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return "default";
+            var invalid = Path.GetInvalidFileNameChars();
+            var cleaned = new string(id.Where(ch => !invalid.Contains(ch) && ch != '.' && ch != '/' && ch != '\\').ToArray());
+            return string.IsNullOrWhiteSpace(cleaned) ? "default" : cleaned;
+        }
+
+        // Atomic, thread-safe JSON write via temp file + rename
+        private void SaveJson<T>(string fileName, T data)
+        {
+            string targetPath = ResolveSafeFilePath(fileName);
+            string tempPath = targetPath + ".tmp";
+            var options = new JsonSerializerOptions { WriteIndented = true };
+            var json = JsonSerializer.Serialize(data, options);
+
+            lock (_ioLock)
+            {
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, targetPath, overwrite: true);
+            }
+        }
+
+        // Fault-tolerant, thread-safe JSON load
         private T? LoadJson<T>(string fileName)
         {
-            var filePath = Path.Combine(_dataDirectory, fileName);
-            if (!File.Exists(filePath)) return default;
+            string filePath = ResolveSafeFilePath(fileName);
 
-            var json = File.ReadAllText(filePath);
-            return JsonSerializer.Deserialize<T>(json);
+            lock (_ioLock)
+            {
+                if (!File.Exists(filePath)) return default;
+
+                try
+                {
+                    var json = File.ReadAllText(filePath);
+                    return JsonSerializer.Deserialize<T>(json);
+                }
+                catch (JsonException)
+                {
+                    // Preserve corrupted state file for inspection rather than crashing startup
+                    try
+                    {
+                        string backupPath = $"{filePath}.corrupt-{DateTime.UtcNow:yyyyMMddHHmmss}";
+                        File.Move(filePath, backupPath, overwrite: true);
+                    }
+                    catch { }
+                    return default;
+                }
+            }
         }
 
         // --- SPECIFIC API CALLS ---
@@ -51,9 +106,12 @@ namespace FilmrauschDITSuite.Core.Engine
         public void SaveProfiles(List<SyncJob> profiles) => SaveJson("PingPong_Profiles.json", profiles);
         public List<SyncJob> LoadProfiles() => LoadJson<List<SyncJob>>("PingPong_Profiles.json") ?? new List<SyncJob>();
 
-        public void SaveFolderState(string folderId, Dictionary<string, FileStateEntity> state) => SaveJson($"State_{folderId}.json", state);
-        public Dictionary<string, FileStateEntity> LoadFolderState(string folderId) => LoadJson<Dictionary<string, FileStateEntity>>($"State_{folderId}.json") ?? new Dictionary<string, FileStateEntity>();
-        
+        public void SaveFolderState(string folderId, Dictionary<string, FileStateEntity> state)
+            => SaveJson($"State_{SanitizeIdentifier(folderId)}.json", state);
+
+        public Dictionary<string, FileStateEntity> LoadFolderState(string folderId)
+            => LoadJson<Dictionary<string, FileStateEntity>>($"State_{SanitizeIdentifier(folderId)}.json") ?? new Dictionary<string, FileStateEntity>();
+
         // --- SYNC PROFILES ---
         public void SaveSyncProfiles(List<SyncProfile> profiles) => SaveJson("SyncProfiles.json", profiles);
         public List<SyncProfile> LoadSyncProfiles() => LoadJson<List<SyncProfile>>("SyncProfiles.json") ?? new List<SyncProfile>();

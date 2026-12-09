@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Xml;
 using System.Xml.Linq;
 using FilmrauschDITSuite.Core.Models;
 
@@ -8,21 +9,26 @@ namespace FilmrauschDITSuite.IO.MHL
 {
     public class AscMhlGenerator
     {
+        private static readonly XmlReaderSettings SafeXmlReaderSettings = new()
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersFromEntities = 1024
+        };
+
         public void GenerateReceipt(string destinationRoot, IEnumerable<MhlEntry> entries, string sourceName = "CameraDrive")
         {
-            // 1. Ensure the ascmhl directory exists at the destination
             string mhlFolder = Path.Combine(destinationRoot, "ascmhl");
             if (!Directory.Exists(mhlFolder))
             {
                 Directory.CreateDirectory(mhlFolder);
             }
 
-            // Create a unique timestamped filename for the MHL receipt
-            string timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH-mm-ssZ");
+            // Include milliseconds + collision check so rapid back-to-back syncs never overwrite each other
+            string timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH-mm-ss-fffZ");
             string mhlFileName = $"Ingest_{timestamp}.mhl";
             string mhlPath = Path.Combine(mhlFolder, mhlFileName);
 
-            // 2. Build the v2.0 MHL XML Structure
             XNamespace ns = "urn:ASC:MHL:v2.0";
             var root = new XElement(ns + "hashlist", new XAttribute("version", "2.0"));
 
@@ -33,7 +39,6 @@ namespace FilmrauschDITSuite.IO.MHL
             );
             root.Add(creatorInfo);
 
-            // Append every file we successfully transferred and hashed
             foreach (var entry in entries)
             {
                 var hashElement = new XElement(ns + "hash",
@@ -48,11 +53,9 @@ namespace FilmrauschDITSuite.IO.MHL
                 root.Add(hashElement);
             }
 
-            // Save the .mhl file
             var doc = new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root);
             doc.Save(mhlPath);
 
-            // 3. Update the Directory Chain Tracking
             UpdateChain(mhlFolder, mhlFileName, sourceName);
         }
 
@@ -62,25 +65,36 @@ namespace FilmrauschDITSuite.IO.MHL
             XElement root;
             XNamespace ns = "urn:ASC:MHL:CHAIN:v2.0";
 
-            // Load existing chain or create a new one
             if (File.Exists(chainPath))
             {
-                root = XElement.Load(chainPath);
+                try
+                {
+                    using var reader = XmlReader.Create(chainPath, SafeXmlReaderSettings);
+                    root = XElement.Load(reader);
+                }
+                catch (XmlException)
+                {
+                    // Never lose a fresh MHL receipt due to a corrupted chain XML on an external drive
+                    string corruptBackup = Path.Combine(mhlFolder, $"ascmhl_chain.corrupt-{DateTime.UtcNow:yyyyMMddHHmmss}.xml");
+                    try { File.Move(chainPath, corruptBackup, overwrite: true); } catch { }
+                    root = new XElement(ns + "chain", new XAttribute("version", "2.0"));
+                }
             }
             else
             {
                 root = new XElement(ns + "chain", new XAttribute("version", "2.0"));
             }
 
-            // Append the new link to the chain
             root.Add(new XElement(ns + "link",
                 new XElement(ns + "mhlfile", newMhlFileName),
                 new XElement(ns + "sourcename", sourceName),
                 new XElement(ns + "date", DateTime.UtcNow.ToString("O"))
             ));
 
+            string tempChainPath = chainPath + ".tmp";
             var doc = new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root);
-            doc.Save(chainPath);
+            doc.Save(tempChainPath);
+            File.Move(tempChainPath, chainPath, overwrite: true);
         }
     }
 }

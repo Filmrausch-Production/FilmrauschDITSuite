@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using FilmrauschDITSuite.Core.Models;
 
@@ -8,75 +9,93 @@ namespace FilmrauschDITSuite.Core.Engine
     public class PipelineManager
     {
         private readonly object _queueLock = new object();
-        public List<SyncJob> Queue { get; private set; } = new List<SyncJob>();
+        private readonly List<SyncJob> _queue = new List<SyncJob>();
+
+        public IReadOnlyList<SyncJob> Queue => GetQueueSnapshot();
         public SyncJob? CurrentJob { get; private set; }
         public event Action? QueueChanged;
-        public void Enqueue(SyncJob job)
+
+        public SyncJob[] GetQueueSnapshot()
         {
             lock (_queueLock)
             {
-                // Prevent duplicate queuing of the exact same job
-                if (CurrentJob?.Name == job.Name || Queue.Any(q => q.Name == job.Name))
-                {
-                    return;
-                }
-
-                Queue.Add(job);
+                return _queue.ToArray();
             }
-            QueueChanged?.Invoke();
         }
+
+        public void Enqueue(SyncJob job)
+        {
+            if (job == null) return;
+
+            bool added = false;
+            lock (_queueLock)
+            {
+                if (!IsSameTargetPair(CurrentJob, job) && !_queue.Any(q => IsSameTargetPair(q, job)))
+                {
+                    _queue.Add(job);
+                    added = true;
+                }
+            }
+
+            if (added)
+            {
+                QueueChanged?.Invoke();
+            }
+        }
+
         public void MoveUp(string jobId)
         {
             lock (_queueLock)
             {
-                int index = Queue.FindIndex(j => j.Id == jobId);
+                int index = _queue.FindIndex(j => j.Id == jobId);
                 if (index > 0)
                 {
-                    var item = Queue[index];
-                    Queue.RemoveAt(index);
-                    Queue.Insert(index - 1, item);
+                    var item = _queue[index];
+                    _queue.RemoveAt(index);
+                    _queue.Insert(index - 1, item);
                 }
             }
             QueueChanged?.Invoke();
         }
+
         public void MoveDown(string jobId)
         {
             lock (_queueLock)
             {
-                int index = Queue.FindIndex(j => j.Id == jobId);
-                if (index >= 0 && index < Queue.Count - 1)
+                int index = _queue.FindIndex(j => j.Id == jobId);
+                if (index >= 0 && index < _queue.Count - 1)
                 {
-                    var item = Queue[index];
-                    Queue.RemoveAt(index);
-                    Queue.Insert(index + 1, item);
+                    var item = _queue[index];
+                    _queue.RemoveAt(index);
+                    _queue.Insert(index + 1, item);
                 }
             }
             QueueChanged?.Invoke();
         }
+
         public void Cancel(string jobId)
         {
             lock (_queueLock)
             {
-                var job = Queue.FirstOrDefault(j => j.Id == jobId);
+                var job = _queue.FirstOrDefault(j => j.Id == jobId);
                 if (job != null)
                 {
-                    Queue.Remove(job);
+                    _queue.Remove(job);
                 }
-                // If it's the currently running job, the actual cancellation 
-                // is handled via a CancellationToken in the UI/ViewModel layer.
             }
             QueueChanged?.Invoke();
         }
+
         public SyncJob? GetNextJob()
         {
+            SyncJob? selected;
             lock (_queueLock)
             {
-                // Find the first job that isn't stuck waiting for hardware
-                var nextJob = Queue.FirstOrDefault(j => j.Status != SyncJobStatus.Hardware_Wait);
+                var nextJob = _queue.FirstOrDefault(j => j.Status != SyncJobStatus.Hardware_Wait);
 
                 if (nextJob != null)
                 {
-                    Queue.Remove(nextJob);
+                    _queue.Remove(nextJob);
                     CurrentJob = nextJob;
                     CurrentJob.Status = SyncJobStatus.Running;
                 }
@@ -85,9 +104,26 @@ namespace FilmrauschDITSuite.Core.Engine
                     CurrentJob = null;
                 }
 
-                return CurrentJob;
+                selected = CurrentJob;
             }
+
+            if (selected != null)
+            {
+                QueueChanged?.Invoke();
+            }
+
+            return selected;
         }
+
+        public void ClearCurrentJob()
+        {
+            lock (_queueLock)
+            {
+                CurrentJob = null;
+            }
+            QueueChanged?.Invoke();
+        }
+
         public void MarkCurrentJobHardwareWait()
         {
             lock (_queueLock)
@@ -95,13 +131,38 @@ namespace FilmrauschDITSuite.Core.Engine
                 if (CurrentJob != null)
                 {
                     CurrentJob.Status = SyncJobStatus.Hardware_Wait;
-                    // Push it back to the front of the queue, but it won't be picked up 
-                    // again until its status is cleared when the drive is plugged back in.
-                    Queue.Insert(0, CurrentJob);
+                    _queue.Insert(0, CurrentJob);
                     CurrentJob = null;
                 }
             }
             QueueChanged?.Invoke();
+        }
+
+        private static bool IsSameTargetPair(SyncJob? existing, SyncJob incoming)
+        {
+            if (existing == null) return false;
+            if (string.Equals(existing.Name, incoming.Name, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            try
+            {
+                string existA = NormalizePath(existing.SideA);
+                string existB = NormalizePath(existing.SideB);
+                string incA = NormalizePath(incoming.SideA);
+                string incB = NormalizePath(incoming.SideB);
+                return string.Equals(existA, incA, StringComparison.OrdinalIgnoreCase) &&
+                       string.Equals(existB, incB, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string NormalizePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         }
     }
 }

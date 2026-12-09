@@ -54,7 +54,9 @@ namespace FilmrauschDITSuite.IO
         {
             IgnoreInaccessible = true,
             RecurseSubdirectories = false,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
+            // Skip Hidden, System, and ReparsePoints (symlinks/NTFS junctions) to prevent
+            // infinite directory cycles and out-of-sandbox symlink traversal.
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint
         };
 
         public Dictionary<string, FileState> ScanDirectory(string rootPath, string[] heavyExtensions)

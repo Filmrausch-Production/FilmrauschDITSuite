@@ -1,23 +1,63 @@
+using System;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
+using FilmrauschDITSuite.UI.ViewModels;
 
 namespace FilmrauschDITSuite.UI.Views
 {
     public partial class MainWindow : Window
     {
+        private MainWindowViewModel? _subscribedVm;
+        private bool _isDialogOpen;
+
         public MainWindow()
         {
             InitializeComponent();
+            DataContextChanged += OnDataContextChanged;
+            Closed += OnMainWindowClosed;
         }
 
-        private async void OpenNewProfile_Click(object? sender, RoutedEventArgs e)
+        private void OnDataContextChanged(object? sender, EventArgs e)
         {
-            var builderWindow = new ProfileBuilderWindow
+            if (_subscribedVm != null)
             {
-                DataContext = this.DataContext // Pass the ViewModel to the popup!
-            };
+                _subscribedVm.RequestOpenProfileBuilder -= OpenProfileBuilderDialog;
+            }
 
-            await builderWindow.ShowDialog(this);
+            _subscribedVm = DataContext as MainWindowViewModel;
+            if (_subscribedVm != null)
+            {
+                _subscribedVm.RequestOpenProfileBuilder += OpenProfileBuilderDialog;
+            }
+        }
+
+        private async void OpenProfileBuilderDialog()
+        {
+            if (_isDialogOpen || DataContext is not MainWindowViewModel vm)
+                return;
+
+            _isDialogOpen = true;
+            try
+            {
+                var builderWindow = new ProfileBuilderWindow
+                {
+                    DataContext = vm
+                };
+
+                await builderWindow.ShowDialog(this);
+            }
+            finally
+            {
+                _isDialogOpen = false;
+            }
+        }
+
+        private void OnMainWindowClosed(object? sender, EventArgs e)
+        {
+            if (_subscribedVm != null)
+            {
+                _subscribedVm.RequestOpenProfileBuilder -= OpenProfileBuilderDialog;
+                _subscribedVm.Dispose();
+            }
         }
     }
 }

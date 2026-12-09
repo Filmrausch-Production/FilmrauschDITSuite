@@ -68,7 +68,6 @@
 												<TextBlock Grid.Column="1" Text="{Binding HardwareName}" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="#E8ECEF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="10,0,0,0"/>
 											</Grid>
 
-											<!-- Restored Progress Bar & Telemetry -->
 											<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="4" Foreground="#DFCA9B" Background="#05080C" CornerRadius="2"/>
 											<TextBlock Text="{Binding StorageText}" FontSize="10" Foreground="#71717A" HorizontalAlignment="Right"/>
 										</StackPanel>
@@ -90,19 +89,32 @@
 
 				<!-- PAGE 2: SYNC PROFILES -->
 				<Grid IsVisible="{Binding IsProfilesViewVisible}" RowDefinitions="Auto, *">
-					<!-- Fixed Button Styling -->
-					<Button Grid.Row="0" Content="+ New Profile" Click="OpenNewProfile_Click"
-                            Height="40" Padding="20,0" Margin="0,0,0,20" CornerRadius="6"
-                            Background="#DFCA9B" Foreground="Black" FontWeight="Bold" HorizontalAlignment="Left" VerticalContentAlignment="Center"/>
+					<Grid Grid.Row="0" ColumnDefinitions="Auto, *" Margin="0,0,0,20">
+						<Button Grid.Column="0" Content="+ New Profile" Command="{Binding StartNewProfileCommand}"
+                                Height="40" Padding="20,0" CornerRadius="6"
+                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" VerticalContentAlignment="Center"/>
+
+						<Border Grid.Column="1" IsVisible="{Binding HasProfilesStatusMessage}"
+                                Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6"
+                                Padding="14,8" Margin="16,0,0,0" VerticalAlignment="Center">
+							<TextBlock Text="{Binding ProfilesStatusMessage}" FontSize="12" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis"/>
+						</Border>
+					</Grid>
 
 					<ScrollViewer Grid.Row="1">
 						<ItemsControl ItemsSource="{Binding SavedProfiles}">
 							<ItemsControl.ItemTemplate>
 								<DataTemplate x:DataType="models:SyncProfile">
 									<Border Background="#05080C" CornerRadius="8" Padding="20" Margin="0,0,0,15" BorderBrush="#2A2A2A" BorderThickness="1">
-										<StackPanel Spacing="10">
+										<StackPanel Spacing="8">
 											<Grid ColumnDefinitions="*, Auto">
-												<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
+												<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+													<TextBlock Text="{Binding Name}" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
+													<Border IsVisible="{Binding IsWatchdogActive}" Background="#0A281E" BorderBrush="#10B981" BorderThickness="1" CornerRadius="4" Padding="8,2" VerticalAlignment="Center">
+														<TextBlock Text="● AUTO-WATCHING" FontSize="10" FontWeight="Bold" Foreground="#10B981"/>
+													</Border>
+												</StackPanel>
+
 												<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
 													<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="8,3">
 														<TextBlock Text="{Binding VerificationMode}" FontSize="11" Foreground="#10B981"/>
@@ -112,13 +124,15 @@
 													</Border>
 												</StackPanel>
 											</Grid>
-											<TextBlock Text="{Binding SourceFolder, StringFormat='Source: {0}'}" FontSize="14" Foreground="#9EC3E8"/>
 
-											<!-- QA Buttons with Fixed Padding & Borders -->
-											<StackPanel Orientation="Horizontal" Spacing="10" Margin="0,10,0,0">
+											<TextBlock Text="{Binding SourceFolder, StringFormat='Source: {0}'}" FontSize="13" Foreground="#9EC3E8"/>
+											<TextBlock Text="{Binding DestinationsSummary}" FontSize="12" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+
+											<!-- Profile Action Buttons -->
+											<StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
 												<Button Content="Sync Now" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).SyncNowCommand}" CommandParameter="{Binding}" Background="#DFCA9B" Foreground="Black" FontWeight="SemiBold" Padding="15,8" CornerRadius="4"/>
 												<Button Content="Edit" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" Padding="15,8" CornerRadius="4"/>
-												<Button Content="Watchdog" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleWatchdogCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#71717A" BorderThickness="1" Padding="15,8" CornerRadius="4"/>
+												<Button Content="{Binding WatchdogButtonText}" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleWatchdogCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#71717A" BorderThickness="1" Padding="15,8" CornerRadius="4"/>
 												<Button Content="Delete" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).DeleteProfileCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#EF4444" BorderBrush="#71717A" BorderThickness="1" Padding="15,8" CornerRadius="4"/>
 											</StackPanel>
 										</StackPanel>
@@ -161,7 +175,6 @@
 					<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" Margin="0,0,20,0" VerticalAlignment="Center">
 						<TextBlock Text="{Binding CurrentJobSpeed}" Foreground="#E8ECEF" FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
 
-						<!-- Pause & Cancel Buttons -->
 						<Button Content="{Binding PauseButtonText}" Command="{Binding TogglePauseActiveJobCommand}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" CornerRadius="4" Padding="10,4" FontSize="12"/>
 						<Button Content="✕ Cancel" Command="{Binding CancelActiveJobCommand}" Background="#0A1118" Foreground="#EF4444" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,4" FontSize="12" FontWeight="SemiBold"/>
 					</StackPanel>
@@ -171,8 +184,27 @@
 				</Grid>
 
 				<!-- Expandable Pipeline Queue -->
-				<Border IsVisible="{Binding IsPipelineVisible}" Background="#0A1118" Padding="20" BorderBrush="#2A2A2A" BorderThickness="0,1,0,0">
-					<TextBlock Text="Queue is currently empty." Foreground="#71717A"/>
+				<Border IsVisible="{Binding IsPipelineVisible}" Background="#0A1118" Padding="20,14" BorderBrush="#2A2A2A" BorderThickness="0,1,0,0" MaxHeight="200">
+					<Panel>
+						<TextBlock IsVisible="{Binding IsPipelineQueueEmpty}" Text="No additional jobs waiting in queue." Foreground="#71717A" FontSize="12"/>
+
+						<ScrollViewer IsVisible="{Binding !IsPipelineQueueEmpty}">
+							<ItemsControl ItemsSource="{Binding PipelineQueue}">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate x:DataType="models:SyncJob">
+										<Grid ColumnDefinitions="*, Auto" Margin="0,0,0,8">
+											<TextBlock Grid.Column="0" Text="{Binding Name}" Foreground="#E8ECEF" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+											<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+												<Button Content="↑" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobUpCommand}" CommandParameter="{Binding}" Background="#05080C" Foreground="#9EC3E8" Padding="8,2" FontSize="11"/>
+												<Button Content="↓" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobDownCommand}" CommandParameter="{Binding}" Background="#05080C" Foreground="#9EC3E8" Padding="8,2" FontSize="11"/>
+												<Button Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelQueuedJobCommand}" CommandParameter="{Binding}" Background="#05080C" Foreground="#EF4444" Padding="8,2" FontSize="11"/>
+											</StackPanel>
+										</Grid>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+						</ScrollViewer>
+					</Panel>
 				</Border>
 			</StackPanel>
 		</Border>

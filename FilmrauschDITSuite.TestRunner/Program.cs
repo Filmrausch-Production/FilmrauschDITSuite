@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Hashing;
@@ -140,10 +140,43 @@ namespace FilmrauschDITSuite.TestRunner
                 Assert(resumedResult.HashHex == expectedSha1, $"Resumed SHA1 mismatch: {resumedResult.HashHex} != {expectedSha1}");
                 Console.WriteLine($"PASS (SHA1={resumedResult.HashHex[..12]}...)");
 
-                // TEST 5: Watchdog Debounce Check
+                // TEST 5: Security & Queue Hardening Checks
+                Console.Write("[5/6] Verifying security guards (overlap, traversal, queue, safe eject)... ");
+                Assert(MasterSyncController.ArePathsOverlapping(cardDir, cardDir), "Identical paths must be detected as overlapping.");
+                Assert(MasterSyncController.ArePathsOverlapping(cardDir, Path.Combine(cardDir, "Clips")), "Nested subfolder must be detected as overlapping.");
+                Assert(!MasterSyncController.ArePathsOverlapping(cardDir, backupDir), "Sibling folders should not overlap.");
+
+                var eject = new SafeEjector();
+                Assert(!eject.DismountVolume("PhysicalDrive0"), "Device injection string must be rejected.");
+                string? sysRoot = Path.GetPathRoot(Environment.SystemDirectory);
+                if (!string.IsNullOrEmpty(sysRoot))
+                {
+                    Assert(!eject.DismountVolume(sysRoot), "OS boot drive dismount must be blocked.");
+                }
+
+                var pm = new PipelineManager();
+                var j1 = new SyncJob { Name = "Job 1", SideA = cardDir, SideB = backupDir };
+                var j2 = new SyncJob { Name = "Job 1 Duplicate Pair", SideA = cardDir + Path.DirectorySeparatorChar, SideB = backupDir };
+                var j3 = new SyncJob { Name = "Job 2", SideA = cardDir, SideB = proxyDestDir };
+                pm.Enqueue(j1);
+                pm.Enqueue(j2); // Should be deduplicated by normalized SideA/SideB pair!
+                pm.Enqueue(j3);
+                Assert(pm.GetQueueSnapshot().Length == 2, "Duplicate target pair was not deduplicated!");
+                pm.MoveUp(j3.Id);
+                Assert(pm.GetQueueSnapshot()[0].Id == j3.Id, "MoveUp failed.");
+
+                var wdManager = new WatchdogManager();
+                var profile = new SyncProfile { Name = "Cam A", SourceFolder = cardDir, DestinationFolders = new List<string> { backupDir } };
+                Assert(wdManager.ToggleWatchdog(profile), "Watchdog failed to start on valid folder.");
+                Assert(wdManager.IsWatching(profile.SyncID), "Watchdog should be keyed by SyncID.");
+                Assert(!wdManager.ToggleWatchdog(profile), "Second toggle should turn Watchdog off.");
+                wdManager.Dispose();
+                Console.WriteLine("PASS");
+
+                // TEST 6: Watchdog Debounce Check
                 if (!ciMode)
                 {
-                    Console.WriteLine("[5/5] Verifying 5-second Watchdog settling timer...");
+                    Console.WriteLine("[6/6] Verifying 5-second Watchdog settling timer...");
                     string watchDir = Path.Combine(testRoot, "WatchdogTest");
                     Directory.CreateDirectory(watchDir);
                     bool triggered = false;

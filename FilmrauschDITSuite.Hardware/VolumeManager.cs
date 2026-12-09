@@ -18,16 +18,18 @@ namespace FilmrauschDITSuite.Hardware
         private WndProcDelegate? _wndProcDelegate;
 
         private readonly StateManager _stateManager;
+        private readonly object _dbLock = new();
         private List<VolumeEntity> _savedDatabase;
 
         public VolumeManager()
         {
             _stateManager = new StateManager();
-
-            // Load the persistent volume database into memory
             _savedDatabase = _stateManager.LoadVolumes();
 
-            StartDeviceListener();
+            if (OperatingSystem.IsWindows())
+            {
+                StartDeviceListener();
+            }
         }
 
         // --- WIN32 LISTENER LOGIC (Keep exactly as it was) ---
@@ -114,9 +116,13 @@ namespace FilmrauschDITSuite.Hardware
 
         private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
         {
-            if (msg == 0x0219 && (wParam.ToInt32() == 0x8000 || wParam.ToInt32() == 0x8004))
+            if (msg == 0x0219)
             {
-                DrivesChanged?.Invoke();
+                long eventType = wParam.ToInt64();
+                if (eventType == 0x8000 || eventType == 0x8004)
+                {
+                    DrivesChanged?.Invoke();
+                }
             }
             return DefWindowProc(hWnd, msg, wParam, lParam);
         }
@@ -142,76 +148,80 @@ namespace FilmrauschDITSuite.Hardware
         public List<VolumeEntity> GetActiveDrives()
         {
             var liveDrives = DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType != DriveType.CDRom).ToList();
-            bool databaseChanged = false;
 
-            // Step 1: Scan and Merge Heuristics
-            foreach (var d in liveDrives)
+            lock (_dbLock)
             {
-                GetVolumeInfo(d.Name, out string liveSerial, out string liveVolName);
-                if (liveVolName == "Local Disk" && !string.IsNullOrWhiteSpace(d.VolumeLabel)) liveVolName = d.VolumeLabel;
+                bool databaseChanged = false;
 
-                // Grab live telemetry
-                double totalGB = 0, freeGB = 0, usedPct = 0;
-                try
+                // Step 1: Scan and Merge Heuristics
+                foreach (var d in liveDrives)
                 {
-                    totalGB = d.TotalSize / 1073741824.0;
-                    freeGB = d.AvailableFreeSpace / 1073741824.0;
-                    usedPct = totalGB > 0 ? ((totalGB - freeGB) / totalGB) * 100 : 0;
-                }
-                catch { }
+                    GetVolumeInfo(d.Name, out string liveSerial, out string liveVolName);
+                    if (liveVolName == "Local Disk" && !string.IsNullOrWhiteSpace(d.VolumeLabel)) liveVolName = d.VolumeLabel;
 
-                // Check for exact match in database
-                var match = _savedDatabase.FirstOrDefault(db => db.Serial == liveSerial && db.LastKnownLetter == d.Name);
-
-                if (match != null)
-                {
-                    if (match.HardwareName != liveVolName)
+                    // Grab live telemetry
+                    double totalGB = 0, freeGB = 0, usedPct = 0;
+                    try
                     {
-                        match.HardwareName = liveVolName;
-                        databaseChanged = true;
+                        totalGB = d.TotalSize / 1073741824.0;
+                        freeGB = d.AvailableFreeSpace / 1073741824.0;
+                        usedPct = totalGB > 0 ? ((totalGB - freeGB) / totalGB) * 100 : 0;
                     }
-                }
-                else
-                {
-                    // Remap Heuristics: Serial matches, but Drive Letter changed[cite: 2]
-                    var offlineMatches = _savedDatabase.Where(db => db.Serial == liveSerial && db.Serial != "UNKNOWN").ToList();
-                    if (offlineMatches.Count == 1)
+                    catch { }
+
+                    // Check for exact match in database
+                    var match = _savedDatabase.FirstOrDefault(db => db.Serial == liveSerial && db.LastKnownLetter == d.Name);
+
+                    if (match != null)
                     {
-                        match = offlineMatches[0];
-                        match.LastKnownLetter = d.Name;
-                        match.HardwareName = liveVolName;
-                        databaseChanged = true;
+                        if (match.HardwareName != liveVolName)
+                        {
+                            match.HardwareName = liveVolName;
+                            databaseChanged = true;
+                        }
                     }
                     else
                     {
-                        // Completely new drive Registration[cite: 2]
-                        match = new VolumeEntity
+                        // Remap Heuristics: Serial matches, but Drive Letter changed
+                        var offlineMatches = _savedDatabase.Where(db => db.Serial == liveSerial && db.Serial != "UNKNOWN").ToList();
+                        if (offlineMatches.Count == 1)
                         {
-                            Serial = liveSerial,
-                            LastKnownLetter = d.Name,
-                            HardwareName = liveVolName,
-                            IsHidden = (d.Name == "C:\\"),
-                            FirstSeen = DateTime.UtcNow
-                        };
-                        _savedDatabase.Add(match);
-                        databaseChanged = true;
+                            match = offlineMatches[0];
+                            match.LastKnownLetter = d.Name;
+                            match.HardwareName = liveVolName;
+                            databaseChanged = true;
+                        }
+                        else
+                        {
+                            // Completely new drive Registration
+                            match = new VolumeEntity
+                            {
+                                Serial = liveSerial,
+                                LastKnownLetter = d.Name,
+                                HardwareName = liveVolName,
+                                IsHidden = (d.Name == "C:\\"),
+                                FirstSeen = DateTime.UtcNow
+                            };
+                            _savedDatabase.Add(match);
+                            databaseChanged = true;
+                        }
                     }
+
+                    // Apply the non-saved telemetry to the object in memory
+                    match.TotalSpaceGB = totalGB;
+                    match.FreeSpaceGB = freeGB;
+                    match.UsedPercentage = usedPct;
                 }
 
-                // Apply the non-saved telemetry to the object in memory
-                match.TotalSpaceGB = totalGB;
-                match.FreeSpaceGB = freeGB;
-                match.UsedPercentage = usedPct;
-            }
+                // Step 2: Save to disk if any remapping or additions occurred
+                if (databaseChanged)
+                {
+                    _stateManager.SaveVolumes(_savedDatabase);
+                }
 
-            // Step 2: Save to disk if any remapping or additions occurred
-            if (databaseChanged)
-            {
-                _stateManager.SaveVolumes(_savedDatabase);
+                // Step 3: Return ONLY the drives that are physically plugged in right now
+                return _savedDatabase.Where(db => liveDrives.Any(ld => ld.Name == db.LastKnownLetter)).ToList();
             }
-
-            // Step 3: Return ONLY the drives that are physically plugged in right now
-            return _savedDatabase.Where(db => liveDrives.Any(ld => ld.Name == db.LastKnownLetter)).ToList();
         }
     }
 }
