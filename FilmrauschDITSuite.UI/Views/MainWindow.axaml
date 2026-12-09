@@ -4,12 +4,12 @@
         xmlns:models="using:FilmrauschDITSuite.Core.Models"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="800"
+        mc:Ignorable="d" d:DesignWidth="1360" d:DesignHeight="840"
         x:Class="FilmrauschDITSuite.UI.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         x:Name="RootWindow"
         Title="Filmrausch DIT Suite"
-        Width="1280" Height="800" MinWidth="900" MinHeight="600"
+        Width="1360" Height="840" MinWidth="1040" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         Background="#0A1118" Foreground="#E8ECEF">
 
@@ -19,55 +19,119 @@
 
 	<Grid RowDefinitions="Auto, *, Auto">
 
-		<!-- ROW 0: TOP NAVIGATION HEADER -->
-		<Border Grid.Row="0" Background="#05080C" Padding="20,15,20,0" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1">
-			<Grid ColumnDefinitions="Auto, *, Auto">
-				<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="0,0,0,15">
-					<TextBlock Text="FILMRAUSCH" FontSize="20" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="2"/>
+		<!-- ROW 0: TOP NAVIGATION HEADER + PRODUCTION CONTEXT BAR -->
+		<Border Grid.Row="0" Background="#05080C" Padding="20,12,20,0" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1">
+			<Grid ColumnDefinitions="Auto, Auto, *, Auto, Auto">
+
+				<!-- Brand Mark -->
+				<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="0,0,20,12">
+					<TextBlock Text="FILMRAUSCH" FontSize="19" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="2"/>
 					<TextBlock Text="DIT SUITE v6.0" FontSize="11" Foreground="#71717A" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
 				</StackPanel>
 
-				<!-- Navigation Tabs with Gold Underlines -->
-				<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="15" VerticalAlignment="Bottom">
+				<!-- Live Production & Shoot Day Context Bar -->
+				<Border Grid.Column="1" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,15,12" VerticalAlignment="Center">
+					<StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+						<TextBlock Text="PROJECT" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
+						<TextBox Text="{Binding ActiveProjectName}" Width="155" FontSize="12" Padding="6,3" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" VerticalContentAlignment="Center"/>
+						<TextBlock Text="•" Foreground="#71717A" VerticalAlignment="Center"/>
+						<TextBlock Text="DAY" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
+						<TextBox Text="{Binding ActiveShootDay}" Width="75" FontSize="12" Padding="6,3" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" VerticalContentAlignment="Center"/>
+					</StackPanel>
+				</Border>
+
+				<!-- 4 Navigation Tabs with Gold Underlines -->
+				<StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
 					<StackPanel>
 						<Button Content="Offload Media" Command="{Binding NavigateToCommand}" CommandParameter="Offload"
-                                Background="Transparent" Foreground="#E8ECEF" FontSize="14" FontWeight="SemiBold" Padding="10,8"/>
+                                Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="10,8"/>
 						<Border Height="3" Background="#DFCA9B" IsVisible="{Binding IsOffloadViewVisible}"/>
 					</StackPanel>
 
 					<StackPanel>
 						<Button Content="Sync Profiles" Command="{Binding NavigateToCommand}" CommandParameter="Profiles"
-                                Background="Transparent" Foreground="#E8ECEF" FontSize="14" FontWeight="SemiBold" Padding="10,8"/>
+                                Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="10,8"/>
 						<Border Height="3" Background="#DFCA9B" IsVisible="{Binding IsProfilesViewVisible}"/>
 					</StackPanel>
 
 					<StackPanel>
+						<Button Content="Reports &amp; History" Command="{Binding NavigateToCommand}" CommandParameter="Reports"
+                                Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="10,8"/>
+						<Border Height="3" Background="#DFCA9B" IsVisible="{Binding IsReportsViewVisible}"/>
+					</StackPanel>
+
+					<StackPanel>
 						<Button Content="Cloud Delivery" Command="{Binding NavigateToCommand}" CommandParameter="Cloud"
-                                Background="Transparent" Foreground="#E8ECEF" FontSize="14" FontWeight="SemiBold" Padding="10,8"/>
+                                Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="10,8"/>
 						<Border Height="3" Background="#DFCA9B" IsVisible="{Binding IsCloudViewVisible}"/>
 					</StackPanel>
 				</StackPanel>
+
+				<!-- Settings Gear Button -->
+				<Button Grid.Column="4" Content="⚙ Settings" Command="{Binding OpenSettingsCommand}"
+                        Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
+                        CornerRadius="6" Padding="12,6" FontSize="12" FontWeight="SemiBold"
+                        VerticalAlignment="Center" Margin="16,0,0,12"/>
 			</Grid>
 		</Border>
 
 		<!-- ROW 1: MAIN WORKSPACE -->
-		<Grid Grid.Row="1" ColumnDefinitions="280, *">
+		<Grid Grid.Row="1" ColumnDefinitions="310, *">
 
-			<!-- LEFT SIDEBAR: VOLUMES -->
+			<!-- LEFT SIDEBAR: INTERACTIVE HARDWARE BAY -->
 			<Border Grid.Column="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="0,0,1,0" Padding="15">
-				<Grid RowDefinitions="Auto, *">
-					<TextBlock Grid.Row="0" Text="{Binding HardwareStatus}" FontSize="13" FontWeight="Bold" Foreground="#DFCA9B" Margin="0,0,0,15"/>
-					<ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+				<Grid RowDefinitions="Auto, Auto, *">
+					<TextBlock Grid.Row="0" Text="{Binding HardwareStatus}" FontSize="12" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" Margin="0,0,0,10"/>
+
+					<Border Grid.Row="1" IsVisible="{Binding HasHardwareBannerMessage}" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="10,6" Margin="0,0,0,10">
+						<TextBlock Text="{Binding HardwareBannerMessage}" FontSize="11" Foreground="#9EC3E8" TextWrapping="Wrap"/>
+					</Border>
+
+					<ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
 						<ItemsControl ItemsSource="{Binding ActiveVolumes}">
 							<ItemsControl.ItemTemplate>
 								<DataTemplate x:DataType="models:VolumeEntity">
-									<Border Background="#0A1118" CornerRadius="6" Padding="15" Margin="0,0,0,10" BorderBrush="#2D2D2D" BorderThickness="1">
+									<Border Background="#0A1118" CornerRadius="6" Padding="14" Margin="0,0,0,10" BorderBrush="#2D2D2D" BorderThickness="1">
 										<StackPanel Spacing="8">
-											<Grid ColumnDefinitions="Auto, *">
-												<TextBlock Grid.Column="0" Text="{Binding LastKnownLetter}" FontSize="18" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center"/>
-												<TextBlock Grid.Column="1" Text="{Binding HardwareName}" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="#E8ECEF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="10,0,0,0"/>
+											<!-- Top Row: Drive Letter + Label/Serial + Nickname/Eject Controls -->
+											<Grid ColumnDefinitions="Auto, *, Auto">
+												<TextBlock Grid.Column="0" Text="{Binding LastKnownLetter}" FontSize="18" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+												<StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+													<TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
+													<TextBlock Text="{Binding HardwareSubtext}" FontSize="10" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
+												</StackPanel>
+
+												<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="6,0,0,0">
+													<Button Content="✎" ToolTip.Tip="Set custom drive nickname"
+                                                            Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleEditVolumeLabelCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1"
+                                                            CornerRadius="4" Padding="6,3" FontSize="11"/>
+
+													<Border IsVisible="{Binding IsBusyInTransfer}" Background="#291E09" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="4" Padding="6,3" VerticalAlignment="Center">
+														<TextBlock Text="🔒 BUSY" FontSize="10" FontWeight="Bold" Foreground="#FBBF24"/>
+													</Border>
+
+													<Button Content="⏏" ToolTip.Tip="Flush OS write cache &amp; safely dismount drive"
+                                                            IsVisible="{Binding CanEject}"
+                                                            Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EjectVolumeCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
+                                                            CornerRadius="4" Padding="7,3" FontSize="11" FontWeight="Bold"/>
+												</StackPanel>
 											</Grid>
 
+											<!-- Inline Custom Nickname Editor -->
+											<Grid IsVisible="{Binding IsEditingLabel}" ColumnDefinitions="*, Auto" Margin="0,2,0,2">
+												<TextBox Grid.Column="0" Text="{Binding CustomLabel}" PlaceholderText="Nickname (e.g., RAID A)" FontSize="11" Padding="6,4" Background="#05080C" Foreground="White" BorderBrush="#DFCA9B" Margin="0,0,6,0"/>
+												<Button Grid.Column="1" Content="Save"
+                                                        Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).SaveVolumeLabelCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="#DFCA9B" Foreground="Black" FontSize="11" FontWeight="Bold" Padding="10,4" CornerRadius="4"/>
+											</Grid>
+
+											<!-- Capacity Bar & Telemetry -->
 											<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="4" Foreground="#DFCA9B" Background="#05080C" CornerRadius="2"/>
 											<TextBlock Text="{Binding StorageText}" FontSize="10" Foreground="#71717A" HorizontalAlignment="Right"/>
 										</StackPanel>
@@ -79,12 +143,16 @@
 				</Grid>
 			</Border>
 
-			<!-- RIGHT PANEL: DYNAMIC PAGES -->
+			<!-- RIGHT PANEL: 4 WORKSPACE PAGES -->
 			<Panel Grid.Column="1" Margin="30">
 
 				<!-- PAGE 1: OFFLOAD MEDIA -->
 				<Grid IsVisible="{Binding IsOffloadViewVisible}">
-					<TextBlock Text="Coming Soon: In Development" FontSize="24" FontWeight="SemiBold" Foreground="#71717A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+					<StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="520">
+						<TextBlock Text="OFFLOAD MEDIA (1 ➔ N SIMULTANEOUS INGEST)" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B" HorizontalAlignment="Center"/>
+						<TextBlock Text="Upcoming milestone: Read camera cards once in 8 MB chunks and stream simultaneously to RAID A, RAID B, and Shuttle drives with pre-flight space checks and ASC-MHL v2.0 verification."
+                                   FontSize="13" Foreground="#71717A" TextAlignment="Center" TextWrapping="Wrap"/>
+					</StackPanel>
 				</Grid>
 
 				<!-- PAGE 2: SYNC PROFILES -->
@@ -128,7 +196,6 @@
 											<TextBlock Text="{Binding SourceFolder, StringFormat='Source: {0}'}" FontSize="13" Foreground="#9EC3E8"/>
 											<TextBlock Text="{Binding DestinationsSummary}" FontSize="12" Foreground="#A1A1AA" TextWrapping="Wrap"/>
 
-											<!-- Profile Action Buttons -->
 											<StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
 												<Button Content="Sync Now" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).SyncNowCommand}" CommandParameter="{Binding}" Background="#DFCA9B" Foreground="Black" FontWeight="SemiBold" Padding="15,8" CornerRadius="4"/>
 												<Button Content="Edit" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" Padding="15,8" CornerRadius="4"/>
@@ -143,9 +210,41 @@
 					</ScrollViewer>
 				</Grid>
 
-				<!-- PAGE 3: CLOUD DELIVERY -->
+				<!-- PAGE 3: REPORTS & HISTORY -->
+				<Grid IsVisible="{Binding IsReportsViewVisible}" RowDefinitions="Auto, *">
+					<Border Grid.Row="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,20">
+						<Grid ColumnDefinitions="*, Auto">
+							<StackPanel Grid.Column="0" Spacing="4">
+								<TextBlock Text="TRANSFER LOGBOOK &amp; DAILY PDF REPORTS" FontSize="16" FontWeight="Bold" Foreground="#DFCA9B"/>
+								<StackPanel Orientation="Horizontal" Spacing="6">
+									<TextBlock Text="Active Context:" FontSize="12" Foreground="#71717A"/>
+									<TextBlock Text="{Binding ActiveProjectName}" FontSize="12" FontWeight="SemiBold" Foreground="#9EC3E8"/>
+									<TextBlock Text="•" FontSize="12" Foreground="#71717A"/>
+									<TextBlock Text="{Binding ActiveShootDay}" FontSize="12" FontWeight="SemiBold" Foreground="#10B981"/>
+								</StackPanel>
+							</StackPanel>
+
+							<Button Grid.Column="1" Content="Export Daily PDF Report" IsEnabled="False"
+                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold" Padding="18,10" CornerRadius="6" VerticalAlignment="Center"/>
+						</Grid>
+					</Border>
+
+					<Border Grid.Row="1" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="30">
+						<StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="520">
+							<TextBlock Text="Ready for Custom Daily Report Template" FontSize="16" FontWeight="SemiBold" Foreground="#E8ECEF" HorizontalAlignment="Center"/>
+							<TextBlock Text="Once your example report layout is uploaded, every completed Offload and Multi-Folder Delta Sync will be recorded here with full drive serials, clip counts, speeds, and xxHash64 digests for 1-click PDF export."
+                                       FontSize="13" Foreground="#71717A" TextAlignment="Center" TextWrapping="Wrap"/>
+						</StackPanel>
+					</Border>
+				</Grid>
+
+				<!-- PAGE 4: CLOUD DELIVERY -->
 				<Grid IsVisible="{Binding IsCloudViewVisible}">
-					<TextBlock Text="Coming Soon: In Development" FontSize="24" FontWeight="SemiBold" Foreground="#71717A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+					<StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="520">
+						<TextBlock Text="CLOUD &amp; EDITORIAL DELIVERY" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B" HorizontalAlignment="Center"/>
+						<TextBlock Text="Upcoming milestone: Automated background upload of Proxy clips, camera LUTs, sound reports, and Daily PDF Reports to S3/R2, Frame.io, or Google Drive."
+                                   FontSize="13" Foreground="#71717A" TextAlignment="Center" TextWrapping="Wrap"/>
+					</StackPanel>
 				</Grid>
 			</Panel>
 		</Grid>
@@ -153,7 +252,6 @@
 		<!-- ROW 2: SMART AUTO-HIDING FOOTER -->
 		<Border Grid.Row="2" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="0,1,0,0" IsVisible="{Binding HasActiveTransfer}">
 			<StackPanel>
-				<!-- Active Transfer Bar -->
 				<Grid Margin="20" ColumnDefinitions="Auto, *, Auto, Auto">
 
 					<!-- Text Info (Left) -->

@@ -171,6 +171,22 @@ namespace FilmrauschDITSuite.TestRunner
                 Assert(wdManager.IsWatching(profile.SyncID), "Watchdog should be keyed by SyncID.");
                 Assert(!wdManager.ToggleWatchdog(profile), "Second toggle should turn Watchdog off.");
                 wdManager.Dispose();
+
+                // Verify Volume Serial drive-letter remapping & Hardware_Wait recovery
+                var mockVolumes = new List<VolumeEntity>
+                {
+                    new VolumeEntity { Serial = "8F3A19C0", LastKnownLetter = @"G:\", CustomLabel = "Shuttle 01" }
+                };
+                string remapped = VolumeManager.RemapPathRoot(@"E:\ShootDay01\CamA", "8F3A19C0", mockVolumes);
+                Assert(remapped == @"G:\ShootDay01\CamA", $"Expected G:\\ShootDay01\\CamA, got {remapped}");
+                Assert(mockVolumes[0].DisplayName == "Shuttle 01", "CustomLabel DisplayName failed.");
+
+                var activeJob = pm.GetNextJob();
+                Assert(activeJob != null && pm.IsDriveRootInUse(Path.GetPathRoot(cardDir)!), "Active drive root should be marked in-use.");
+                pm.MarkCurrentJobHardwareWait();
+                Assert(pm.CurrentJob == null && pm.GetQueueSnapshot()[0].Status == SyncJobStatus.Hardware_Wait, "Job should be parked in Hardware_Wait.");
+                int resumedCount = pm.ResumeHardwareWaitJobs(_ => true);
+                Assert(resumedCount == 1 && pm.GetQueueSnapshot()[0].Status == SyncJobStatus.Queued, "Hardware_Wait job did not resume.");
                 Console.WriteLine("PASS");
 
                 // TEST 6: Watchdog Debounce Check

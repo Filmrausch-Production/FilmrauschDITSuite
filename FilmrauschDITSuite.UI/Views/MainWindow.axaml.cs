@@ -21,12 +21,14 @@ namespace FilmrauschDITSuite.UI.Views
             if (_subscribedVm != null)
             {
                 _subscribedVm.RequestOpenProfileBuilder -= OpenProfileBuilderDialog;
+                _subscribedVm.RequestOpenSettings -= OpenSettingsDialog;
             }
 
             _subscribedVm = DataContext as MainWindowViewModel;
             if (_subscribedVm != null)
             {
                 _subscribedVm.RequestOpenProfileBuilder += OpenProfileBuilderDialog;
+                _subscribedVm.RequestOpenSettings += OpenSettingsDialog;
             }
         }
 
@@ -38,12 +40,25 @@ namespace FilmrauschDITSuite.UI.Views
             _isDialogOpen = true;
             try
             {
-                var builderWindow = new ProfileBuilderWindow
-                {
-                    DataContext = vm
-                };
-
+                var builderWindow = new ProfileBuilderWindow { DataContext = vm };
                 await builderWindow.ShowDialog(this);
+            }
+            finally
+            {
+                _isDialogOpen = false;
+            }
+        }
+
+        private async void OpenSettingsDialog()
+        {
+            if (_isDialogOpen || DataContext is not MainWindowViewModel vm)
+                return;
+
+            _isDialogOpen = true;
+            try
+            {
+                var settingsWindow = new SettingsWindow { DataContext = vm };
+                await settingsWindow.ShowDialog(this);
             }
             finally
             {
@@ -56,6 +71,7 @@ namespace FilmrauschDITSuite.UI.Views
             if (_subscribedVm != null)
             {
                 _subscribedVm.RequestOpenProfileBuilder -= OpenProfileBuilderDialog;
+                _subscribedVm.RequestOpenSettings -= OpenSettingsDialog;
                 _subscribedVm.Dispose();
             }
         }

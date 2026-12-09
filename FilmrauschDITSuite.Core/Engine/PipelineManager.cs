@@ -138,6 +138,51 @@ namespace FilmrauschDITSuite.Core.Engine
             QueueChanged?.Invoke();
         }
 
+        public int ResumeHardwareWaitJobs(Func<SyncJob, bool> tryResolveAndCheckOnline)
+        {
+            if (tryResolveAndCheckOnline == null) return 0;
+
+            int resumed = 0;
+            lock (_queueLock)
+            {
+                foreach (var job in _queue.Where(j => j.Status == SyncJobStatus.Hardware_Wait))
+                {
+                    if (tryResolveAndCheckOnline(job))
+                    {
+                        job.Status = SyncJobStatus.Queued;
+                        resumed++;
+                    }
+                }
+            }
+
+            if (resumed > 0)
+            {
+                QueueChanged?.Invoke();
+            }
+
+            return resumed;
+        }
+
+        public bool IsDriveRootInUse(string driveRoot)
+        {
+            if (string.IsNullOrWhiteSpace(driveRoot)) return false;
+            string normRoot = driveRoot.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+
+            lock (_queueLock)
+            {
+                if (CurrentJob != null && JobTouchesRoot(CurrentJob, normRoot))
+                    return true;
+
+                return _queue.Any(j => j.Status != SyncJobStatus.Hardware_Wait && JobTouchesRoot(j, normRoot));
+            }
+        }
+
+        private static bool JobTouchesRoot(SyncJob job, string normalizedDriveRoot)
+        {
+            return (!string.IsNullOrWhiteSpace(job.SideA) && job.SideA.StartsWith(normalizedDriveRoot, StringComparison.OrdinalIgnoreCase)) ||
+                   (!string.IsNullOrWhiteSpace(job.SideB) && job.SideB.StartsWith(normalizedDriveRoot, StringComparison.OrdinalIgnoreCase));
+        }
+
         private static bool IsSameTargetPair(SyncJob? existing, SyncJob incoming)
         {
             if (existing == null) return false;

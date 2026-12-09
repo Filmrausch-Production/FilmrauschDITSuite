@@ -2,6 +2,12 @@
 {
     public class AppSettings
     {
+        // Active Production Context (inherited by Offloads, Syncs & Daily PDF Reports)
+        public string ActiveProjectName { get; set; } = "Untitled Production";
+        public string ActiveShootDay { get; set; } = "Day 01";
+        public string OperatorName { get; set; } = string.Empty;
+
+        // Global Scanner & Verification Defaults
         public string GlobalIgnores { get; set; } = "CacheClip, Media Cache, *.tmp, *.pkf, .DS_Store, Thumbs.db, TRASH";
         public string HeavyExts { get; set; } = ".braw, .r3d, .mxf, .ari, .cri, .crm, .arx, .nev";
         public string BitrateThreshold { get; set; } = "12";

@@ -17,6 +17,10 @@
         public string Name { get; set; } = string.Empty;
         public string SideA { get; set; } = string.Empty;
         public string SideB { get; set; } = string.Empty;
+        public string SideAVolumeSerial { get; set; } = string.Empty;
+        public string SideBVolumeSerial { get; set; } = string.Empty;
+        public string ProjectName { get; set; } = string.Empty;
+        public string ShootDay { get; set; } = string.Empty;
 
         // Settings for this specific job
         public string ProxyMode { get; set; } = "Standard (Sync Everything)";

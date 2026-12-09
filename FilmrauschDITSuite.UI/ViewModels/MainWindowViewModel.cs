@@ -20,18 +20,29 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly VolumeManager _volumeManager;
         private readonly StateManager _stateManager;
         private readonly WatchdogManager _watchdogManager;
+        private readonly SafeEjector _safeEjector = new();
         private readonly AsyncPauseGate _pauseGate = new();
         private string? _editingProfileId;
+        private bool _suppressContextAutoSave;
 
         public event Action? RequestOpenProfileBuilder;
+        public event Action? RequestOpenSettings;
 
-        // --- HARDWARE ---
+        // --- PRODUCTION CONTEXT (TOP BAR) ---
+        [ObservableProperty] private string _activeProjectName = "Untitled Production";
+        [ObservableProperty] private string _activeShootDay = "Day 01";
+        [ObservableProperty] private string _operatorName = string.Empty;
+
+        // --- HARDWARE BAY ---
         [ObservableProperty] private string _hardwareStatus = "Scanning for drives...";
+        [ObservableProperty] private string _hardwareBannerMessage = string.Empty;
+        [ObservableProperty] private bool _hasHardwareBannerMessage = false;
         [ObservableProperty] private ObservableCollection<VolumeEntity> _activeVolumes = new();
 
-        // --- NAVIGATION STATE ---
+        // --- 4-TAB NAVIGATION STATE ---
         [ObservableProperty] private bool _isOffloadViewVisible = false;
         [ObservableProperty] private bool _isProfilesViewVisible = true;
+        [ObservableProperty] private bool _isReportsViewVisible = false;
         [ObservableProperty] private bool _isCloudViewVisible = false;
 
         // --- SAVED PROFILES & STATUS BANNER ---
@@ -50,11 +61,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _currentJobSpeed = "0 MB/s";
         [ObservableProperty] private string _currentJobData = "0 B / 0 B";
 
-        // Granular UI feedback properties
         [ObservableProperty] private string _currentActionText = "Preparing...";
         [ObservableProperty] private string _currentActiveFile = "";
 
-        // Pause & Cancel states
         [ObservableProperty] private bool _isTransferPaused = false;
         [ObservableProperty] private string _pauseButtonText = "⏸ Pause";
         private System.Threading.CancellationTokenSource? _activeTransferCts;
@@ -65,12 +74,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _profileValidationError = string.Empty;
         [ObservableProperty] private bool _hasProfileValidationError = false;
 
-        [ObservableProperty]
-        private string _profileName = "New Camera Offload";
-        [ObservableProperty]
-        private string _sourceFolderPath = string.Empty;
-        [ObservableProperty]
-        private ObservableCollection<string> _destinationPaths = new();
+        [ObservableProperty] private string _profileName = "New Camera Offload";
+        [ObservableProperty] private string _sourceFolderPath = string.Empty;
+        [ObservableProperty] private ObservableCollection<string> _destinationPaths = new();
         [ObservableProperty]
         private List<string> _verificationModes = new()
         {
@@ -79,8 +85,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             "MD5 (Legacy)",
             "None (Fast Copy)"
         };
-        [ObservableProperty]
-        private string _selectedVerificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
+        [ObservableProperty] private string _selectedVerificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
         [ObservableProperty]
         private List<string> _proxyModes = new()
         {
@@ -88,10 +93,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
             "Proxies Only",
             "Exclude Heavy RAW"
         };
-        [ObservableProperty]
-        private string _selectedProxyMode = "Standard (Sync Everything)";
-        [ObservableProperty]
-        private string _customIgnorePatterns = string.Empty;
+        [ObservableProperty] private string _selectedProxyMode = "Standard (Sync Everything)";
+        [ObservableProperty] private string _customIgnorePatterns = string.Empty;
+
+        // --- GLOBAL SETTINGS MODAL PROPERTIES ---
+        [ObservableProperty] private string _settingsProjectName = "Untitled Production";
+        [ObservableProperty] private string _settingsShootDay = "Day 01";
+        [ObservableProperty] private string _settingsOperatorName = string.Empty;
+        [ObservableProperty] private string _settingsDefaultHashAlgo = "xxHash64 (Ultra-Fast Camera Standard)";
+        [ObservableProperty] private string _settingsHashRetries = "3";
+        [ObservableProperty] private string _settingsGlobalIgnores = string.Empty;
+        [ObservableProperty] private string _settingsHeavyExts = string.Empty;
 
         public MainWindowViewModel()
         {
@@ -100,12 +112,18 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _stateManager = new StateManager();
             _watchdogManager = new WatchdogManager();
 
-            _pipelineManager.QueueChanged += () => Dispatcher.UIThread.Post(RefreshPipelineUI);
+            LoadAppSettingsIntoContext();
+
+            _pipelineManager.QueueChanged += () => Dispatcher.UIThread.Post(() =>
+            {
+                RefreshPipelineUI();
+                UpdateVolumeBusyLocks();
+            });
 
             _volumeManager.DrivesChanged += async () =>
             {
                 await Task.Delay(1000);
-                Dispatcher.UIThread.Post(RefreshHardwareStatus);
+                Dispatcher.UIThread.Post(OnHardwareVolumesChanged);
             };
 
             _watchdogManager.OnAutoSyncTriggered += profileId =>
@@ -123,7 +141,38 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             RefreshHardwareStatus();
             LoadSavedProfiles();
+            RemapSavedProfilesToActiveVolumes();
             Task.Run(ProcessPipelineAsync);
+        }
+
+        // --- PRODUCTION CONTEXT AUTO-SAVE ---
+        partial void OnActiveProjectNameChanged(string value) => PersistProductionContext();
+        partial void OnActiveShootDayChanged(string value) => PersistProductionContext();
+
+        private void LoadAppSettingsIntoContext()
+        {
+            var settings = _stateManager.LoadSettings();
+            _suppressContextAutoSave = true;
+            try
+            {
+                ActiveProjectName = string.IsNullOrWhiteSpace(settings.ActiveProjectName) ? "Untitled Production" : settings.ActiveProjectName;
+                ActiveShootDay = string.IsNullOrWhiteSpace(settings.ActiveShootDay) ? "Day 01" : settings.ActiveShootDay;
+                OperatorName = settings.OperatorName ?? string.Empty;
+                SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
+            }
+            finally
+            {
+                _suppressContextAutoSave = false;
+            }
+        }
+
+        private void PersistProductionContext()
+        {
+            if (_suppressContextAutoSave) return;
+            var settings = _stateManager.LoadSettings();
+            settings.ActiveProjectName = string.IsNullOrWhiteSpace(ActiveProjectName) ? "Untitled Production" : ActiveProjectName.Trim();
+            settings.ActiveShootDay = string.IsNullOrWhiteSpace(ActiveShootDay) ? "Day 01" : ActiveShootDay.Trim();
+            _stateManager.SaveSettings(settings);
         }
 
         // --- NAVIGATION COMMANDS ---
@@ -132,7 +181,190 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             IsOffloadViewVisible = (page == "Offload");
             IsProfilesViewVisible = (page == "Profiles");
+            IsReportsViewVisible = (page == "Reports");
             IsCloudViewVisible = (page == "Cloud");
+        }
+
+        // --- SETTINGS MODAL COMMANDS ---
+        [RelayCommand]
+        private void OpenSettings()
+        {
+            var settings = _stateManager.LoadSettings();
+            SettingsProjectName = ActiveProjectName;
+            SettingsShootDay = ActiveShootDay;
+            SettingsOperatorName = settings.OperatorName ?? string.Empty;
+            SettingsDefaultHashAlgo = MatchVerificationOption(settings.DefaultHashAlgo);
+            SettingsHashRetries = string.IsNullOrWhiteSpace(settings.HashRetries) ? "3" : settings.HashRetries;
+            SettingsGlobalIgnores = settings.GlobalIgnores;
+            SettingsHeavyExts = settings.HeavyExts;
+
+            RequestOpenSettings?.Invoke();
+        }
+
+        [RelayCommand]
+        private void SaveAppSettings()
+        {
+            var settings = _stateManager.LoadSettings();
+            settings.ActiveProjectName = string.IsNullOrWhiteSpace(SettingsProjectName) ? "Untitled Production" : SettingsProjectName.Trim();
+            settings.ActiveShootDay = string.IsNullOrWhiteSpace(SettingsShootDay) ? "Day 01" : SettingsShootDay.Trim();
+            settings.OperatorName = SettingsOperatorName?.Trim() ?? string.Empty;
+            settings.DefaultHashAlgo = SettingsDefaultHashAlgo;
+            settings.HashRetries = int.TryParse(SettingsHashRetries, out int r) && r > 0 ? Math.Min(r, 10).ToString() : "3";
+            settings.GlobalIgnores = SettingsGlobalIgnores?.Trim() ?? string.Empty;
+            settings.HeavyExts = SettingsHeavyExts?.Trim() ?? string.Empty;
+
+            _stateManager.SaveSettings(settings);
+            LoadAppSettingsIntoContext();
+            ShowProfilesBanner("Saved global suite settings.");
+        }
+
+        // --- HARDWARE BAY COMMANDS (NICKNAMES, SERIAL REMAP & SAFE EJECT) ---
+
+        private void OnHardwareVolumesChanged()
+        {
+            RefreshHardwareStatus();
+            RemapSavedProfilesToActiveVolumes();
+
+            int resumed = _pipelineManager.ResumeHardwareWaitJobs(job =>
+            {
+                job.SideA = _volumeManager.ResolvePathBySerial(job.SideA, job.SideAVolumeSerial);
+                job.SideB = _volumeManager.ResolvePathBySerial(job.SideB, job.SideBVolumeSerial);
+                string? rootA = Path.GetPathRoot(job.SideA);
+                string? rootB = Path.GetPathRoot(job.SideB);
+                return !string.IsNullOrEmpty(rootA) && Directory.Exists(rootA) &&
+                       !string.IsNullOrEmpty(rootB) && Directory.Exists(rootB);
+            });
+
+            if (resumed > 0)
+            {
+                ShowHardwareBanner($"Drive reconnected — resumed {resumed} waiting transfer(s).");
+            }
+        }
+
+        private void RefreshHardwareStatus()
+        {
+            var activeDrives = _volumeManager.GetActiveDrives();
+            HardwareStatus = $"HARDWARE BAY ({activeDrives.Count})";
+
+            ActiveVolumes.Clear();
+            foreach (var drive in activeDrives)
+            {
+                drive.IsBusyInTransfer = _pipelineManager.IsDriveRootInUse(drive.LastKnownLetter);
+                ActiveVolumes.Add(drive);
+            }
+        }
+
+        private void UpdateVolumeBusyLocks()
+        {
+            foreach (var drive in ActiveVolumes)
+            {
+                drive.IsBusyInTransfer = _pipelineManager.IsDriveRootInUse(drive.LastKnownLetter);
+            }
+        }
+
+        private void RemapSavedProfilesToActiveVolumes()
+        {
+            bool anyRemapped = false;
+            var active = ActiveVolumes.ToList();
+
+            foreach (var p in SavedProfiles)
+            {
+                string resolvedSource = VolumeManager.RemapPathRoot(p.SourceFolder, p.SourceVolumeSerial, active);
+                if (!string.Equals(resolvedSource, p.SourceFolder, StringComparison.OrdinalIgnoreCase))
+                {
+                    p.SourceFolder = resolvedSource;
+                    anyRemapped = true;
+                }
+
+                bool destChanged = false;
+                var updatedDests = new List<string>();
+                var updatedSerialMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var dest in p.DestinationFolders)
+                {
+                    p.DestinationVolumeSerials.TryGetValue(dest, out string? serial);
+                    string resolvedDest = VolumeManager.RemapPathRoot(dest, serial, active);
+                    if (!string.Equals(resolvedDest, dest, StringComparison.OrdinalIgnoreCase))
+                    {
+                        destChanged = true;
+                        anyRemapped = true;
+                    }
+                    updatedDests.Add(resolvedDest);
+                    if (!string.IsNullOrWhiteSpace(serial))
+                    {
+                        updatedSerialMap[resolvedDest] = serial;
+                    }
+                }
+
+                if (destChanged)
+                {
+                    p.DestinationFolders = updatedDests;
+                    p.DestinationVolumeSerials = updatedSerialMap;
+                    p.NotifyDestinationsChanged();
+                }
+            }
+
+            if (anyRemapped)
+            {
+                _stateManager.SaveSyncProfiles(SavedProfiles.ToList());
+                ShowProfilesBanner("Remapped profile paths automatically via hardware drive serials.");
+            }
+        }
+
+        [RelayCommand]
+        private void ToggleEditVolumeLabel(VolumeEntity? volume)
+        {
+            if (volume == null) return;
+            volume.IsEditingLabel = !volume.IsEditingLabel;
+        }
+
+        [RelayCommand]
+        private void SaveVolumeLabel(VolumeEntity? volume)
+        {
+            if (volume == null) return;
+            _volumeManager.UpdateCustomLabel(volume, volume.CustomLabel);
+            volume.IsEditingLabel = false;
+            ShowHardwareBanner($"Saved label for {volume.LastKnownLetter}");
+        }
+
+        [RelayCommand]
+        private async Task EjectVolumeAsync(VolumeEntity? volume)
+        {
+            if (volume == null) return;
+
+            if (volume.IsSystemDrive)
+            {
+                ShowHardwareBanner("System boot drive cannot be ejected.");
+                return;
+            }
+
+            if (_pipelineManager.IsDriveRootInUse(volume.LastKnownLetter))
+            {
+                ShowHardwareBanner($"{volume.LastKnownLetter} is locked by an active transfer.");
+                return;
+            }
+
+            // Stop any active Watchdogs pointing to this drive before locking the volume
+            string normRoot = volume.LastKnownLetter.TrimEnd('\\') + "\\";
+            foreach (var p in SavedProfiles.Where(p => p.IsWatchdogActive && p.SourceFolder.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase)))
+            {
+                _watchdogManager.StopWatchdog(p.SyncID);
+                p.IsWatchdogActive = false;
+            }
+
+            ShowHardwareBanner($"Flushing caches & dismounting {volume.LastKnownLetter}...");
+            string letter = volume.LastKnownLetter;
+
+            bool ejected = await Task.Run(() => _safeEjector.DismountVolume(letter));
+            if (ejected)
+            {
+                ShowHardwareBanner($"Safely dismounted {letter} — safe to unplug.");
+                RefreshHardwareStatus();
+            }
+            else
+            {
+                ShowHardwareBanner($"Could not lock {letter} (close open files or run as Admin for fixed drives).");
+            }
         }
 
         // --- PROFILE MANAGEMENT COMMANDS ---
@@ -184,11 +416,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (profile == null) return;
 
-            if (! _watchdogManager.IsWatching(profile.SyncID) &&
+            if (!_watchdogManager.IsWatching(profile.SyncID) &&
                 (string.IsNullOrWhiteSpace(profile.SourceFolder) || !Directory.Exists(profile.SourceFolder)))
             {
                 profile.IsWatchdogActive = false;
-                ShowProfilesBanner($"Cannot start Watchdog for '{profile.Name}': Source folder '{profile.SourceFolder}' is offline or missing.");
+                ShowProfilesBanner($"Cannot start Watchdog for '{profile.Name}': Source folder '{profile.SourceFolder}' is offline.");
                 return;
             }
 
@@ -222,6 +454,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (profile == null || string.IsNullOrWhiteSpace(profile.SourceFolder) || profile.DestinationFolders.Count == 0)
                 return;
 
+            RemapSavedProfilesToActiveVolumes();
+
             if (!Directory.Exists(profile.SourceFolder))
             {
                 ShowProfilesBanner($"Cannot sync '{profile.Name}': Source folder '{profile.SourceFolder}' is not accessible.");
@@ -232,11 +466,23 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             foreach (var destination in profile.DestinationFolders)
             {
+                profile.DestinationVolumeSerials.TryGetValue(destination, out string? destSerial);
+                if (string.IsNullOrWhiteSpace(destSerial))
+                {
+                    destSerial = _volumeManager.GetSerialForPath(destination);
+                }
+
                 var job = new SyncJob
                 {
                     Name = $"{profile.Name} ➔ {destination}",
                     SideA = profile.SourceFolder,
                     SideB = destination,
+                    SideAVolumeSerial = !string.IsNullOrWhiteSpace(profile.SourceVolumeSerial)
+                        ? profile.SourceVolumeSerial
+                        : _volumeManager.GetSerialForPath(profile.SourceFolder),
+                    SideBVolumeSerial = destSerial ?? string.Empty,
+                    ProjectName = ActiveProjectName,
+                    ShootDay = ActiveShootDay,
                     VerificationMode = profile.VerificationMode,
                     ProxyMode = profile.ProxyMode,
                     Ignore = profile.Ignore,
@@ -248,6 +494,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             RefreshPipelineUI();
+            UpdateVolumeBusyLocks();
         }
 
         // --- ACTIVE TRANSFER & QUEUE CONTROL COMMANDS ---
@@ -332,6 +579,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         CurrentActiveFile = job.SideA;
                         IsTransferPaused = false;
                         PauseButtonText = "⏸ Pause";
+                        UpdateVolumeBusyLocks();
                     });
 
                     var cts = new System.Threading.CancellationTokenSource();
@@ -350,7 +598,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         _pauseGate.Resume();
                         _activeTransferCts = null;
                         cts.Dispose();
-                        _pipelineManager.ClearCurrentJob();
+
+                        if (job.Status == SyncJobStatus.Hardware_Wait)
+                        {
+                            _pipelineManager.MarkCurrentJobHardwareWait();
+                            Dispatcher.UIThread.Post(() =>
+                                ShowHardwareBanner($"Drive disconnected during '{job.Name}' — waiting for reconnect..."));
+                        }
+                        else
+                        {
+                            _pipelineManager.ClearCurrentJob();
+                        }
                     }
 
                     Dispatcher.UIThread.Post(() =>
@@ -362,6 +620,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         CurrentActionText = "";
                         CurrentActiveFile = "";
                         RefreshPipelineUI();
+                        UpdateVolumeBusyLocks();
                     });
                 }
                 else
@@ -371,21 +630,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
-        // --- FOOTER COMMANDS ---
         [RelayCommand]
         private void TogglePipeline()
         {
             IsPipelineVisible = !IsPipelineVisible;
-        }
-
-        // --- HARDWARE METHODS ---
-        private void RefreshHardwareStatus()
-        {
-            var activeDrives = _volumeManager.GetActiveDrives();
-            HardwareStatus = $"Active Volumes Detected: {activeDrives.Count}";
-
-            ActiveVolumes.Clear();
-            foreach (var drive in activeDrives) ActiveVolumes.Add(drive);
         }
 
         private void RefreshPipelineUI()
@@ -403,7 +651,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
-        // --- PROFILE BUILDER SAVE & VALIDATION ---
+        // --- PROFILE BUILDER SAVE & SERIAL CAPTURE ---
 
         public bool TrySaveSyncProfile()
         {
@@ -447,6 +695,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
             }
 
+            string sourceSerial = _volumeManager.GetSerialForPath(trimmedSource);
+            var destSerials = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dest in DestinationPaths)
+            {
+                string s = _volumeManager.GetSerialForPath(dest);
+                if (!string.IsNullOrWhiteSpace(s))
+                {
+                    destSerials[dest] = s;
+                }
+            }
+
             if (!string.IsNullOrEmpty(_editingProfileId))
             {
                 var existing = SavedProfiles.FirstOrDefault(p => p.SyncID == _editingProfileId);
@@ -460,7 +719,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                     existing.Name = trimmedName;
                     existing.SourceFolder = trimmedSource;
+                    existing.SourceVolumeSerial = sourceSerial;
                     existing.DestinationFolders = DestinationPaths.ToList();
+                    existing.DestinationVolumeSerials = destSerials;
                     existing.VerificationMode = SelectedVerificationMode;
                     existing.ProxyMode = SelectedProxyMode;
                     existing.Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty;
@@ -489,7 +750,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             {
                 Name = trimmedName,
                 SourceFolder = trimmedSource,
+                SourceVolumeSerial = sourceSerial,
                 DestinationFolders = DestinationPaths.ToList(),
+                DestinationVolumeSerials = destSerials,
                 VerificationMode = SelectedVerificationMode,
                 ProxyMode = SelectedProxyMode,
                 Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty,
@@ -518,6 +781,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public void ResetProfileBuilderForm()
         {
+            var settings = _stateManager.LoadSettings();
             _editingProfileId = null;
             ProfileBuilderTitle = "NEW SYNC PROFILE";
             ProfileBuilderSaveText = "Save Sync Profile";
@@ -526,7 +790,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ProfileName = "New Camera Offload";
             SourceFolderPath = string.Empty;
             DestinationPaths.Clear();
-            SelectedVerificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
+            SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
             SelectedProxyMode = "Standard (Sync Everything)";
             CustomIgnorePatterns = string.Empty;
         }
@@ -547,6 +811,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             ProfilesStatusMessage = message;
             HasProfilesStatusMessage = !string.IsNullOrWhiteSpace(message);
+        }
+
+        private void ShowHardwareBanner(string message)
+        {
+            HardwareBannerMessage = message;
+            HasHardwareBannerMessage = !string.IsNullOrWhiteSpace(message);
         }
 
         private string MatchVerificationOption(string? saved)

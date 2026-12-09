@@ -1,35 +1,188 @@
 ﻿using System;
-using System.Text.Json.Serialization; // Required for [JsonIgnore]
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 namespace FilmrauschDITSuite.Core.Models
 {
-    public class VolumeEntity
+    public class VolumeEntity : INotifyPropertyChanged
     {
+        private string _serial = "UNKNOWN";
+        private string _lastKnownLetter = string.Empty;
+        private string _hardwareName = "Local Disk";
+        private string _customLabel = string.Empty;
+        private bool _isHidden;
+        private double _totalSpaceGb;
+        private double _freeSpaceGb;
+        private double _usedPercentage;
+        private bool _isBusyInTransfer;
+        private bool _isEditingLabel;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
         // Saved to PingPong_Volumes.json
-        public string Serial { get; set; } = "UNKNOWN";
-        public string LastKnownLetter { get; set; } = string.Empty;
-        public string HardwareName { get; set; } = "Local Disk";
-        public string CustomLabel { get; set; } = string.Empty;
-        public bool IsHidden { get; set; }
+        public string Serial
+        {
+            get => _serial;
+            set
+            {
+                if (SetField(ref _serial, value))
+                {
+                    OnPropertyChanged(nameof(HybridKey));
+                    OnPropertyChanged(nameof(HardwareSubtext));
+                }
+            }
+        }
+
+        public string LastKnownLetter
+        {
+            get => _lastKnownLetter;
+            set
+            {
+                if (SetField(ref _lastKnownLetter, value))
+                {
+                    OnPropertyChanged(nameof(HybridKey));
+                    OnPropertyChanged(nameof(IsSystemDrive));
+                    OnPropertyChanged(nameof(CanEject));
+                }
+            }
+        }
+
+        public string HardwareName
+        {
+            get => _hardwareName;
+            set
+            {
+                if (SetField(ref _hardwareName, value))
+                {
+                    OnPropertyChanged(nameof(DisplayName));
+                    OnPropertyChanged(nameof(HardwareSubtext));
+                }
+            }
+        }
+
+        public string CustomLabel
+        {
+            get => _customLabel;
+            set
+            {
+                if (SetField(ref _customLabel, value))
+                {
+                    OnPropertyChanged(nameof(DisplayName));
+                    OnPropertyChanged(nameof(HardwareSubtext));
+                }
+            }
+        }
+
+        public bool IsHidden
+        {
+            get => _isHidden;
+            set => SetField(ref _isHidden, value);
+        }
+
         public DateTime FirstSeen { get; set; }
 
-        // --- PROPERTIES IGNORED BY JSON SERIALIZER ---
+        // --- LIVE RUNTIME TELEMETRY & UI PROPERTIES (NOT SERIALIZED) ---
 
         [JsonIgnore]
         public string HybridKey => $"{Serial}_{LastKnownLetter}";
 
         [JsonIgnore]
-        public double TotalSpaceGB { get; set; }
+        public string DisplayName => !string.IsNullOrWhiteSpace(CustomLabel)
+            ? CustomLabel
+            : HardwareName;
 
         [JsonIgnore]
-        public double FreeSpaceGB { get; set; }
+        public string HardwareSubtext => !string.IsNullOrWhiteSpace(CustomLabel)
+            ? $"{HardwareName} • SN {Serial}"
+            : $"SN {Serial}";
 
         [JsonIgnore]
-        public double UsedPercentage { get; set; }
+        public bool IsSystemDrive
+        {
+            get
+            {
+                string? sysRoot = Path.GetPathRoot(Environment.SystemDirectory);
+                return !string.IsNullOrEmpty(sysRoot) &&
+                       string.Equals(
+                           LastKnownLetter.TrimEnd('\\') + "\\",
+                           sysRoot.TrimEnd('\\') + "\\",
+                           StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        [JsonIgnore]
+        public bool IsBusyInTransfer
+        {
+            get => _isBusyInTransfer;
+            set
+            {
+                if (SetField(ref _isBusyInTransfer, value))
+                {
+                    OnPropertyChanged(nameof(CanEject));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public bool CanEject => !IsSystemDrive && !IsBusyInTransfer;
+
+        [JsonIgnore]
+        public bool IsEditingLabel
+        {
+            get => _isEditingLabel;
+            set => SetField(ref _isEditingLabel, value);
+        }
+
+        [JsonIgnore]
+        public double TotalSpaceGB
+        {
+            get => _totalSpaceGb;
+            set
+            {
+                if (SetField(ref _totalSpaceGb, value))
+                {
+                    OnPropertyChanged(nameof(StorageText));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public double FreeSpaceGB
+        {
+            get => _freeSpaceGb;
+            set
+            {
+                if (SetField(ref _freeSpaceGb, value))
+                {
+                    OnPropertyChanged(nameof(StorageText));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public double UsedPercentage
+        {
+            get => _usedPercentage;
+            set => SetField(ref _usedPercentage, value);
+        }
 
         [JsonIgnore]
         public string StorageText => TotalSpaceGB > 0
             ? $"{FreeSpaceGB:F1} GB free of {TotalSpaceGB:F1} GB"
             : "Storage info unavailable";
+
+        protected bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+            field = value;
+            OnPropertyChanged(propertyName);
+            return true;
+        }
+
+        protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

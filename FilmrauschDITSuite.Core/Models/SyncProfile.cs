@@ -11,7 +11,9 @@ namespace FilmrauschDITSuite.Core.Models
         private string _syncId = Guid.NewGuid().ToString();
         private string _name = "New Sync Profile";
         private string _sourceFolder = string.Empty;
+        private string _sourceVolumeSerial = string.Empty;
         private List<string> _destinationFolders = new();
+        private Dictionary<string, string> _destinationVolumeSerials = new();
         private string _ignore = string.Empty;
         private string _proxyMode = "Standard (Sync Everything)";
         private string _verificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
@@ -38,6 +40,12 @@ namespace FilmrauschDITSuite.Core.Models
             set => SetField(ref _sourceFolder, value);
         }
 
+        public string SourceVolumeSerial
+        {
+            get => _sourceVolumeSerial;
+            set => SetField(ref _sourceVolumeSerial, value ?? string.Empty);
+        }
+
         public List<string> DestinationFolders
         {
             get => _destinationFolders;
@@ -48,6 +56,12 @@ namespace FilmrauschDITSuite.Core.Models
                     OnPropertyChanged(nameof(DestinationsSummary));
                 }
             }
+        }
+
+        public Dictionary<string, string> DestinationVolumeSerials
+        {
+            get => _destinationVolumeSerials;
+            set => SetField(ref _destinationVolumeSerials, value ?? new Dictionary<string, string>());
         }
 
         public string Ignore

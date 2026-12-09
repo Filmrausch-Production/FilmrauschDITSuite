@@ -1,0 +1,84 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:FilmrauschDITSuite.UI.ViewModels"
+        x:Class="FilmrauschDITSuite.UI.Views.SettingsWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Filmrausch DIT Suite — Global Settings"
+        Width="660" Height="640"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False"
+        Background="#05080C" Foreground="#E8ECEF">
+
+	<Border Padding="30" BorderBrush="#DFCA9B" BorderThickness="1">
+		<StackPanel Spacing="16">
+			<StackPanel Spacing="2">
+				<TextBlock Text="GLOBAL SUITE SETTINGS" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
+				<TextBlock Text="Defaults applied across Offload Media, Sync Profiles, and Daily PDF Reports." FontSize="12" Foreground="#71717A"/>
+			</StackPanel>
+
+			<!-- Production & Operator Context -->
+			<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
+				<StackPanel Spacing="12">
+					<TextBlock Text="PRODUCTION &amp; OPERATOR CONTEXT" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B"/>
+
+					<Grid ColumnDefinitions="*, 14, *">
+						<StackPanel Grid.Column="0" Spacing="5">
+							<TextBlock Text="Active Project Name" FontSize="12" Foreground="#9EC3E8"/>
+							<TextBox Text="{Binding SettingsProjectName}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+
+						<StackPanel Grid.Column="2" Spacing="5">
+							<TextBlock Text="Active Shoot Day" FontSize="12" Foreground="#9EC3E8"/>
+							<TextBox Text="{Binding SettingsShootDay}" PlaceholderText="e.g., Day 01" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+					</Grid>
+
+					<StackPanel Spacing="5">
+						<TextBlock Text="DIT / Operator Name (printed on MHL &amp; Daily PDF Reports)" FontSize="12" Foreground="#9EC3E8"/>
+						<TextBox Text="{Binding SettingsOperatorName}" PlaceholderText="e.g., Shiva Rauch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					</StackPanel>
+				</StackPanel>
+			</Border>
+
+			<!-- Engine & Verification Defaults -->
+			<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
+				<StackPanel Spacing="12">
+					<TextBlock Text="VERIFICATION &amp; SCANNER RULES" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B"/>
+
+					<Grid ColumnDefinitions="2*, 14, *">
+						<StackPanel Grid.Column="0" Spacing="5">
+							<TextBlock Text="Default Checksum Algorithm" FontSize="12" Foreground="#71717A"/>
+							<ComboBox ItemsSource="{Binding VerificationModes}" SelectedItem="{Binding SettingsDefaultHashAlgo}"
+                                      HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+
+						<StackPanel Grid.Column="2" Spacing="5">
+							<TextBlock Text="Hash Retry Limit" FontSize="12" Foreground="#71717A"/>
+							<TextBox Text="{Binding SettingsHashRetries}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+					</Grid>
+
+					<StackPanel Spacing="5">
+						<TextBlock Text="Global Ignored Files &amp; Folders (comma-separated)" FontSize="12" Foreground="#71717A"/>
+						<TextBox Text="{Binding SettingsGlobalIgnores}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					</StackPanel>
+
+					<StackPanel Spacing="5">
+						<TextBlock Text="Heavy Cinema RAW Extensions (comma-separated)" FontSize="12" Foreground="#71717A"/>
+						<TextBox Text="{Binding SettingsHeavyExts}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					</StackPanel>
+				</StackPanel>
+			</Border>
+
+			<!-- Action Buttons -->
+			<Grid ColumnDefinitions="*, *" Margin="0,8,0,0">
+				<Button Grid.Column="0" Content="Cancel" Click="Cancel_Click" Height="40" Margin="0,0,10,0"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" CornerRadius="4"/>
+				<Button Grid.Column="1" Content="Save Settings" Click="Save_Click" Height="40" Margin="10,0,0,0"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        Background="#DFCA9B" Foreground="Black" FontWeight="Bold" CornerRadius="4"/>
+			</Grid>
+		</StackPanel>
+	</Border>
+</Window>

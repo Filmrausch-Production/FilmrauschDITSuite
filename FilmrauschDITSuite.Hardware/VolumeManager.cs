@@ -223,5 +223,105 @@ namespace FilmrauschDITSuite.Hardware
                 return _savedDatabase.Where(db => liveDrives.Any(ld => ld.Name == db.LastKnownLetter)).ToList();
             }
         }
+
+        public void UpdateCustomLabel(VolumeEntity volume, string? newLabel)
+        {
+            if (volume == null) return;
+
+            lock (_dbLock)
+            {
+                string trimmed = newLabel?.Trim() ?? string.Empty;
+                volume.CustomLabel = trimmed;
+
+                var dbMatch = _savedDatabase.FirstOrDefault(db =>
+                    db.Serial == volume.Serial && db.LastKnownLetter == volume.LastKnownLetter);
+                if (dbMatch != null && !ReferenceEquals(dbMatch, volume))
+                {
+                    dbMatch.CustomLabel = trimmed;
+                }
+
+                _stateManager.SaveVolumes(_savedDatabase);
+            }
+        }
+
+        public string GetSerialForPath(string? folderPath)
+        {
+            if (string.IsNullOrWhiteSpace(folderPath)) return string.Empty;
+
+            try
+            {
+                string? root = Path.GetPathRoot(Path.GetFullPath(folderPath));
+                if (string.IsNullOrWhiteSpace(root)) return string.Empty;
+                if (!root.EndsWith("\\")) root += "\\";
+
+                lock (_dbLock)
+                {
+                    var match = _savedDatabase.FirstOrDefault(db =>
+                        string.Equals(db.LastKnownLetter, root, StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(db.Serial) &&
+                        db.Serial != "UNKNOWN");
+                    if (match != null) return match.Serial;
+                }
+
+                if (OperatingSystem.IsWindows() && Directory.Exists(root))
+                {
+                    GetVolumeInfo(root, out string liveSerial, out _);
+                    if (liveSerial != "UNKNOWN") return liveSerial;
+                }
+            }
+            catch { }
+
+            return string.Empty;
+        }
+
+        public string ResolvePathBySerial(string savedPath, string? savedSerial)
+        {
+            var active = GetActiveDrives();
+            return RemapPathRoot(savedPath, savedSerial, active);
+        }
+
+        /// <summary>
+        /// Rewrites the drive-letter root of <paramref name="savedPath"/> if a live drive matching
+        /// <paramref name="savedSerial"/> is now mounted at a different drive letter.
+        /// </summary>
+        public static string RemapPathRoot(string savedPath, string? savedSerial, IEnumerable<VolumeEntity> activeDrives)
+        {
+            if (string.IsNullOrWhiteSpace(savedPath) ||
+                string.IsNullOrWhiteSpace(savedSerial) ||
+                string.Equals(savedSerial, "UNKNOWN", StringComparison.OrdinalIgnoreCase))
+            {
+                return savedPath;
+            }
+
+            var match = activeDrives.FirstOrDefault(d =>
+                string.Equals(d.Serial, savedSerial, StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(d.LastKnownLetter));
+
+            if (match == null) return savedPath;
+
+            try
+            {
+                string? oldRoot = Path.GetPathRoot(savedPath);
+                if (string.IsNullOrWhiteSpace(oldRoot)) return savedPath;
+
+                string newRoot = match.LastKnownLetter.EndsWith("\\")
+                    ? match.LastKnownLetter
+                    : match.LastKnownLetter + "\\";
+
+                if (string.Equals(oldRoot.TrimEnd('\\') + "\\", newRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    return savedPath;
+                }
+
+                string relativeRemainder = savedPath.Substring(oldRoot.Length).TrimStart('\\', '/');
+                return string.IsNullOrEmpty(relativeRemainder)
+                    ? newRoot
+                    : Path.Combine(newRoot, relativeRemainder);
+            }
+            catch
+            {
+                return savedPath;
+            }
+        }
     }
 }

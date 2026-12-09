@@ -103,6 +103,12 @@ namespace FilmrauschDITSuite.IO
 
             try
             {
+                if (IsVolumeOffline(job.SideA) || IsVolumeOffline(job.SideB))
+                {
+                    job.Status = SyncJobStatus.Hardware_Wait;
+                    return false;
+                }
+
                 if (ArePathsOverlapping(job.SideA, job.SideB))
                 {
                     throw new InvalidOperationException("Source and Destination folders cannot be identical or nested inside one another.");
@@ -318,6 +324,13 @@ namespace FilmrauschDITSuite.IO
             }
             catch (Exception ex)
             {
+                if (IsVolumeOffline(job.SideA) || IsVolumeOffline(job.SideB))
+                {
+                    Console.WriteLine($"[Hardware Wait] Drive disconnected during '{job.Name}'. Parking job until drive reconnects.");
+                    job.Status = SyncJobStatus.Hardware_Wait;
+                    return false;
+                }
+
                 Console.WriteLine($"[Error] Job {job.Name} failed: {ex.Message}");
                 job.Status = SyncJobStatus.Failed;
                 return false;
@@ -342,6 +355,20 @@ namespace FilmrauschDITSuite.IO
 
             return fullA.StartsWith(fullB, StringComparison.OrdinalIgnoreCase) ||
                    fullB.StartsWith(fullA, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsVolumeOffline(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return true;
+            try
+            {
+                string? root = Path.GetPathRoot(Path.GetFullPath(path));
+                return string.IsNullOrWhiteSpace(root) || !Directory.Exists(root);
+            }
+            catch
+            {
+                return true;
+            }
         }
 
         private static string EnsureTrailingSeparator(string fullPath)
