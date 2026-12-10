@@ -26,6 +26,8 @@ namespace FilmrauschDITSuite.Core.Models
         private string _ditOperator = string.Empty;
         private string _customLogoPath = string.Empty;
         private string _notes = string.Empty;
+        private ExcludeRuleMode _excludeMode = ExcludeRuleMode.InheritAndAdd;
+        private string _customIgnores = string.Empty;
         private ProjectWatchdogSwitchPolicy _watchdogPolicy = ProjectWatchdogSwitchPolicy.InheritGlobal;
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -108,6 +110,18 @@ namespace FilmrauschDITSuite.Core.Models
         {
             get => _notes;
             set => SetField(ref _notes, value ?? string.Empty);
+        }
+
+        public ExcludeRuleMode ExcludeMode
+        {
+            get => _excludeMode;
+            set => SetField(ref _excludeMode, value);
+        }
+
+        public string CustomIgnores
+        {
+            get => _customIgnores;
+            set => SetField(ref _customIgnores, value ?? string.Empty);
         }
 
         public ProjectWatchdogSwitchPolicy WatchdogPolicy

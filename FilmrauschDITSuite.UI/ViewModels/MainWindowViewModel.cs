@@ -54,6 +54,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _editProjectOperator = string.Empty;
         [ObservableProperty] private string _editProjectLogoPath = string.Empty;
         [ObservableProperty] private string _editProjectNotes = string.Empty;
+        [ObservableProperty] private string _editProjectCustomIgnores = string.Empty;
+        [ObservableProperty]
+        private List<string> _projectExcludeModeOptions = new()
+        {
+            "Add to Global Excludes (Default)",
+            "Override Global Excludes"
+        };
+        [ObservableProperty] private string _editProjectExcludeModeOption = "Add to Global Excludes (Default)";
         [ObservableProperty] private string _projectValidationError = string.Empty;
         [ObservableProperty] private bool _hasProjectValidationError = false;
         [ObservableProperty] private bool _canDeleteEditingProject = false;
@@ -136,6 +144,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
             "Exclude Heavy RAW"
         };
         [ObservableProperty] private string _selectedProxyMode = "Standard (Sync Everything)";
+        [ObservableProperty]
+        private List<string> _profileExcludeModeOptions = new()
+        {
+            "Add to Project / Global Excludes (Default)",
+            "Override All Inherited Excludes"
+        };
+        [ObservableProperty] private string _selectedProfileExcludeModeOption = "Add to Project / Global Excludes (Default)";
         [ObservableProperty] private string _customIgnorePatterns = string.Empty;
 
         // --- SMART FOOTER (GLOBAL PIPELINE & ACTIVE TRANSFER) ---
@@ -397,6 +412,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectOperator = OperatorName;
             EditProjectLogoPath = string.Empty;
             EditProjectNotes = string.Empty;
+            EditProjectCustomIgnores = string.Empty;
+            EditProjectExcludeModeOption = ProjectExcludeModeOptions[0];
             EditProjectWatchdogPolicyOption = ProjectWatchdogPolicyOptions[0];
 
             RequestOpenProjectEditor?.Invoke();
@@ -421,6 +438,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectOperator = ActiveProject.DitOperator;
             EditProjectLogoPath = ActiveProject.CustomLogoPath;
             EditProjectNotes = ActiveProject.Notes;
+            EditProjectCustomIgnores = ActiveProject.CustomIgnores;
+            EditProjectExcludeModeOption = ActiveProject.ExcludeMode == ExcludeRuleMode.Override
+                ? ProjectExcludeModeOptions[1]
+                : ProjectExcludeModeOptions[0];
             EditProjectWatchdogPolicyOption = ActiveProject.WatchdogPolicy switch
             {
                 ProjectWatchdogSwitchPolicy.KeepActive => ProjectWatchdogPolicyOptions[1],
@@ -449,6 +470,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     ? ProjectWatchdogSwitchPolicy.StopOnSwitch
                     : ProjectWatchdogSwitchPolicy.InheritGlobal;
 
+            var excludeMode = EditProjectExcludeModeOption == ProjectExcludeModeOptions[1]
+                ? ExcludeRuleMode.Override
+                : ExcludeRuleMode.InheritAndAdd;
+
             if (!string.IsNullOrEmpty(_editingProjectId))
             {
                 var existing = Projects.FirstOrDefault(p => p.ProjectId == _editingProjectId);
@@ -464,6 +489,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.DitOperator = EditProjectOperator?.Trim() ?? string.Empty;
                     existing.CustomLogoPath = EditProjectLogoPath?.Trim() ?? string.Empty;
                     existing.Notes = EditProjectNotes?.Trim() ?? string.Empty;
+                    existing.ExcludeMode = excludeMode;
+                    existing.CustomIgnores = EditProjectCustomIgnores?.Trim() ?? string.Empty;
                     existing.WatchdogPolicy = policy;
 
                     _stateManager.SaveProjects(Projects.ToList());
@@ -489,6 +516,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 DitOperator = EditProjectOperator?.Trim() ?? string.Empty,
                 CustomLogoPath = EditProjectLogoPath?.Trim() ?? string.Empty,
                 Notes = EditProjectNotes?.Trim() ?? string.Empty,
+                ExcludeMode = excludeMode,
+                CustomIgnores = EditProjectCustomIgnores?.Trim() ?? string.Empty,
                 WatchdogPolicy = policy
             };
 
@@ -892,6 +921,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             SelectedVerificationMode = MatchVerificationOption(profile.VerificationMode);
             SelectedProxyMode = MatchProxyOption(profile.ProxyMode);
+            SelectedProfileExcludeModeOption = profile.IgnoreMode == ExcludeRuleMode.Override
+                ? ProfileExcludeModeOptions[1]
+                : ProfileExcludeModeOptions[0];
             CustomIgnorePatterns = profile.Ignore ?? string.Empty;
 
             NavigateTo("Profiles");
@@ -1015,6 +1047,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ? null
                 : ActiveProject?.ProjectId;
 
+            var profileIgnoreMode = SelectedProfileExcludeModeOption == ProfileExcludeModeOptions[1]
+                ? ExcludeRuleMode.Override
+                : ExcludeRuleMode.InheritAndAdd;
+
             if (!string.IsNullOrEmpty(_editingProfileId))
             {
                 var existing = _allSyncProfiles.FirstOrDefault(p => p.SyncID == _editingProfileId);
@@ -1031,6 +1067,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.DestinationFolders = new List<string>();
                     existing.VerificationMode = SelectedVerificationMode;
                     existing.ProxyMode = SelectedProxyMode;
+                    existing.IgnoreMode = profileIgnoreMode;
                     existing.Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty;
                     existing.RefreshComputedStatuses();
 
@@ -1039,7 +1076,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     if (wasWatching)
                     {
                         var appSettings = _stateManager.LoadSettings();
-                        var ignores = ScannerOptions.ParseCsvList(appSettings.GlobalIgnores, existing.Ignore);
+                        var ownerProj = !existing.IsGlobal
+                            ? Projects.FirstOrDefault(pr => string.Equals(pr.ProjectId, existing.ProjectId, StringComparison.OrdinalIgnoreCase))
+                            : null;
+                        var ignores = ScannerOptions.ResolveEffectiveIgnores(appSettings, ownerProj, existing);
                         existing.IsWatchdogActive = _watchdogManager.ToggleWatchdog(existing, ignores);
                     }
 
@@ -1059,6 +1099,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 PeerVolumeSerials = peerSerials,
                 VerificationMode = SelectedVerificationMode,
                 ProxyMode = SelectedProxyMode,
+                IgnoreMode = profileIgnoreMode,
                 Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty,
                 HashRetries = 3
             };
@@ -1132,7 +1173,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             var appSettings = _stateManager.LoadSettings();
-            var ignores = ScannerOptions.ParseCsvList(appSettings.GlobalIgnores, profile.Ignore);
+            var ownerProj = !profile.IsGlobal
+                ? Projects.FirstOrDefault(pr => string.Equals(pr.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase))
+                : null;
+            var ignores = ScannerOptions.ResolveEffectiveIgnores(appSettings, ownerProj, profile);
 
             bool isNowWatching = _watchdogManager.ToggleWatchdog(profile, ignores);
             profile.IsWatchdogActive = isNowWatching;
@@ -1374,6 +1418,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditorPeerPaths.Clear();
             SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
             SelectedProxyMode = "Standard (Sync Everything)";
+            SelectedProfileExcludeModeOption = ProfileExcludeModeOptions[0];
             CustomIgnorePatterns = string.Empty;
         }
 

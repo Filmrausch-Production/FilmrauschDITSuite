@@ -79,10 +79,14 @@ namespace FilmrauschDITSuite.IO
             }
 
             var appSettings = _stateManager.LoadSettings();
+            DitProject? ownerProject = !profile.IsGlobal
+                ? _stateManager.LoadProjects().FirstOrDefault(p => string.Equals(p.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase))
+                : null;
+
             var options = customOptions ?? new ScannerOptions
             {
                 HeavyExtensions = ScannerOptions.ParseCsvList(appSettings.HeavyExts),
-                IgnorePatterns = ScannerOptions.ParseCsvList(appSettings.GlobalIgnores, profile.Ignore),
+                IgnorePatterns = ScannerOptions.ResolveEffectiveIgnores(appSettings, ownerProject, profile),
                 ProxyMode = string.IsNullOrWhiteSpace(profile.ProxyMode) ? "Standard (Sync Everything)" : profile.ProxyMode
             };
 
@@ -347,10 +351,14 @@ namespace FilmrauschDITSuite.IO
             AsyncPauseGate? pauseGate = null)
         {
             var appSettings = _stateManager.LoadSettings();
+            DitProject? ownerProject = !profile.IsGlobal
+                ? _stateManager.LoadProjects().FirstOrDefault(p => string.Equals(p.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase))
+                : null;
+
             var scannerOptions = new ScannerOptions
             {
                 HeavyExtensions = ScannerOptions.ParseCsvList(appSettings.HeavyExts),
-                IgnorePatterns = ScannerOptions.ParseCsvList(appSettings.GlobalIgnores, profile.Ignore),
+                IgnorePatterns = ScannerOptions.ResolveEffectiveIgnores(appSettings, ownerProject, profile),
                 ProxyMode = string.IsNullOrWhiteSpace(profile.ProxyMode) ? "Standard (Sync Everything)" : profile.ProxyMode
             };
 

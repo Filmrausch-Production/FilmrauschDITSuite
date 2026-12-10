@@ -23,6 +23,7 @@ namespace FilmrauschDITSuite.Core.Models
         private Dictionary<string, string> _destinationVolumeSerials = new();
 
         private string _ignore = string.Empty;
+        private ExcludeRuleMode _ignoreMode = ExcludeRuleMode.InheritAndAdd;
         private string _proxyMode = "Standard (Sync Everything)";
         private string _verificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
         private int _hashRetries = 3;
@@ -114,6 +115,12 @@ namespace FilmrauschDITSuite.Core.Models
         {
             get => _ignore;
             set => SetField(ref _ignore, value);
+        }
+
+        public ExcludeRuleMode IgnoreMode
+        {
+            get => _ignoreMode;
+            set => SetField(ref _ignoreMode, value);
         }
 
         public string ProxyMode

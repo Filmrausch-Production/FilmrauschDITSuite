@@ -83,6 +83,25 @@
 						</Grid>
 					</StackPanel>
 
+					<!-- Project-Level Folder Sync Excludes Override -->
+					<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+						<StackPanel Spacing="10">
+							<TextBlock Text="PROJECT FOLDER-SYNC EXCLUDES" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B"/>
+							<Grid ColumnDefinitions="*, 14, 1.4*">
+								<StackPanel Grid.Column="0" Spacing="5">
+									<TextBlock Text="Exclude Mode" FontSize="12" Foreground="#71717A"/>
+									<ComboBox ItemsSource="{Binding ProjectExcludeModeOptions}" SelectedItem="{Binding EditProjectExcludeModeOption}"
+                                              HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+								<StackPanel Grid.Column="2" Spacing="5">
+									<TextBlock Text="Project Excludes (comma-separated)" FontSize="12" Foreground="#71717A"/>
+									<TextBox Text="{Binding EditProjectCustomIgnores}" PlaceholderText="e.g., *.tmp, RenderCache (empty + Override = sync everything)"
+                                             Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+							</Grid>
+						</StackPanel>
+					</Border>
+
 					<!-- Production Notes -->
 					<StackPanel Spacing="5">
 						<TextBlock Text="Production Notes (optional)" FontSize="12" Foreground="#71717A"/>

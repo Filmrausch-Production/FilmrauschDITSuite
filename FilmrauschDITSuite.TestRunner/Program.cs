@@ -268,6 +268,20 @@ namespace FilmrauschDITSuite.TestRunner
                 var globalSync = new SyncProfile { Name = "Global LUTs", ProjectId = null };
                 var projSync = new SyncProfile { Name = "BMW Sync", ProjectId = testProj.ProjectId };
                 Assert(globalSync.IsGlobal && !projSync.IsGlobal, "Global vs Project SyncProfile scoping failed.");
+
+                // Verify 3-tier Exclude Override cascade (Global -> Project -> SyncProfile)
+                var gSettings = new AppSettings { GlobalIgnores = "CacheClip, *.tmp" };
+                testProj.ExcludeMode = ExcludeRuleMode.Override;
+                testProj.CustomIgnores = "*.bak";
+                projSync.IgnoreMode = ExcludeRuleMode.InheritAndAdd;
+                projSync.Ignore = "_Scratch";
+                var projPlusProfile = ScannerOptions.ResolveEffectiveIgnores(gSettings, testProj, projSync);
+                Assert(projPlusProfile.Contains("*.bak") && projPlusProfile.Contains("_Scratch") && !projPlusProfile.Contains("CacheClip"), "Project Override + Profile Add cascade failed!");
+
+                projSync.IgnoreMode = ExcludeRuleMode.Override;
+                projSync.Ignore = ""; // Override with empty = exclude nothing custom!
+                var profileOverrideEmpty = ScannerOptions.ResolveEffectiveIgnores(gSettings, testProj, projSync);
+                Assert(profileOverrideEmpty.Length == 0, "Profile empty Override should clear inherited excludes!");
                 Console.WriteLine("PASS");
 
                 // TEST 6: Watchdog Debounce Check

@@ -1,5 +1,11 @@
 namespace FilmrauschDITSuite.Core.Models
 {
+    public enum ExcludeRuleMode
+    {
+        InheritAndAdd,
+        Override
+    }
+
     public class AppSettings
     {
         // Active Production Context (persisted last-opened project + global operator default)

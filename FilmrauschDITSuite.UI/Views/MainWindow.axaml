@@ -493,10 +493,18 @@
 											</Border>
 										</StackPanel>
 
-										<StackPanel Spacing="5">
-											<TextBlock Text="Additional Ignore Rules (comma-separated, optional)" FontSize="12" Foreground="#71717A"/>
-											<TextBox Text="{Binding CustomIgnorePatterns}" PlaceholderText="e.g., *.tmp, RenderCache, _Scratch" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
+										<Grid ColumnDefinitions="*, 14, 1.5*">
+											<StackPanel Grid.Column="0" Spacing="5">
+												<TextBlock Text="Exclude / Ignore Mode" FontSize="12" Foreground="#9EC3E8"/>
+												<ComboBox ItemsSource="{Binding ProfileExcludeModeOptions}" SelectedItem="{Binding SelectedProfileExcludeModeOption}"
+                                                          HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
+											</StackPanel>
+											<StackPanel Grid.Column="2" Spacing="5">
+												<TextBlock Text="Exclude Rules (comma-separated)" FontSize="12" Foreground="#9EC3E8"/>
+												<TextBox Text="{Binding CustomIgnorePatterns}" PlaceholderText="e.g., *.tmp, RenderCache (empty + Override = sync all files)"
+                                                         Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+											</StackPanel>
+										</Grid>
 									</StackPanel>
 								</ScrollViewer>
 

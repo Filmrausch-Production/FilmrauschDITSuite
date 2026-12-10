@@ -35,6 +35,33 @@ namespace FilmrauschDITSuite.IO
             }
             return items.ToArray();
         }
+
+        /// <summary>
+        /// Resolves the 3-tier exclude cascade: Global Settings -> Project (InheritAndAdd or Override) -> SyncProfile (InheritAndAdd or Override).
+        /// </summary>
+        public static string[] ResolveEffectiveIgnores(AppSettings globalSettings, DitProject? project, SyncProfile? profile)
+        {
+            // Level 1: Global Excludes
+            string[] effective = ParseCsvList(globalSettings?.GlobalIgnores);
+
+            // Level 2: Project Excludes (if profile is linked to a project)
+            if (project != null)
+            {
+                effective = project.ExcludeMode == ExcludeRuleMode.Override
+                    ? ParseCsvList(project.CustomIgnores)
+                    : ParseCsvList(string.Join(",", effective), project.CustomIgnores);
+            }
+
+            // Level 3: Per-Sync Profile Excludes
+            if (profile != null)
+            {
+                effective = profile.IgnoreMode == ExcludeRuleMode.Override
+                    ? ParseCsvList(profile.Ignore)
+                    : ParseCsvList(string.Join(",", effective), profile.Ignore);
+            }
+
+            return effective;
+        }
     }
 
     public class DifferentialScanner
