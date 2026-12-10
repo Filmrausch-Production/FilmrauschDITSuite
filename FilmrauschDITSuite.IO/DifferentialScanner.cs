@@ -15,9 +15,27 @@ namespace FilmrauschDITSuite.IO
             ".braw", ".r3d", ".mxf", ".ari", ".cri", ".crm", ".arx", ".nev"
         };
 
+        public string[] AmbiguousVideoExtensions { get; init; } =
+        {
+            ".mov", ".mp4", ".mkv", ".avi", ".m4v"
+        };
+
         public string[] IgnorePatterns { get; init; } = Array.Empty<string>();
 
+        // 3 Modular Content Toggles (replaces legacy ProxyMode dropdown)
+        public bool IncludeHeavyMedia { get; init; } = true;
+        public bool IncludeProxies { get; init; } = true;
+        public bool IncludeOtherFiles { get; init; } = true;
+
+        // Legacy ProxyMode string still supported for backwards-compatible callers
         public string ProxyMode { get; init; } = "Standard (Sync Everything)";
+
+        // Smart Bitrate threshold (Mbps): ambiguous .mov/.mp4 > threshold => Heavy, <= threshold => Proxy
+        public double BitrateThresholdMbps { get; init; } = 12.0;
+
+        // Optional baseline bitrate cache + ffprobe callback (only invoked when IncludeHeavyMedia != IncludeProxies)
+        public Dictionary<string, FileStateEntity>? CachedBaseline { get; init; }
+        public Func<string, double?>? BitrateProber { get; init; }
 
         public static string[] ParseCsvList(params string?[] csvInputs)
         {
@@ -41,10 +59,8 @@ namespace FilmrauschDITSuite.IO
         /// </summary>
         public static string[] ResolveEffectiveIgnores(AppSettings globalSettings, DitProject? project, SyncProfile? profile)
         {
-            // Level 1: Global Excludes
             string[] effective = ParseCsvList(globalSettings?.GlobalIgnores);
 
-            // Level 2: Project Excludes (if profile is linked to a project)
             if (project != null)
             {
                 effective = project.ExcludeMode == ExcludeRuleMode.Override
@@ -52,7 +68,6 @@ namespace FilmrauschDITSuite.IO
                     : ParseCsvList(string.Join(",", effective), project.CustomIgnores);
             }
 
-            // Level 3: Per-Sync Profile Excludes
             if (profile != null)
             {
                 effective = profile.IgnoreMode == ExcludeRuleMode.Override
@@ -69,6 +84,7 @@ namespace FilmrauschDITSuite.IO
         private static readonly HashSet<string> BuiltInIgnoredNames = new(StringComparer.OrdinalIgnoreCase)
         {
             ".pingpong-sync-id",
+            ".filmrausch-sync-id",
             "ascmhl",
             "$RECYCLE.BIN",
             "System Volume Information",
@@ -81,15 +97,12 @@ namespace FilmrauschDITSuite.IO
         {
             IgnoreInaccessible = true,
             RecurseSubdirectories = false,
-            // Skip Hidden, System, and ReparsePoints (symlinks/NTFS junctions) to prevent
-            // infinite directory cycles and out-of-sandbox symlink traversal.
             AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint
         };
 
         public Dictionary<string, FileState> ScanDirectory(string rootPath, string[] heavyExtensions)
             => ScanDirectory(rootPath, new ScannerOptions { HeavyExtensions = heavyExtensions });
 
-        // 1. Scans a folder tree with safe directory pruning, ignore matching, and proxy classification
         public Dictionary<string, FileState> ScanDirectory(string rootPath, ScannerOptions options)
         {
             var state = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
@@ -102,8 +115,29 @@ namespace FilmrauschDITSuite.IO
                 options.HeavyExtensions.Select(ext => ext.StartsWith('.') ? ext : "." + ext),
                 StringComparer.OrdinalIgnoreCase);
 
-            bool proxiesOnly = options.ProxyMode.Contains("Proxies Only", StringComparison.OrdinalIgnoreCase);
-            bool excludeHeavy = options.ProxyMode.Contains("Exclude Heavy", StringComparison.OrdinalIgnoreCase);
+            var ambiguousVideoSet = new HashSet<string>(
+                options.AmbiguousVideoExtensions.Select(ext => ext.StartsWith('.') ? ext : "." + ext),
+                StringComparer.OrdinalIgnoreCase);
+
+            // Resolve effective booleans (respecting legacy ProxyMode string if booleans are all default true)
+            bool incHeavy = options.IncludeHeavyMedia;
+            bool incProxy = options.IncludeProxies;
+            bool incOther = options.IncludeOtherFiles;
+
+            if (incHeavy && incProxy && incOther && !string.IsNullOrWhiteSpace(options.ProxyMode))
+            {
+                if (options.ProxyMode.Contains("Proxies Only", StringComparison.OrdinalIgnoreCase))
+                {
+                    incHeavy = false; incProxy = true; incOther = false;
+                }
+                else if (options.ProxyMode.Contains("Exclude Heavy", StringComparison.OrdinalIgnoreCase))
+                {
+                    incHeavy = false; incProxy = true; incOther = true;
+                }
+            }
+
+            bool isSelectiveFilter = !(incHeavy && incProxy && incOther);
+            bool needBitrateDisambiguation = (incHeavy != incProxy) && options.BitrateProber != null;
 
             var pendingDirs = new Stack<DirectoryInfo>();
             pendingDirs.Push(rootDir);
@@ -134,7 +168,7 @@ namespace FilmrauschDITSuite.IO
                     {
                         pendingDirs.Push(subDir);
 
-                        if (!proxiesOnly)
+                        if (!isSelectiveFilter)
                         {
                             state[relativePath] = new FileState
                             {
@@ -148,12 +182,24 @@ namespace FilmrauschDITSuite.IO
                     }
                     else if (info is FileInfo fileInfo)
                     {
-                        var classification = ClassifyFile(relativePath, fileInfo.Extension, heavySet);
+                        var (classification, bitrateMbps) = ClassifyFile(
+                            fileInfo,
+                            relativePath,
+                            heavySet,
+                            ambiguousVideoSet,
+                            needBitrateDisambiguation,
+                            options);
 
-                        if (proxiesOnly && classification != FileClassification.Proxy) continue;
-                        if (excludeHeavy && classification == FileClassification.Heavy) continue;
+                        bool keep = classification switch
+                        {
+                            FileClassification.Heavy => incHeavy,
+                            FileClassification.Proxy => incProxy,
+                            _ => incOther
+                        };
 
-                        if (proxiesOnly)
+                        if (!keep) continue;
+
+                        if (isSelectiveFilter)
                         {
                             EnsureAncestorDirectories(rootDir.FullName, relativePath, state);
                         }
@@ -164,7 +210,8 @@ namespace FilmrauschDITSuite.IO
                             IsDirectory = false,
                             Size = fileInfo.Length,
                             LastModifiedUtc = fileInfo.LastWriteTimeUtc.ToString("O"),
-                            Classification = classification
+                            Classification = classification,
+                            BitrateMbps = bitrateMbps
                         };
                     }
                 }
@@ -173,7 +220,6 @@ namespace FilmrauschDITSuite.IO
             return state;
         }
 
-        // 2. Compares Side A and Side B to generate the Pending Sync Tasks
         public List<PendingSyncTask> CalculateSyncQueue(
             Dictionary<string, FileState> stateA,
             Dictionary<string, FileState> stateB)
@@ -224,7 +270,6 @@ namespace FilmrauschDITSuite.IO
                 }
             }
 
-            // Order directories first (shallowest to deepest), then files
             return queue
                 .OrderByDescending(t => t.IsDirectory)
                 .ThenBy(t => t.RelativePath.Length)
@@ -254,21 +299,68 @@ namespace FilmrauschDITSuite.IO
             return false;
         }
 
-        private static FileClassification ClassifyFile(string relativePath, string extension, HashSet<string> heavySet)
+        private static (FileClassification Classification, double? BitrateMbps) ClassifyFile(
+            FileInfo fileInfo,
+            string relativePath,
+            HashSet<string> heavySet,
+            HashSet<string> ambiguousVideoSet,
+            bool needBitrateDisambiguation,
+            ScannerOptions options)
         {
-            if (IsProxyPath(relativePath))
-                return FileClassification.Proxy;
+            // Fast path 1: Explicit Proxy folder or *_Proxy.* naming convention
+            if (IsProxyPath(relativePath) || IsProxyFileName(fileInfo.Name))
+                return (FileClassification.Proxy, null);
 
-            if (!string.IsNullOrEmpty(extension) && heavySet.Contains(extension))
-                return FileClassification.Heavy;
+            // Fast path 2: Known cinema RAW / heavy extensions
+            if (!string.IsNullOrEmpty(fileInfo.Extension) && heavySet.Contains(fileInfo.Extension))
+                return (FileClassification.Heavy, null);
 
-            return FileClassification.Standard;
+            // Smart Bitrate path: Ambiguous .mov / .mp4 / .mkv outside \Proxy\ when Heavy vs. Proxy filtering is active
+            if (needBitrateDisambiguation &&
+                !string.IsNullOrEmpty(fileInfo.Extension) &&
+                ambiguousVideoSet.Contains(fileInfo.Extension))
+            {
+                double? bitrate = TryGetCachedBitrate(relativePath, fileInfo, options.CachedBaseline)
+                                  ?? options.BitrateProber?.Invoke(fileInfo.FullName);
+
+                if (bitrate.HasValue)
+                {
+                    return (bitrate.Value > options.BitrateThresholdMbps
+                        ? FileClassification.Heavy
+                        : FileClassification.Proxy, bitrate);
+                }
+            }
+
+            return (FileClassification.Standard, null);
+        }
+
+        private static double? TryGetCachedBitrate(string relativePath, FileInfo fileInfo, Dictionary<string, FileStateEntity>? cachedBaseline)
+        {
+            if (cachedBaseline == null || !cachedBaseline.TryGetValue(relativePath, out var entry))
+                return null;
+
+            if (!entry.CachedBitrateMbps.HasValue || entry.Size != fileInfo.Length)
+                return null;
+
+            var baseUtc = entry.LastModified.Kind == DateTimeKind.Utc
+                ? entry.LastModified
+                : entry.LastModified.ToUniversalTime();
+
+            return Math.Abs((fileInfo.LastWriteTimeUtc - baseUtc).TotalSeconds) <= 2.1
+                ? entry.CachedBitrateMbps
+                : null;
+        }
+
+        private static bool IsProxyFileName(string fileName)
+        {
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            return stem.EndsWith("_proxy", StringComparison.OrdinalIgnoreCase) ||
+                   stem.EndsWith("-proxy", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsProxyPath(string relativePath)
         {
             var segments = relativePath.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
-            // Check directory segments (for a file path, all segments except the last; for a dir path, any segment)
             for (int i = 0; i < segments.Length; i++)
             {
                 if (segments[i].Equals("Proxy", StringComparison.OrdinalIgnoreCase) ||

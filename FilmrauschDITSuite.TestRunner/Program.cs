@@ -300,7 +300,104 @@ namespace FilmrauschDITSuite.TestRunner
                 }
                 Console.WriteLine("PASS");
 
-                // TEST 6: Watchdog Debounce Check
+                // TEST 9: Batch 1 — Smart Bitrate Content Chips, Deletion Tombstones, Dual-Edit Conflicts & Whole-Folder Move
+                Console.Write("[9/9] Verifying Smart Bitrate chips, Offline Tombstones, Dual-Edit Conflicts & Folder Move... ");
+                {
+                    // 9A: Smart Bitrate Classification via DifferentialScanner
+                    string smartDir = Path.Combine(testRoot, "SmartBitrateTest");
+                    Directory.CreateDirectory(smartDir);
+                    File.WriteAllText(Path.Combine(smartDir, "A001_heavy.mov"), "high bitrate prores");
+                    File.WriteAllText(Path.Combine(smartDir, "A001_small.mp4"), "low bitrate proxy");
+                    File.WriteAllText(Path.Combine(smartDir, "A001_C001_proxy.mov"), "named proxy");
+                    File.WriteAllText(Path.Combine(smartDir, "A001_raw.braw"), "camera raw");
+                    File.WriteAllText(Path.Combine(smartDir, "sound_report.pdf"), "other file");
+
+                    var scanner = new DifferentialScanner();
+                    Func<string, double?> mockProber = p =>
+                        p.EndsWith("A001_heavy.mov", StringComparison.OrdinalIgnoreCase) ? 140.0 :
+                        p.EndsWith("A001_small.mp4", StringComparison.OrdinalIgnoreCase) ? 5.5 : null;
+
+                    var proxiesOnlyOpts = new ScannerOptions
+                    {
+                        IncludeHeavyMedia = false,
+                        IncludeProxies = true,
+                        IncludeOtherFiles = false,
+                        BitrateThresholdMbps = 12.0,
+                        BitrateProber = mockProber
+                    };
+                    var proxyScan = scanner.ScanDirectory(smartDir, proxiesOnlyOpts);
+                    Assert(proxyScan.ContainsKey("A001_small.mp4") && proxyScan.ContainsKey("A001_C001_proxy.mov"), "Smart Bitrate Proxies-Only missed expected proxy clips!");
+                    Assert(!proxyScan.ContainsKey("A001_heavy.mov") && !proxyScan.ContainsKey("A001_raw.braw") && !proxyScan.ContainsKey("sound_report.pdf"), "Smart Bitrate Proxies-Only leaked heavy/other files!");
+
+                    var noHeavyOpts = new ScannerOptions
+                    {
+                        IncludeHeavyMedia = false,
+                        IncludeProxies = true,
+                        IncludeOtherFiles = true,
+                        BitrateThresholdMbps = 12.0,
+                        BitrateProber = mockProber
+                    };
+                    var noHeavyScan = scanner.ScanDirectory(smartDir, noHeavyOpts);
+                    Assert(noHeavyScan.ContainsKey("A001_small.mp4") && noHeavyScan.ContainsKey("sound_report.pdf") && !noHeavyScan.ContainsKey("A001_heavy.mov") && !noHeavyScan.ContainsKey("A001_raw.braw"), "Smart Bitrate Proxies+Other filter failed!");
+
+                    // 9B: Offline-Shuttle Deletion Tombstone + Dual-Edit Conflict + Whole-Folder Move
+                    string pA = Path.Combine(testRoot, "Edge_PeerA");
+                    string pB = Path.Combine(testRoot, "Edge_PeerB");
+                    string pC = Path.Combine(testRoot, "Edge_PeerC_Shuttle");
+                    string pCOfflineParking = Path.Combine(testRoot, "Edge_PeerC_OFFLINE");
+                    Directory.CreateDirectory(pA);
+                    Directory.CreateDirectory(pB);
+                    Directory.CreateDirectory(pC);
+
+                    File.WriteAllText(Path.Combine(pA, "zombie_check.txt"), "delete me while C is offline");
+                    File.WriteAllText(Path.Combine(pA, "conflict_edit.drp"), "original v1");
+                    Directory.CreateDirectory(Path.Combine(pA, "Day01_Raw"));
+                    File.WriteAllText(Path.Combine(pA, "Day01_Raw", "sidecar1.xml"), "small sidecar 1");
+                    File.WriteAllText(Path.Combine(pA, "Day01_Raw", "sidecar2.xml"), "small sidecar 2");
+
+                    var edgeProfile = new SyncProfile
+                    {
+                        Name = "Edge Case Test Profile",
+                        PeerFolders = new List<string> { pA, pB, pC },
+                        VerificationMode = "xxHash64 (Ultra-Fast Camera Standard)"
+                    };
+
+                    var edgeEngine = new MultiFolderSyncEngine();
+                    Assert(await edgeEngine.ExecuteSyncPlanAsync(edgeProfile, null), "Initial 3-peer baseline sync failed.");
+
+                    // Take Peer C offline (rename its directory away)
+                    Directory.Move(pC, pCOfflineParking);
+
+                    // Delete zombie_check.txt on Peer A and sync A <-> B -> records Tombstone!
+                    File.Delete(Path.Combine(pA, "zombie_check.txt"));
+                    Assert(await edgeEngine.ExecuteSyncPlanAsync(edgeProfile, null), "2-peer sync while C offline failed.");
+                    Assert(!File.Exists(Path.Combine(pB, "zombie_check.txt")), "Peer B should have deleted zombie_check.txt.");
+
+                    // Bring Peer C back online (still has stale zombie_check.txt!)
+                    Directory.Move(pCOfflineParking, pC);
+                    var tombstonePlan = edgeEngine.BuildSyncPlan(edgeProfile);
+                    Assert(tombstonePlan.DeleteCount == 1 && tombstonePlan.CopyCount == 0, $"Tombstone failed! Expected 1 delete & 0 copies, got {tombstonePlan.DeleteCount} del / {tombstonePlan.CopyCount} copy.");
+                    Assert(await edgeEngine.ExecuteSyncPlanAsync(edgeProfile, tombstonePlan), "Tombstone execution failed.");
+                    Assert(!File.Exists(Path.Combine(pC, "zombie_check.txt")) && !File.Exists(Path.Combine(pA, "zombie_check.txt")), "Zombie file resurrected instead of being deleted!");
+
+                    // Dual-Edit Conflict: edit conflict_edit.drp on BOTH Peer A and Peer B with different timestamps
+                    File.WriteAllText(Path.Combine(pA, "conflict_edit.drp"), "edited on A");
+                    File.SetLastWriteTimeUtc(Path.Combine(pA, "conflict_edit.drp"), DateTime.UtcNow.AddSeconds(10));
+                    File.WriteAllText(Path.Combine(pB, "conflict_edit.drp"), "edited on B (newer)");
+                    File.SetLastWriteTimeUtc(Path.Combine(pB, "conflict_edit.drp"), DateTime.UtcNow.AddSeconds(25));
+
+                    // Whole-Folder Rename on Peer A: Day01_Raw -> Day01_Approved (even though sidecar files are < 64KB!)
+                    Directory.Move(Path.Combine(pA, "Day01_Raw"), Path.Combine(pA, "Day01_Approved"));
+
+                    var edgePlan = edgeEngine.BuildSyncPlan(edgeProfile);
+                    Assert(edgePlan.ConflictCount >= 1 && edgePlan.Actions.Any(a => a.IsConflict), "Dual-edit conflict was NOT flagged with IsConflict!");
+                    Assert(edgePlan.Actions.Any(a => a.Kind == MultiSyncActionKind.MoveDirectory), "Whole-folder rename did NOT produce MoveDirectory action!");
+
+                    Assert(await edgeEngine.ExecuteSyncPlanAsync(edgeProfile, edgePlan), "Dual-edit & folder-move sync failed.");
+                    Assert(Directory.Exists(Path.Combine(pB, "Day01_Approved")) && !Directory.Exists(Path.Combine(pB, "Day01_Raw")), "Whole-folder Directory.Move failed on Peer B!");
+                    Assert(File.Exists(Path.Combine(pC, "Day01_Approved", "sidecar2.xml")), "Whole-folder Directory.Move failed on Peer C!");
+                }
+                Console.WriteLine("PASS");
                 if (!ciMode)
                 {
                     Console.WriteLine("[6/6] Verifying 5-second Watchdog settling timer...");

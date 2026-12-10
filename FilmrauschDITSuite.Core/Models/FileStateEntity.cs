@@ -9,5 +9,6 @@ namespace FilmrauschDITSuite.Core.Models
         public long Size { get; set; }
         public string Fingerprint { get; set; } = string.Empty;
         public string Classification { get; set; } = "Standard";
+        public double? CachedBitrateMbps { get; set; }
     }
 }

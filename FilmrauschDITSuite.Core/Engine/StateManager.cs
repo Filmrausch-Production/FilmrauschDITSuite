@@ -112,6 +112,14 @@ namespace FilmrauschDITSuite.Core.Engine
         public Dictionary<string, FileStateEntity> LoadFolderState(string folderId)
             => LoadJson<Dictionary<string, FileStateEntity>>($"State_{SanitizeIdentifier(folderId)}.json") ?? new Dictionary<string, FileStateEntity>();
 
+        // --- PER-PROFILE DELETION TOMBSTONES (PREVENT OFFLINE SHUTTLE RESURRECTION) ---
+        public void SaveDeletionTombstones(string profileId, Dictionary<string, DateTime> tombstones)
+            => SaveJson($"Tombstones_{SanitizeIdentifier(profileId)}.json", tombstones);
+
+        public Dictionary<string, DateTime> LoadDeletionTombstones(string profileId)
+            => LoadJson<Dictionary<string, DateTime>>($"Tombstones_{SanitizeIdentifier(profileId)}.json")
+               ?? new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
         // --- SYNC PROFILES ---
         public void SaveSyncProfiles(List<SyncProfile> profiles) => SaveJson("SyncProfiles.json", profiles);
         public List<SyncProfile> LoadSyncProfiles() => LoadJson<List<SyncProfile>>("SyncProfiles.json") ?? new List<SyncProfile>();

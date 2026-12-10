@@ -157,7 +157,7 @@
 								<TextBlock Text="{Binding VerificationMode}" FontSize="11" Foreground="#10B981"/>
 							</Border>
 							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="8,3">
-								<TextBlock Text="{Binding ProxyMode}" FontSize="11" Foreground="#9EC3E8"/>
+								<TextBlock Text="{Binding ContentFilterSummary}" FontSize="11" Foreground="#9EC3E8"/>
 							</Border>
 						</StackPanel>
 					</Grid>
@@ -464,20 +464,27 @@
 											</StackPanel>
 										</Grid>
 
-										<!-- Verification & Media Filter -->
-										<Grid ColumnDefinitions="*, 14, *">
-											<StackPanel Grid.Column="0" Spacing="5">
-												<TextBlock Text="Checksum Verification" FontSize="12" Foreground="#9EC3E8"/>
-												<ComboBox ItemsSource="{Binding VerificationModes}" SelectedItem="{Binding SelectedVerificationMode}"
-                                                          HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
-											</StackPanel>
+										<!-- Checksum Verification -->
+										<StackPanel Spacing="5">
+											<TextBlock Text="Checksum Verification" FontSize="12" Foreground="#9EC3E8"/>
+											<ComboBox ItemsSource="{Binding VerificationModes}" SelectedItem="{Binding SelectedVerificationMode}"
+                                                      HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
+										</StackPanel>
 
-											<StackPanel Grid.Column="2" Spacing="5">
-												<TextBlock Text="Media Filter / Proxy Mode" FontSize="12" Foreground="#9EC3E8"/>
-												<ComboBox ItemsSource="{Binding ProxyModes}" SelectedItem="{Binding SelectedProxyMode}"
-                                                          HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
+										<!-- Content Included (Smart Bitrate + Proxy Patterns) -->
+										<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14,12">
+											<StackPanel Spacing="8">
+												<Grid ColumnDefinitions="*, Auto">
+													<TextBlock Grid.Column="0" Text="CONTENT TO SYNC (SMART BITRATE CLASSIFICATION)" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+													<TextBlock Grid.Column="1" Text="Uses Heavy RAW list + ffprobe bitrate threshold + \Proxy\ rules" FontSize="10" Foreground="#71717A" VerticalAlignment="Center"/>
+												</Grid>
+												<WrapPanel Orientation="Horizontal">
+													<CheckBox IsChecked="{Binding EditorIncludeHeavyMedia}" Content="Heavy Media (RAW &amp; High Bitrate)" Foreground="#E8ECEF" FontSize="12" Margin="0,0,18,4"/>
+													<CheckBox IsChecked="{Binding EditorIncludeProxies}" Content="Proxies (\Proxy\, *_proxy &amp; Low Bitrate)" Foreground="#9EC3E8" FontSize="12" Margin="0,0,18,4"/>
+													<CheckBox IsChecked="{Binding EditorIncludeOtherFiles}" Content="Project, Audio &amp; Other Files" Foreground="#A1A1AA" FontSize="12" Margin="0,0,0,4"/>
+												</WrapPanel>
 											</StackPanel>
-										</Grid>
+										</Border>
 
 										<!-- BIG DRAG & DROP ZONE -->
 										<Border x:Name="PeerFolderDropZone"

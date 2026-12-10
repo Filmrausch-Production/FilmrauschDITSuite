@@ -140,14 +140,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             "None (Fast Copy)"
         };
         [ObservableProperty] private string _selectedVerificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
-        [ObservableProperty]
-        private List<string> _proxyModes = new()
-        {
-            "Standard (Sync Everything)",
-            "Proxies Only",
-            "Exclude Heavy RAW"
-        };
-        [ObservableProperty] private string _selectedProxyMode = "Standard (Sync Everything)";
+        [ObservableProperty] private bool _editorIncludeHeavyMedia = true;
+        [ObservableProperty] private bool _editorIncludeProxies = true;
+        [ObservableProperty] private bool _editorIncludeOtherFiles = true;
         [ObservableProperty]
         private List<string> _profileExcludeModeOptions = new()
         {
@@ -180,6 +175,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _settingsKeepWatchdogsOnSwitch = true;
         [ObservableProperty] private string _settingsDefaultHashAlgo = "xxHash64 (Ultra-Fast Camera Standard)";
         [ObservableProperty] private string _settingsHashRetries = "3";
+        [ObservableProperty] private string _settingsBitrateThreshold = "12";
         [ObservableProperty] private string _settingsGlobalIgnores = string.Empty;
         [ObservableProperty] private string _settingsHeavyExts = string.Empty;
 
@@ -668,6 +664,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             SettingsKeepWatchdogsOnSwitch = settings.KeepProjectWatchdogsActiveOnSwitch;
             SettingsDefaultHashAlgo = MatchVerificationOption(settings.DefaultHashAlgo);
             SettingsHashRetries = string.IsNullOrWhiteSpace(settings.HashRetries) ? "3" : settings.HashRetries;
+            SettingsBitrateThreshold = string.IsNullOrWhiteSpace(settings.BitrateThreshold) ? "12" : settings.BitrateThreshold;
             SettingsGlobalIgnores = settings.GlobalIgnores;
             SettingsHeavyExts = settings.HeavyExts;
 
@@ -682,6 +679,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             settings.KeepProjectWatchdogsActiveOnSwitch = SettingsKeepWatchdogsOnSwitch;
             settings.DefaultHashAlgo = SettingsDefaultHashAlgo;
             settings.HashRetries = int.TryParse(SettingsHashRetries, out int r) && r > 0 ? Math.Min(r, 10).ToString() : "3";
+            settings.BitrateThreshold = double.TryParse(SettingsBitrateThreshold?.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double mbps) && mbps >= 1
+                ? Math.Min(mbps, 500).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+                : "12";
             settings.GlobalIgnores = SettingsGlobalIgnores?.Trim() ?? string.Empty;
             settings.HeavyExts = SettingsHeavyExts?.Trim() ?? string.Empty;
 
@@ -992,7 +992,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             SelectedVerificationMode = MatchVerificationOption(profile.VerificationMode);
-            SelectedProxyMode = MatchProxyOption(profile.ProxyMode);
+            EditorIncludeHeavyMedia = profile.IncludeHeavyMedia;
+            EditorIncludeProxies = profile.IncludeProxies;
+            EditorIncludeOtherFiles = profile.IncludeOtherFiles;
             SelectedProfileExcludeModeOption = profile.IgnoreMode == ExcludeRuleMode.Override
                 ? ProfileExcludeModeOptions[1]
                 : ProfileExcludeModeOptions[0];
@@ -1095,6 +1097,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 return;
             }
 
+            if (!EditorIncludeHeavyMedia && !EditorIncludeProxies && !EditorIncludeOtherFiles)
+            {
+                SetBuilderValidation("Please enable at least one content type (Heavy Media, Proxies, or Project/Other).");
+                return;
+            }
+
             var cleanedPeers = EditorPeerPaths.ToList();
             for (int i = 0; i < cleanedPeers.Count; i++)
             {
@@ -1138,7 +1146,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.SourceFolder = string.Empty;
                     existing.DestinationFolders = new List<string>();
                     existing.VerificationMode = SelectedVerificationMode;
-                    existing.ProxyMode = SelectedProxyMode;
+                    existing.IncludeHeavyMedia = EditorIncludeHeavyMedia;
+                    existing.IncludeProxies = EditorIncludeProxies;
+                    existing.IncludeOtherFiles = EditorIncludeOtherFiles;
+                    existing.ProxyMode = existing.ContentFilterSummary;
                     existing.IgnoreMode = profileIgnoreMode;
                     existing.Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty;
                     existing.RefreshComputedStatuses();
@@ -1170,12 +1181,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 PeerFolders = cleanedPeers,
                 PeerVolumeSerials = peerSerials,
                 VerificationMode = SelectedVerificationMode,
-                ProxyMode = SelectedProxyMode,
+                IncludeHeavyMedia = EditorIncludeHeavyMedia,
+                IncludeProxies = EditorIncludeProxies,
+                IncludeOtherFiles = EditorIncludeOtherFiles,
                 IgnoreMode = profileIgnoreMode,
                 Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty,
                 HashRetries = 3
             };
 
+            newProfile.ProxyMode = newProfile.ContentFilterSummary;
             _allSyncProfiles.Add(newProfile);
             _stateManager.SaveSyncProfiles(_allSyncProfiles);
             RebuildFilteredProfileLists();
@@ -1489,7 +1503,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             SelectedEditorScopeOption = ProfileScopeFilter == "Global" ? EditorScopeOptions[1] : EditorScopeOptions[0];
             EditorPeerPaths.Clear();
             SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
-            SelectedProxyMode = "Standard (Sync Everything)";
+            EditorIncludeHeavyMedia = true;
+            EditorIncludeProxies = true;
+            EditorIncludeOtherFiles = true;
             SelectedProfileExcludeModeOption = ProfileExcludeModeOptions[0];
             CustomIgnorePatterns = string.Empty;
         }
@@ -1527,16 +1543,6 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (saved.Contains("SHA1", StringComparison.OrdinalIgnoreCase)) return VerificationModes[1];
             if (saved.Contains("MD5", StringComparison.OrdinalIgnoreCase)) return VerificationModes[2];
             return VerificationModes[3];
-        }
-
-        private string MatchProxyOption(string? saved)
-        {
-            if (string.IsNullOrWhiteSpace(saved)) return ProxyModes[0];
-            var exact = ProxyModes.FirstOrDefault(m => string.Equals(m, saved, StringComparison.OrdinalIgnoreCase));
-            if (exact != null) return exact;
-            if (saved.Contains("Proxies Only", StringComparison.OrdinalIgnoreCase)) return ProxyModes[1];
-            if (saved.Contains("Exclude Heavy", StringComparison.OrdinalIgnoreCase)) return ProxyModes[2];
-            return ProxyModes[0];
         }
 
         public void Dispose()

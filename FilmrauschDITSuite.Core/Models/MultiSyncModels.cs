@@ -8,6 +8,7 @@ namespace FilmrauschDITSuite.Core.Models
     public enum MultiSyncActionKind
     {
         CreateDirectory,
+        MoveDirectory,
         MoveLocal,
         CopyNew,
         UpdateExisting,
@@ -24,28 +25,32 @@ namespace FilmrauschDITSuite.Core.Models
         public string TargetPeerPath { get; init; } = string.Empty;
         public long FileSize { get; init; }
         public string Reason { get; init; } = string.Empty;
+        public bool IsConflict { get; init; }
 
-        public string ActionBadge => Kind switch
-        {
-            MultiSyncActionKind.CopyNew => "+ COPY",
-            MultiSyncActionKind.UpdateExisting => "↻ UPDATE",
-            MultiSyncActionKind.MoveLocal => "⇄ MOVE",
-            MultiSyncActionKind.DeleteFile => "✕ DELETE",
-            MultiSyncActionKind.DeleteDirectory => "✕ DEL DIR",
-            MultiSyncActionKind.CreateDirectory => "+ MKDIR",
-            _ => "SYNC"
-        };
+        public string ActionBadge => IsConflict
+            ? "⚠ CONFLICT"
+            : Kind switch
+            {
+                MultiSyncActionKind.CopyNew => "+ COPY",
+                MultiSyncActionKind.UpdateExisting => "↻ UPDATE",
+                MultiSyncActionKind.MoveDirectory => "⇄ MOVE DIR",
+                MultiSyncActionKind.MoveLocal => "⇄ MOVE",
+                MultiSyncActionKind.DeleteFile => "✕ DELETE",
+                MultiSyncActionKind.DeleteDirectory => "✕ DEL DIR",
+                MultiSyncActionKind.CreateDirectory => "+ MKDIR",
+                _ => "SYNC"
+            };
 
         public string RouteSummary => Kind switch
         {
             MultiSyncActionKind.CopyNew or MultiSyncActionKind.UpdateExisting
                 => $"{ShortPeer(SourcePeerPath)} ➔ {ShortPeer(TargetPeerPath)}",
-            MultiSyncActionKind.MoveLocal
+            MultiSyncActionKind.MoveLocal or MultiSyncActionKind.MoveDirectory
                 => $"{ShortPeer(TargetPeerPath)} ({OldRelativePath} ➔ {RelativePath})",
             _ => ShortPeer(TargetPeerPath)
         };
 
-        public string SizeText => Kind is MultiSyncActionKind.CreateDirectory or MultiSyncActionKind.DeleteDirectory
+        public string SizeText => Kind is MultiSyncActionKind.CreateDirectory or MultiSyncActionKind.DeleteDirectory or MultiSyncActionKind.MoveDirectory
             ? "Folder"
             : FormatBytes(FileSize);
 
@@ -78,7 +83,8 @@ namespace FilmrauschDITSuite.Core.Models
 
         public int CopyCount => Actions.Count(a => a.Kind == MultiSyncActionKind.CopyNew);
         public int UpdateCount => Actions.Count(a => a.Kind == MultiSyncActionKind.UpdateExisting);
-        public int MoveCount => Actions.Count(a => a.Kind == MultiSyncActionKind.MoveLocal);
+        public int ConflictCount => Actions.Count(a => a.IsConflict);
+        public int MoveCount => Actions.Count(a => a.Kind is MultiSyncActionKind.MoveLocal or MultiSyncActionKind.MoveDirectory);
         public int DeleteCount => Actions.Count(a => a.Kind is MultiSyncActionKind.DeleteFile or MultiSyncActionKind.DeleteDirectory);
         public long TotalTransferBytes => Actions
             .Where(a => a.Kind is MultiSyncActionKind.CopyNew or MultiSyncActionKind.UpdateExisting)
@@ -102,7 +108,8 @@ namespace FilmrauschDITSuite.Core.Models
                     ? $"{gb:F2} GB"
                     : $"{TotalTransferBytes / 1048576.0:F1} MB";
 
-                return $"+{CopyCount} new • ↻ {UpdateCount} updated ({sizeStr}) • ⇄ {MoveCount} local moves • ✕ {DeleteCount} deletions across {OnlinePeers.Count} online folders";
+                string conflictSuffix = ConflictCount > 0 ? $" • ⚠ {ConflictCount} dual-edit conflict(s)" : string.Empty;
+                return $"+{CopyCount} new • ↻ {UpdateCount} updated ({sizeStr}) • ⇄ {MoveCount} moves • ✕ {DeleteCount} deletions{conflictSuffix} across {OnlinePeers.Count} online folders";
             }
         }
     }

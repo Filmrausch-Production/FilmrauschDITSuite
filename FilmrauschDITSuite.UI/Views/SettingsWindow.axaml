@@ -4,7 +4,7 @@
         x:Class="FilmrauschDITSuite.UI.Views.SettingsWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="Filmrausch DIT Suite — Global Settings"
-        Width="660" Height="640"
+        Width="680" Height="660"
         WindowStartupLocation="CenterOwner"
         CanResize="False"
         Background="#05080C" Foreground="#E8ECEF">
@@ -39,7 +39,7 @@
 				<StackPanel Spacing="12">
 					<TextBlock Text="VERIFICATION &amp; SCANNER RULES" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B"/>
 
-					<Grid ColumnDefinitions="2*, 14, *">
+					<Grid ColumnDefinitions="1.8*, 12, *, 12, 1.1*">
 						<StackPanel Grid.Column="0" Spacing="5">
 							<TextBlock Text="Default Checksum Algorithm" FontSize="12" Foreground="#71717A"/>
 							<ComboBox ItemsSource="{Binding VerificationModes}" SelectedItem="{Binding SettingsDefaultHashAlgo}"
@@ -49,6 +49,11 @@
 						<StackPanel Grid.Column="2" Spacing="5">
 							<TextBlock Text="Hash Retry Limit" FontSize="12" Foreground="#71717A"/>
 							<TextBox Text="{Binding SettingsHashRetries}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+
+						<StackPanel Grid.Column="4" Spacing="5">
+							<TextBlock Text="Proxy Bitrate Limit (Mbps)" FontSize="12" Foreground="#9EC3E8" ToolTip.Tip="Ambiguous .mov/.mp4 clips at or below this bitrate are classified as Proxies; above as Heavy Media"/>
+							<TextBox Text="{Binding SettingsBitrateThreshold}" PlaceholderText="12" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
 						</StackPanel>
 					</Grid>
 

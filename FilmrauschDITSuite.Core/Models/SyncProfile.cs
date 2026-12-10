@@ -25,6 +25,9 @@ namespace FilmrauschDITSuite.Core.Models
         private string _ignore = string.Empty;
         private ExcludeRuleMode _ignoreMode = ExcludeRuleMode.InheritAndAdd;
         private string _proxyMode = "Standard (Sync Everything)";
+        private bool _includeHeavyMedia = true;
+        private bool _includeProxies = true;
+        private bool _includeOtherFiles = true;
         private string _verificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
         private int _hashRetries = 3;
         private bool _isWatchdogActive;
@@ -129,6 +132,50 @@ namespace FilmrauschDITSuite.Core.Models
             set => SetField(ref _proxyMode, value);
         }
 
+        public bool IncludeHeavyMedia
+        {
+            get => _includeHeavyMedia;
+            set
+            {
+                if (SetField(ref _includeHeavyMedia, value))
+                    OnPropertyChanged(nameof(ContentFilterSummary));
+            }
+        }
+
+        public bool IncludeProxies
+        {
+            get => _includeProxies;
+            set
+            {
+                if (SetField(ref _includeProxies, value))
+                    OnPropertyChanged(nameof(ContentFilterSummary));
+            }
+        }
+
+        public bool IncludeOtherFiles
+        {
+            get => _includeOtherFiles;
+            set
+            {
+                if (SetField(ref _includeOtherFiles, value))
+                    OnPropertyChanged(nameof(ContentFilterSummary));
+            }
+        }
+
+        [JsonIgnore]
+        public string ContentFilterSummary
+        {
+            get
+            {
+                if (_includeHeavyMedia && _includeProxies && _includeOtherFiles) return "All Media & Files";
+                var parts = new List<string>();
+                if (_includeHeavyMedia) parts.Add("Heavy Media");
+                if (_includeProxies) parts.Add("Proxies");
+                if (_includeOtherFiles) parts.Add("Project & Other");
+                return parts.Count == 0 ? "Nothing Selected" : string.Join(" + ", parts);
+            }
+        }
+
         public string VerificationMode
         {
             get => _verificationMode;
@@ -169,6 +216,22 @@ namespace FilmrauschDITSuite.Core.Models
                     {
                         _peerVolumeSerials[kv.Key] = kv.Value;
                     }
+                }
+            }
+
+            if (_includeHeavyMedia && _includeProxies && _includeOtherFiles && !string.IsNullOrWhiteSpace(_proxyMode))
+            {
+                if (_proxyMode.Contains("Proxies Only", StringComparison.OrdinalIgnoreCase))
+                {
+                    _includeHeavyMedia = false;
+                    _includeProxies = true;
+                    _includeOtherFiles = false;
+                }
+                else if (_proxyMode.Contains("Exclude Heavy", StringComparison.OrdinalIgnoreCase))
+                {
+                    _includeHeavyMedia = false;
+                    _includeProxies = true;
+                    _includeOtherFiles = true;
                 }
             }
         }

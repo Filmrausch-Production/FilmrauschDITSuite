@@ -23,6 +23,7 @@
         public long Size { get; set; }
         public string LastModifiedUtc { get; set; } = string.Empty;
         public FileClassification Classification { get; set; } = FileClassification.Standard;
+        public double? BitrateMbps { get; set; }
         public string Fingerprint => $"{Size}_{LastModifiedUtc}";
     }
     public class PendingSyncTask

@@ -10,29 +10,31 @@ using System.Threading;
 using System.Threading.Tasks;
 using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
+using FilmrauschDITSuite.IO.Media;
 using FilmrauschDITSuite.IO.MHL;
 
 namespace FilmrauschDITSuite.IO
 {
     /// <summary>
-    /// N-Way Smart Mirror Delta Sync Engine.
-    /// Compares 2..N peer folders against each other and against each peer's last saved baseline snapshot:
-    ///   1. New files on any peer are copied to all other online peers.
-    ///   2. Modified files (different size or >2s newer timestamp) keep ONLY the newest updated file and overwrite older copies.
-    ///   3. Files that existed in a peer's baseline snapshot and were deleted are truly deleted on other peers
-    ///      (unless another peer updated that file since the baseline, or renamed/moved it locally).
-    ///   4. Local renames (>=64 KB matching size &amp; timestamp) execute instant local File.Move instead of delete+re-copy.
+    /// N-Way Smart Mirror Delta Sync Engine with:
+    ///   - 3-tier Exclude Override cascade &amp; Smart Bitrate (cached ffprobe) content filtering
+    ///   - Offline-shuttle Deletion Tombstones (prevents deleted files resurrecting when an offline drive reconnects)
+    ///   - True Dual-Edit Conflict detection (flagged prominently in Dry-Run preview)
+    ///   - Whole-Folder Directory.Move + individual File.Move optimization
+    ///   - Graceful Locked-File Skip (sharing violations skip &amp; retry next run without aborting the sync)
     /// </summary>
     public class MultiFolderSyncEngine
     {
-        // 2.1s tolerance prevents false re-copies across NTFS (100ns) <-> exFAT (10ms) <-> FAT32/GoogleDrive (2s)
         private const double TimestampToleranceSeconds = 2.1;
         private const long MinRenameOptimizationSize = 64 * 1024;
+        private const int Win32SharingViolation = unchecked((int)0x80070020);
+        private const int Win32LockViolation = unchecked((int)0x80070021);
 
         private readonly DifferentialScanner _scanner = new();
         private readonly TransferEngine _transferEngine = new();
         private readonly AscMhlGenerator _mhlGenerator = new();
         private readonly StateManager _stateManager = new();
+        private readonly MediaProbeService _mediaProbe = new();
 
         public MultiSyncPlan BuildSyncPlan(SyncProfile profile, ScannerOptions? customOptions = null)
         {
@@ -59,7 +61,6 @@ namespace FilmrauschDITSuite.IO
                 };
             }
 
-            // Ensure no two peer folders are nested inside one another
             for (int i = 0; i < onlinePeers.Count; i++)
             {
                 for (int j = i + 1; j < onlinePeers.Count; j++)
@@ -78,55 +79,60 @@ namespace FilmrauschDITSuite.IO
                 }
             }
 
-            var appSettings = _stateManager.LoadSettings();
-            DitProject? ownerProject = !profile.IsGlobal
-                ? _stateManager.LoadProjects().FirstOrDefault(p => string.Equals(p.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase))
-                : null;
-
-            var options = customOptions ?? new ScannerOptions
-            {
-                HeavyExtensions = ScannerOptions.ParseCsvList(appSettings.HeavyExts),
-                IgnorePatterns = ScannerOptions.ResolveEffectiveIgnores(appSettings, ownerProject, profile),
-                ProxyMode = string.IsNullOrWhiteSpace(profile.ProxyMode) ? "Standard (Sync Everything)" : profile.ProxyMode
-            };
-
             var liveStates = new Dictionary<string, Dictionary<string, FileState>>(StringComparer.OrdinalIgnoreCase);
             var baselines = new Dictionary<string, Dictionary<string, FileStateEntity>>(StringComparer.OrdinalIgnoreCase);
+            var tombstones = _stateManager.LoadDeletionTombstones(profile.SyncID);
 
-            // Map each peer to a stable baseline ID (using VolumeSerial + relative path if available so drive-letter changes keep their baseline!)
             foreach (var peer in onlinePeers)
             {
-                liveStates[peer] = _scanner.ScanDirectory(peer, options);
-                baselines[peer] = _stateManager.LoadFolderState(BuildPeerBaselineId(profile, peer));
+                var peerBaseline = _stateManager.LoadFolderState(BuildPeerBaselineId(profile, peer));
+                baselines[peer] = peerBaseline;
+                var peerOptions = customOptions ?? BuildScannerOptionsForProfile(profile, peerBaseline);
+                liveStates[peer] = _scanner.ScanDirectory(peer, peerOptions);
             }
-
-            // Detect local file renames per peer: (vanished baseline path) -> (newly added path with identical Size & Timestamp)
-            var detectedMoves = DetectLocalMoves(onlinePeers, liveStates, baselines);
-            var moveTargetsHandled = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // "{peer}|{newRelPath}"
 
             var actions = new List<MultiSyncActionItem>();
+            var handledPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // "{peer}|{relPath}"
+            var handledDirPrefixes = new List<(string TargetPeer, string OldPrefix, string NewPrefix)>();
 
-            // Gather all unique file relative paths across live scans and baselines
-            var allFilePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var peer in onlinePeers)
+            // Phase A0: Whole-Folder Directory.Move detection (covers small <64KB sidecars & empty folders atomically!)
+            var detectedDirMoves = DetectWholeDirectoryMoves(onlinePeers, liveStates, baselines);
+            foreach (var dm in detectedDirMoves)
             {
-                foreach (var kv in liveStates[peer])
+                foreach (var targetPeer in onlinePeers)
                 {
-                    if (!kv.Value.IsDirectory) allFilePaths.Add(kv.Key);
-                }
-                foreach (var kv in baselines[peer])
-                {
-                    if (kv.Value.Type == "File") allFilePaths.Add(kv.Key);
+                    if (string.Equals(targetPeer, dm.OriginPeer, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    bool targetHasOld = liveStates[targetPeer].TryGetValue(dm.OldDirRel, out var oldDirState) && oldDirState.IsDirectory;
+                    bool targetHasNew = liveStates[targetPeer].ContainsKey(dm.NewDirRel);
+
+                    if (targetHasOld && !targetHasNew)
+                    {
+                        actions.Add(new MultiSyncActionItem
+                        {
+                            Kind = MultiSyncActionKind.MoveDirectory,
+                            OldRelativePath = dm.OldDirRel,
+                            RelativePath = dm.NewDirRel,
+                            SourcePeerPath = dm.OriginPeer,
+                            TargetPeerPath = targetPeer,
+                            Reason = $"Whole folder renamed on {ShortFolderName(dm.OriginPeer)}"
+                        });
+
+                        handledPaths.Add($"{targetPeer}|{dm.OldDirRel}");
+                        handledPaths.Add($"{targetPeer}|{dm.NewDirRel}");
+                        handledDirPrefixes.Add((targetPeer, dm.OldDirRel + Path.DirectorySeparatorChar, dm.NewDirRel + Path.DirectorySeparatorChar));
+                    }
                 }
             }
 
-            // Phase A: Plan local moves first so moved files don't get deleted + re-copied
+            // Phase A1: Individual local file moves (>=64 KB) for files not already covered by a whole-folder move
+            var detectedMoves = DetectLocalMoves(onlinePeers, liveStates, baselines);
             foreach (var mv in detectedMoves)
             {
                 foreach (var targetPeer in onlinePeers)
                 {
-                    if (string.Equals(targetPeer, mv.OriginPeer, StringComparison.OrdinalIgnoreCase))
-                        continue;
+                    if (string.Equals(targetPeer, mv.OriginPeer, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (IsCoveredByDirectoryMove(targetPeer, mv.OldRelPath, mv.NewRelPath, handledDirPrefixes)) continue;
 
                     bool hasOld = liveStates[targetPeer].TryGetValue(mv.OldRelPath, out var targetOldFile) && !targetOldFile.IsDirectory;
                     bool hasNew = liveStates[targetPeer].ContainsKey(mv.NewRelPath);
@@ -143,10 +149,20 @@ namespace FilmrauschDITSuite.IO
                             FileSize = mv.MovedFile.Size,
                             Reason = $"Renamed locally on {ShortFolderName(mv.OriginPeer)}"
                         });
-                        moveTargetsHandled.Add($"{targetPeer}|{mv.OldRelPath}");
-                        moveTargetsHandled.Add($"{targetPeer}|{mv.NewRelPath}");
+                        handledPaths.Add($"{targetPeer}|{mv.OldRelPath}");
+                        handledPaths.Add($"{targetPeer}|{mv.NewRelPath}");
                     }
                 }
+            }
+
+            // Gather all unique file relative paths across live scans and baselines
+            var allFilePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var peer in onlinePeers)
+            {
+                foreach (var kv in liveStates[peer])
+                    if (!kv.Value.IsDirectory) allFilePaths.Add(kv.Key);
+                foreach (var kv in baselines[peer])
+                    if (kv.Value.Type == "File") allFilePaths.Add(kv.Key);
             }
 
             // Phase B: Evaluate every file path across all online peers
@@ -156,36 +172,60 @@ namespace FilmrauschDITSuite.IO
                     .Where(p => liveStates[p].TryGetValue(relPath, out var fs) && !fs.IsDirectory)
                     .ToList();
 
+                if (presentOn.Count == 0) continue;
+
                 var deletedOn = onlinePeers
                     .Where(p => !liveStates[p].ContainsKey(relPath) &&
                                 baselines[p].TryGetValue(relPath, out var bf) &&
                                 bf.Type == "File")
                     .ToList();
 
-                if (presentOn.Count == 0)
+                // Check Offline-Shuttle Deletion Tombstone: was this path previously deleted in an earlier sync while a peer was offline?
+                bool hasTombstone = tombstones.TryGetValue(relPath, out DateTime tombstonedAtUtc);
+                if (deletedOn.Count == 0 && hasTombstone)
                 {
-                    continue; // Already absent everywhere
+                    var newerThanTombstone = presentOn
+                        .Where(p => ParseUtc(liveStates[p][relPath].LastModifiedUtc) > tombstonedAtUtc.AddSeconds(TimestampToleranceSeconds))
+                        .ToList();
+
+                    if (newerThanTombstone.Count == 0)
+                    {
+                        // Offline shuttle reconnected holding an old pre-deletion copy -> delete instead of resurrecting!
+                        foreach (var targetPeer in presentOn)
+                        {
+                            if (handledPaths.Contains($"{targetPeer}|{relPath}") || IsCoveredByDirectoryMove(targetPeer, relPath, relPath, handledDirPrefixes))
+                                continue;
+
+                            actions.Add(new MultiSyncActionItem
+                            {
+                                Kind = MultiSyncActionKind.DeleteFile,
+                                RelativePath = relPath,
+                                TargetPeerPath = targetPeer,
+                                FileSize = liveStates[targetPeer][relPath].Size,
+                                Reason = $"Previously deleted on another drive ({tombstonedAtUtc:dd.MM.yyyy HH:mm} UTC)"
+                            });
+                        }
+                        continue;
+                    }
                 }
 
                 if (deletedOn.Count > 0)
                 {
-                    // Check if ANY surviving peer modified this file AFTER its baseline snapshot
                     var modifiedSurvivors = presentOn
                         .Where(p =>
                         {
                             if (!baselines[p].TryGetValue(relPath, out var baseEntry) || baseEntry.Type != "File")
-                                return true; // Brand-new on this peer since its last sync
+                                return true;
                             return !SameBaselineSignature(liveStates[p][relPath], baseEntry);
                         })
                         .ToList();
 
                     if (modifiedSurvivors.Count == 0)
                     {
-                        // Confirmed intentional deletion! Delete from all remaining online peers (unless already handled by MoveLocal)
                         string deleterName = ShortFolderName(deletedOn[0]);
                         foreach (var targetPeer in presentOn)
                         {
-                            if (moveTargetsHandled.Contains($"{targetPeer}|{relPath}"))
+                            if (handledPaths.Contains($"{targetPeer}|{relPath}") || IsCoveredByDirectoryMove(targetPeer, relPath, relPath, handledDirPrefixes))
                                 continue;
 
                             actions.Add(new MultiSyncActionItem
@@ -200,11 +240,22 @@ namespace FilmrauschDITSuite.IO
                         continue;
                     }
 
-                    // Otherwise, a peer updated this file more recently than the baseline -> keep the newest updated file!
                     presentOn = modifiedSurvivors;
                 }
 
-                // Pick the single Winning Peer with the newest LastModifiedUtc
+                // Detect True Dual-Edit Conflict: 2+ peers BOTH modified this same file differently since their baseline!
+                var peersModifiedSinceBaseline = presentOn
+                    .Where(p => baselines[p].TryGetValue(relPath, out var be) && be.Type == "File" && !SameBaselineSignature(liveStates[p][relPath], be))
+                    .ToList();
+
+                bool isDualEditConflict = false;
+                if (peersModifiedSinceBaseline.Count >= 2)
+                {
+                    var firstMod = liveStates[peersModifiedSinceBaseline[0]][relPath];
+                    isDualEditConflict = peersModifiedSinceBaseline.Skip(1)
+                        .Any(p => !SameFileSignature(firstMod, liveStates[p][relPath]));
+                }
+
                 string winnerPeer = presentOn
                     .OrderByDescending(p => ParseUtc(liveStates[p][relPath].LastModifiedUtc))
                     .ThenByDescending(p => liveStates[p][relPath].Size)
@@ -215,10 +266,8 @@ namespace FilmrauschDITSuite.IO
 
                 foreach (var targetPeer in onlinePeers)
                 {
-                    if (string.Equals(targetPeer, winnerPeer, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    if (moveTargetsHandled.Contains($"{targetPeer}|{relPath}"))
+                    if (string.Equals(targetPeer, winnerPeer, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (handledPaths.Contains($"{targetPeer}|{relPath}") || IsCoveredByDirectoryMove(targetPeer, relPath, relPath, handledDirPrefixes))
                         continue;
 
                     bool existsOnTarget = liveStates[targetPeer].TryGetValue(relPath, out var targetState) && !targetState.IsDirectory;
@@ -244,24 +293,23 @@ namespace FilmrauschDITSuite.IO
                             SourcePeerPath = winnerPeer,
                             TargetPeerPath = targetPeer,
                             FileSize = winnerState.Size,
-                            Reason = $"Updated file ({winnerLabel} has newer version)"
+                            IsConflict = isDualEditConflict,
+                            Reason = isDualEditConflict
+                                ? $"Both drives edited this file since last sync — keeping newer copy from {winnerLabel}"
+                                : $"Updated file ({winnerLabel} has newer version)"
                         });
                     }
                 }
             }
 
-            // Phase C: Evaluate explicit directory creations & directory deletions
+            // Phase C: Directories
             var allDirPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var peer in onlinePeers)
             {
                 foreach (var kv in liveStates[peer])
-                {
                     if (kv.Value.IsDirectory) allDirPaths.Add(kv.Key);
-                }
                 foreach (var kv in baselines[peer])
-                {
                     if (kv.Value.Type == "Dir") allDirPaths.Add(kv.Key);
-                }
             }
 
             foreach (var dirRel in allDirPaths.OrderBy(d => d.Length))
@@ -271,17 +319,18 @@ namespace FilmrauschDITSuite.IO
 
                 if (dirPresentOn.Count == 0) continue;
 
-                // Does any planned copy/move write into this directory?
                 string dirPrefix = dirRel + Path.DirectorySeparatorChar;
                 bool neededByIncomingFiles = actions.Any(a =>
-                    a.Kind is MultiSyncActionKind.CopyNew or MultiSyncActionKind.UpdateExisting or MultiSyncActionKind.MoveLocal &&
-                    a.RelativePath.StartsWith(dirPrefix, StringComparison.OrdinalIgnoreCase));
+                    a.Kind is MultiSyncActionKind.CopyNew or MultiSyncActionKind.UpdateExisting or MultiSyncActionKind.MoveLocal or MultiSyncActionKind.MoveDirectory &&
+                    (a.RelativePath.StartsWith(dirPrefix, StringComparison.OrdinalIgnoreCase) || string.Equals(a.RelativePath, dirRel, StringComparison.OrdinalIgnoreCase)));
 
                 if (dirDeletedOn.Count > 0 && !neededByIncomingFiles)
                 {
                     foreach (var targetPeer in dirPresentOn)
                     {
-                        // Only delete directory if no newly-created non-baseline files remain inside it on targetPeer
+                        if (handledPaths.Contains($"{targetPeer}|{dirRel}") || IsCoveredByDirectoryMove(targetPeer, dirRel, dirRel, handledDirPrefixes))
+                            continue;
+
                         bool hasModifiedChild = liveStates[targetPeer].Any(kv =>
                             !kv.Value.IsDirectory &&
                             kv.Key.StartsWith(dirPrefix, StringComparison.OrdinalIgnoreCase) &&
@@ -306,6 +355,9 @@ namespace FilmrauschDITSuite.IO
                     string originPeer = dirPresentOn[0];
                     foreach (var targetPeer in onlinePeers.Except(dirPresentOn, StringComparer.OrdinalIgnoreCase))
                     {
+                        if (handledPaths.Contains($"{targetPeer}|{dirRel}") || IsCoveredByDirectoryMove(targetPeer, dirRel, dirRel, handledDirPrefixes))
+                            continue;
+
                         actions.Add(new MultiSyncActionItem
                         {
                             Kind = MultiSyncActionKind.CreateDirectory,
@@ -318,17 +370,17 @@ namespace FilmrauschDITSuite.IO
                 }
             }
 
-            // Order execution safely: CreateDirectory -> MoveLocal -> DeleteFile -> CopyNew/UpdateExisting -> DeleteDirectory (deepest first)
             var orderedActions = actions
                 .OrderBy(a => a.Kind switch
                 {
-                    MultiSyncActionKind.CreateDirectory => 0,
-                    MultiSyncActionKind.MoveLocal => 1,
-                    MultiSyncActionKind.DeleteFile => 2,
-                    MultiSyncActionKind.CopyNew => 3,
-                    MultiSyncActionKind.UpdateExisting => 4,
-                    MultiSyncActionKind.DeleteDirectory => 5,
-                    _ => 6
+                    MultiSyncActionKind.MoveDirectory => 0,
+                    MultiSyncActionKind.CreateDirectory => 1,
+                    MultiSyncActionKind.MoveLocal => 2,
+                    MultiSyncActionKind.DeleteFile => 3,
+                    MultiSyncActionKind.CopyNew => 4,
+                    MultiSyncActionKind.UpdateExisting => 5,
+                    MultiSyncActionKind.DeleteDirectory => 6,
+                    _ => 7
                 })
                 .ThenBy(a => a.Kind == MultiSyncActionKind.DeleteDirectory ? -a.RelativePath.Length : a.RelativePath.Length)
                 .ToList();
@@ -350,28 +402,19 @@ namespace FilmrauschDITSuite.IO
             CancellationToken cancellationToken = default,
             AsyncPauseGate? pauseGate = null)
         {
-            var appSettings = _stateManager.LoadSettings();
-            DitProject? ownerProject = !profile.IsGlobal
-                ? _stateManager.LoadProjects().FirstOrDefault(p => string.Equals(p.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase))
-                : null;
-
-            var scannerOptions = new ScannerOptions
-            {
-                HeavyExtensions = ScannerOptions.ParseCsvList(appSettings.HeavyExts),
-                IgnorePatterns = ScannerOptions.ResolveEffectiveIgnores(appSettings, ownerProject, profile),
-                ProxyMode = string.IsNullOrWhiteSpace(profile.ProxyMode) ? "Standard (Sync Everything)" : profile.ProxyMode
-            };
-
-            var plan = precomputedPlan ?? BuildSyncPlan(profile, scannerOptions);
+            var plan = precomputedPlan ?? BuildSyncPlan(profile);
             if (!string.IsNullOrEmpty(plan.ErrorMessage))
             {
                 Console.WriteLine($"[MultiSync] Cannot execute '{profile.Name}': {plan.ErrorMessage}");
                 return false;
             }
 
+            var tombstones = _stateManager.LoadDeletionTombstones(profile.SyncID);
+            var lockedSkipKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // "{peer}|{relPath}"
+
             if (plan.Actions.Count == 0)
             {
-                SaveUpdatedBaselines(profile, plan.OnlinePeers, scannerOptions);
+                SaveUpdatedBaselines(profile, plan.OnlinePeers, lockedSkipKeys);
                 progress?.Report(new JobProgress
                 {
                     TotalFiles = 0,
@@ -421,9 +464,7 @@ namespace FilmrauschDITSuite.IO
 
                 long curBytes = Math.Min(totalBytes, completedFileBytes + inFlightCopy);
                 long curIo = Math.Min(totalIoBytes, completedIoBytes + inFlightIo);
-                double pct = totalIoBytes > 0
-                    ? (double)curIo / totalIoBytes * 100.0
-                    : 100.0;
+                double pct = totalIoBytes > 0 ? (double)curIo / totalIoBytes * 100.0 : 100.0;
 
                 double sec = activeStopwatch.Elapsed.TotalSeconds;
                 double speed = sec > 0.05 ? (curIo / 1048576.0) / sec : 0;
@@ -459,122 +500,146 @@ namespace FilmrauschDITSuite.IO
                         throw new UnauthorizedAccessException($"Blocked path traversal outside target peer: {act.RelativePath}");
                     }
 
-                    switch (act.Kind)
+                    try
                     {
-                        case MultiSyncActionKind.CreateDirectory:
-                            Directory.CreateDirectory(destFull);
-                            break;
-
-                        case MultiSyncActionKind.MoveLocal:
+                        switch (act.Kind)
                         {
-                            string oldFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.OldRelativePath));
-                            if (oldFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase) && File.Exists(oldFull))
+                            case MultiSyncActionKind.MoveDirectory:
                             {
-                                Report(0, 0, "Moving:", act.RelativePath, force: true);
-                                Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
-                                File.Move(oldFull, destFull, overwrite: true);
-                            }
-                            break;
-                        }
-
-                        case MultiSyncActionKind.DeleteFile:
-                            if (File.Exists(destFull))
-                            {
-                                Report(0, 0, "Deleting:", act.RelativePath, force: true);
-                                var attrs = File.GetAttributes(destFull);
-                                if ((attrs & FileAttributes.ReadOnly) != 0)
+                                string oldDirFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.OldRelativePath));
+                                if (oldDirFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase) &&
+                                    Directory.Exists(oldDirFull) && !Directory.Exists(destFull))
                                 {
-                                    File.SetAttributes(destFull, attrs & ~FileAttributes.ReadOnly);
-                                }
-                                File.Delete(destFull);
-                            }
-                            break;
-
-                        case MultiSyncActionKind.DeleteDirectory:
-                            if (Directory.Exists(destFull) && !Directory.EnumerateFileSystemEntries(destFull).Any())
-                            {
-                                Directory.Delete(destFull, recursive: false);
-                            }
-                            break;
-
-                        case MultiSyncActionKind.CopyNew:
-                        case MultiSyncActionKind.UpdateExisting:
-                        {
-                            string srcFull = Path.GetFullPath(Path.Combine(act.SourcePeerPath, act.RelativePath));
-                            string fileName = Path.GetFileName(srcFull);
-                            string verb = act.Kind == MultiSyncActionKind.UpdateExisting ? "Updating:" : "Copying:";
-                            Report(0, 0, verb, fileName, force: true);
-
-                            TransferResult? result = null;
-                            for (int attempt = 1; attempt <= maxRetries; attempt++)
-                            {
-                                try
-                                {
+                                    Report(0, 0, "Moving folder:", act.RelativePath, force: true);
                                     Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
-                                    // Clear ReadOnly on destination before overwrite if needed
-                                    if (File.Exists(destFull))
-                                    {
-                                        var existingAttrs = File.GetAttributes(destFull);
-                                        if ((existingAttrs & FileAttributes.ReadOnly) != 0)
-                                        {
-                                            File.SetAttributes(destFull, existingAttrs & ~FileAttributes.ReadOnly);
-                                        }
-                                    }
-
-                                    var chunkProg = new InlineProgress<TransferTelemetry>(t =>
-                                    {
-                                        if (t.Stage == TransferStage.Copying)
-                                            Report(t.BytesProcessed, t.BytesProcessed, verb, fileName);
-                                        else
-                                            Report(t.TotalBytes, t.TotalBytes + t.BytesProcessed, "Verifying:", fileName);
-                                    });
-
-                                    result = await _transferEngine.CopyAndVerifyAsync(
-                                        srcFull, destFull, vMode, chunkProg, cancellationToken, pauseGate);
-                                    break;
+                                    Directory.Move(oldDirFull, destFull);
                                 }
-                                catch (IOException ex) when (ex.Message.Contains("HASH_MISMATCH", StringComparison.Ordinal))
-                                {
-                                    if (attempt == maxRetries) throw;
-                                }
+                                break;
                             }
 
-                            if (result != null)
+                            case MultiSyncActionKind.CreateDirectory:
+                                Directory.CreateDirectory(destFull);
+                                break;
+
+                            case MultiSyncActionKind.MoveLocal:
                             {
-                                filesCompleted++;
-                                completedFileBytes += result.BytesTransferred;
-                                completedIoBytes += vMode == VerificationMode.None
-                                    ? result.BytesTransferred
-                                    : result.BytesTransferred * 2;
-
-                                if (vMode != VerificationMode.None && !string.IsNullOrEmpty(result.HashHex))
+                                string oldFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.OldRelativePath));
+                                if (oldFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase) && File.Exists(oldFull))
                                 {
-                                    if (!mhlByTarget.TryGetValue(act.TargetPeerPath, out var list))
-                                    {
-                                        list = new List<MhlEntry>();
-                                        mhlByTarget[act.TargetPeerPath] = list;
-                                    }
+                                    Report(0, 0, "Moving:", act.RelativePath, force: true);
+                                    Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
+                                    File.Move(oldFull, destFull, overwrite: true);
+                                }
+                                break;
+                            }
 
-                                    var fi = new FileInfo(destFull);
-                                    list.Add(new MhlEntry
+                            case MultiSyncActionKind.DeleteFile:
+                                if (File.Exists(destFull))
+                                {
+                                    Report(0, 0, "Deleting:", act.RelativePath, force: true);
+                                    var attrs = File.GetAttributes(destFull);
+                                    if ((attrs & FileAttributes.ReadOnly) != 0)
                                     {
-                                        RelativePath = act.RelativePath,
-                                        Size = fi.Length,
-                                        HashAlgorithm = result.MhlHashFormat,
-                                        HashString = result.HashHex,
-                                        LastModifiedUtc = fi.LastWriteTimeUtc.ToString("O"),
-                                        CreationDateUtc = fi.CreationTimeUtc.ToString("O")
-                                    });
+                                        File.SetAttributes(destFull, attrs & ~FileAttributes.ReadOnly);
+                                    }
+                                    File.Delete(destFull);
+                                }
+                                tombstones[act.RelativePath] = DateTime.UtcNow;
+                                break;
+
+                            case MultiSyncActionKind.DeleteDirectory:
+                                if (Directory.Exists(destFull) && !Directory.EnumerateFileSystemEntries(destFull).Any())
+                                {
+                                    Directory.Delete(destFull, recursive: false);
+                                }
+                                break;
+
+                            case MultiSyncActionKind.CopyNew:
+                            case MultiSyncActionKind.UpdateExisting:
+                            {
+                                string srcFull = Path.GetFullPath(Path.Combine(act.SourcePeerPath, act.RelativePath));
+                                string fileName = Path.GetFileName(srcFull);
+                                string verb = act.Kind == MultiSyncActionKind.UpdateExisting ? "Updating:" : "Copying:";
+                                Report(0, 0, verb, fileName, force: true);
+
+                                TransferResult? result = null;
+                                for (int attempt = 1; attempt <= maxRetries; attempt++)
+                                {
+                                    try
+                                    {
+                                        Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
+                                        if (File.Exists(destFull))
+                                        {
+                                            var existingAttrs = File.GetAttributes(destFull);
+                                            if ((existingAttrs & FileAttributes.ReadOnly) != 0)
+                                            {
+                                                File.SetAttributes(destFull, existingAttrs & ~FileAttributes.ReadOnly);
+                                            }
+                                        }
+
+                                        var chunkProg = new InlineProgress<TransferTelemetry>(t =>
+                                        {
+                                            if (t.Stage == TransferStage.Copying)
+                                                Report(t.BytesProcessed, t.BytesProcessed, verb, fileName);
+                                            else
+                                                Report(t.TotalBytes, t.TotalBytes + t.BytesProcessed, "Verifying:", fileName);
+                                        });
+
+                                        result = await _transferEngine.CopyAndVerifyAsync(
+                                            srcFull, destFull, vMode, chunkProg, cancellationToken, pauseGate);
+                                        break;
+                                    }
+                                    catch (IOException ex) when (ex.Message.Contains("HASH_MISMATCH", StringComparison.Ordinal))
+                                    {
+                                        if (attempt == maxRetries) throw;
+                                    }
                                 }
 
-                                Report(0, 0, verb, fileName, force: true);
+                                if (result != null)
+                                {
+                                    tombstones.Remove(act.RelativePath);
+                                    filesCompleted++;
+                                    completedFileBytes += result.BytesTransferred;
+                                    completedIoBytes += vMode == VerificationMode.None
+                                        ? result.BytesTransferred
+                                        : result.BytesTransferred * 2;
+
+                                    if (vMode != VerificationMode.None && !string.IsNullOrEmpty(result.HashHex))
+                                    {
+                                        if (!mhlByTarget.TryGetValue(act.TargetPeerPath, out var list))
+                                        {
+                                            list = new List<MhlEntry>();
+                                            mhlByTarget[act.TargetPeerPath] = list;
+                                        }
+
+                                        var fi = new FileInfo(destFull);
+                                        list.Add(new MhlEntry
+                                        {
+                                            RelativePath = act.RelativePath,
+                                            Size = fi.Length,
+                                            HashAlgorithm = result.MhlHashFormat,
+                                            HashString = result.HashHex,
+                                            LastModifiedUtc = fi.LastWriteTimeUtc.ToString("O"),
+                                            CreationDateUtc = fi.CreationTimeUtc.ToString("O")
+                                        });
+                                    }
+
+                                    Report(0, 0, verb, fileName, force: true);
+                                }
+                                break;
                             }
-                            break;
                         }
+                    }
+                    catch (IOException ioEx) when (IsFileLockException(ioEx))
+                    {
+                        // Edge Case #9: File is currently locked by NLE/Explorer -> skip gracefully and retry on next sync!
+                        Console.WriteLine($"[Warning] Skipped locked file '{act.RelativePath}': {ioEx.Message}");
+                        lockedSkipKeys.Add($"{act.TargetPeerPath}|{act.RelativePath}");
+                        if (!string.IsNullOrEmpty(act.SourcePeerPath))
+                            lockedSkipKeys.Add($"{act.SourcePeerPath}|{act.RelativePath}");
                     }
                 }
 
-                // Generate ASC-MHL v2.0 receipts per target peer that received verified files
                 foreach (var kv in mhlByTarget)
                 {
                     if (kv.Value.Count > 0)
@@ -583,8 +648,14 @@ namespace FilmrauschDITSuite.IO
                     }
                 }
 
-                // Persist fresh baseline snapshots for all online peers so future deletions/edits are tracked accurately!
-                SaveUpdatedBaselines(profile, plan.OnlinePeers, scannerOptions);
+                // Prune tombstones older than 180 days to keep state compact, then persist
+                var cutoff = DateTime.UtcNow.AddDays(-180);
+                var cleanedTombstones = tombstones
+                    .Where(kv => kv.Value >= cutoff)
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                _stateManager.SaveDeletionTombstones(profile.SyncID, cleanedTombstones);
+
+                SaveUpdatedBaselines(profile, plan.OnlinePeers, lockedSkipKeys);
                 return true;
             }
             finally
@@ -594,29 +665,155 @@ namespace FilmrauschDITSuite.IO
             }
         }
 
-        private void SaveUpdatedBaselines(SyncProfile profile, List<string> onlinePeers, ScannerOptions options)
+        private ScannerOptions BuildScannerOptionsForProfile(SyncProfile profile, Dictionary<string, FileStateEntity>? cachedBaseline)
+        {
+            var appSettings = _stateManager.LoadSettings();
+            DitProject? ownerProject = !profile.IsGlobal
+                ? _stateManager.LoadProjects().FirstOrDefault(p => string.Equals(p.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase))
+                : null;
+
+            double threshold = double.TryParse(appSettings.BitrateThreshold, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) && parsed > 0
+                ? parsed
+                : 12.0;
+
+            return new ScannerOptions
+            {
+                HeavyExtensions = ScannerOptions.ParseCsvList(appSettings.HeavyExts),
+                IgnorePatterns = ScannerOptions.ResolveEffectiveIgnores(appSettings, ownerProject, profile),
+                IncludeHeavyMedia = profile.IncludeHeavyMedia,
+                IncludeProxies = profile.IncludeProxies,
+                IncludeOtherFiles = profile.IncludeOtherFiles,
+                ProxyMode = string.IsNullOrWhiteSpace(profile.ProxyMode) ? "Standard (Sync Everything)" : profile.ProxyMode,
+                BitrateThresholdMbps = threshold,
+                CachedBaseline = cachedBaseline,
+                BitrateProber = _mediaProbe.IsFfprobeAvailable ? _mediaProbe.ProbeBitrateMbps : null
+            };
+        }
+
+        private void SaveUpdatedBaselines(SyncProfile profile, List<string> onlinePeers, HashSet<string> lockedSkipKeys)
         {
             foreach (var peer in onlinePeers)
             {
                 if (!Directory.Exists(peer)) continue;
+                var prevBaseline = _stateManager.LoadFolderState(BuildPeerBaselineId(profile, peer));
+                var options = BuildScannerOptionsForProfile(profile, prevBaseline);
                 var live = _scanner.ScanDirectory(peer, options);
                 var snapshot = new Dictionary<string, FileStateEntity>(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var kv in live)
                 {
+                    if (lockedSkipKeys.Contains($"{peer}|{kv.Key}"))
+                    {
+                        // Keep previous baseline entry for locked files so they automatically retry next run!
+                        if (prevBaseline.TryGetValue(kv.Key, out var oldEntry))
+                            snapshot[kv.Key] = oldEntry;
+                        continue;
+                    }
+
                     snapshot[kv.Key] = new FileStateEntity
                     {
                         Type = kv.Value.IsDirectory ? "Dir" : "File",
                         Size = kv.Value.Size,
                         LastModified = ParseUtc(kv.Value.LastModifiedUtc),
                         Fingerprint = kv.Value.Fingerprint,
-                        Classification = kv.Value.Classification.ToString()
+                        Classification = kv.Value.Classification.ToString(),
+                        CachedBitrateMbps = kv.Value.BitrateMbps ?? (prevBaseline.TryGetValue(kv.Key, out var prev) ? prev.CachedBitrateMbps : null)
                     };
                 }
 
                 _stateManager.SaveFolderState(BuildPeerBaselineId(profile, peer), snapshot);
             }
         }
+
+        private sealed record DetectedDirMove(string OriginPeer, string OldDirRel, string NewDirRel);
+
+        private static List<DetectedDirMove> DetectWholeDirectoryMoves(
+            List<string> onlinePeers,
+            Dictionary<string, Dictionary<string, FileState>> liveStates,
+            Dictionary<string, Dictionary<string, FileStateEntity>> baselines)
+        {
+            var results = new List<DetectedDirMove>();
+
+            foreach (var peer in onlinePeers)
+            {
+                var live = liveStates[peer];
+                var baseMap = baselines[peer];
+                if (baseMap.Count == 0) continue;
+
+                var vanishedDirs = baseMap
+                    .Where(kv => kv.Value.Type == "Dir" && !live.ContainsKey(kv.Key))
+                    .Select(kv => kv.Key)
+                    .OrderBy(d => d.Length)
+                    .ToList();
+
+                var addedDirs = live
+                    .Where(kv => kv.Value.IsDirectory && !baseMap.ContainsKey(kv.Key))
+                    .Select(kv => kv.Key)
+                    .ToList();
+
+                if (vanishedDirs.Count == 0 || addedDirs.Count == 0) continue;
+
+                var usedNewDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var oldDir in vanishedDirs)
+                {
+                    string oldPrefix = oldDir + Path.DirectorySeparatorChar;
+                    var oldFiles = baseMap
+                        .Where(kv => kv.Value.Type == "File" && kv.Key.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase))
+                        .ToDictionary(kv => kv.Key.Substring(oldPrefix.Length), kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+
+                    if (oldFiles.Count == 0) continue; // Only match populated directories with exact file-tree fingerprint
+
+                    var matchingNewDirs = new List<string>();
+                    foreach (var newDir in addedDirs)
+                    {
+                        if (usedNewDirs.Contains(newDir)) continue;
+                        string newPrefix = newDir + Path.DirectorySeparatorChar;
+
+                        var newFiles = live
+                            .Where(kv => !kv.Value.IsDirectory && kv.Key.StartsWith(newPrefix, StringComparison.OrdinalIgnoreCase))
+                            .ToDictionary(kv => kv.Key.Substring(newPrefix.Length), kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+
+                        if (newFiles.Count == oldFiles.Count &&
+                            oldFiles.All(of => newFiles.TryGetValue(of.Key, out var nf) && SameBaselineSignature(nf, of.Value)))
+                        {
+                            matchingNewDirs.Add(newDir);
+                        }
+                    }
+
+                    if (matchingNewDirs.Count == 1)
+                    {
+                        usedNewDirs.Add(matchingNewDirs[0]);
+                        results.Add(new DetectedDirMove(peer, oldDir, matchingNewDirs[0]));
+                    }
+                }
+            }
+
+            return results;
+        }
+
+        private static bool IsCoveredByDirectoryMove(
+            string targetPeer,
+            string relPathA,
+            string relPathB,
+            List<(string TargetPeer, string OldPrefix, string NewPrefix)> dirMoves)
+        {
+            foreach (var dm in dirMoves)
+            {
+                if (!string.Equals(dm.TargetPeer, targetPeer, StringComparison.OrdinalIgnoreCase)) continue;
+                if (relPathA.StartsWith(dm.OldPrefix, StringComparison.OrdinalIgnoreCase) ||
+                    relPathA.StartsWith(dm.NewPrefix, StringComparison.OrdinalIgnoreCase) ||
+                    relPathB.StartsWith(dm.OldPrefix, StringComparison.OrdinalIgnoreCase) ||
+                    relPathB.StartsWith(dm.NewPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool IsFileLockException(IOException ex)
+            => ex.HResult == Win32SharingViolation || ex.HResult == Win32LockViolation;
 
         private static string BuildPeerBaselineId(SyncProfile profile, string peerPath)
         {
@@ -670,7 +867,6 @@ namespace FilmrauschDITSuite.IO
                         .Where(c => !usedNewPaths.Contains(c.RelativePath) && SameBaselineSignature(c, oldKv.Value))
                         .ToList();
 
-                    // Only optimize unambiguous 1-to-1 renames
                     if (matches.Count == 1)
                     {
                         usedNewPaths.Add(matches[0].RelativePath);
