@@ -38,9 +38,32 @@ namespace FilmrauschDITSuite.Hardware
 
                 watchdog.SyncTriggered += id => OnAutoSyncTriggered?.Invoke(id);
                 _activeWatchdogs[profile.SyncID] = watchdog;
-                Console.WriteLine($"[Watchdog] ON for '{profile.Name}' ({watchdog.MonitoredPaths.Count} online folders)");
+                Console.WriteLine($"[Watchdog] ON for '{profile.Name}' ({watchdog.MonitoredPaths.Count}/{profile.PeerFolders.Count} online folders)");
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Refreshes all active Watchdogs with the latest (possibly serial-remapped) peer folder paths.
+        /// Any Watchdog whose previously offline folder just came online will automatically trigger a sync check.
+        /// </summary>
+        public int RefreshMonitoredPeers(IEnumerable<SyncProfile> profiles)
+        {
+            int triggered = 0;
+            lock (_lock)
+            {
+                foreach (var profile in profiles)
+                {
+                    if (_activeWatchdogs.TryGetValue(profile.SyncID, out var watchdog))
+                    {
+                        if (watchdog.RefreshPeerAvailability(profile.PeerFolders))
+                        {
+                            triggered++;
+                        }
+                    }
+                }
+            }
+            return triggered;
         }
 
         public void SetSyncSuppression(string? profileId, bool suppressed)

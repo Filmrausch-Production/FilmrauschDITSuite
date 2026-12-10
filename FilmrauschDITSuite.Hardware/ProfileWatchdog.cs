@@ -25,17 +25,27 @@ namespace FilmrauschDITSuite.Hardware
             "Thumbs.db"
         };
 
-        private readonly List<FileSystemWatcher> _watchers = new();
+        private readonly Dictionary<string, FileSystemWatcher> _watchersByPath = new(StringComparer.OrdinalIgnoreCase);
         private readonly System.Timers.Timer _debounceTimer;
-        private readonly object _timerLock = new();
+        private readonly System.Timers.Timer _availabilityPollTimer;
+        private readonly object _lock = new();
         private readonly string[] _customIgnorePatterns;
+        private List<string> _configuredPeerPaths;
         private bool _disposed;
         private long _suppressedUntilTick;
         private volatile bool _isSuppressed;
 
         public string ProfileId { get; }
-        public IReadOnlyList<string> MonitoredPaths { get; }
-        public bool IsHealthy => _watchers.Count > 0;
+        public IReadOnlyList<string> MonitoredPaths
+        {
+            get
+            {
+                lock (_lock) return _watchersByPath.Keys.ToList();
+            }
+        }
+
+        // Healthy as long as at least one peer path is configured (can wait for offline drives to plug in!)
+        public bool IsHealthy => _configuredPeerPaths.Count > 0;
 
         public event Action<string>? SyncTriggered;
 
@@ -43,6 +53,7 @@ namespace FilmrauschDITSuite.Hardware
         {
             ProfileId = profileId;
             _customIgnorePatterns = customIgnorePatterns?.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray() ?? Array.Empty<string>();
+            _configuredPeerPaths = NormalizePaths(peerPaths);
 
             _debounceTimer = new System.Timers.Timer(5000) { AutoReset = false };
             _debounceTimer.Elapsed += (_, _) =>
@@ -53,31 +64,22 @@ namespace FilmrauschDITSuite.Hardware
                 }
             };
 
-            var onlineList = new List<string>();
-            foreach (var path in peerPaths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase))
+            // Initial attach to currently online folders (do not trigger auto-sync on initial arming)
+            lock (_lock)
             {
-                try
+                foreach (var path in _configuredPeerPaths)
                 {
                     if (Directory.Exists(path))
                     {
-                        var watcher = new FileSystemWatcher(path)
-                        {
-                            IncludeSubdirectories = true,
-                            InternalBufferSize = 64 * 1024
-                        };
-                        AttachEvents(watcher);
-                        watcher.EnableRaisingEvents = true;
-                        _watchers.Add(watcher);
-                        onlineList.Add(path);
+                        TryAttachWatcherLocked(path);
                     }
-                }
-                catch
-                {
-                    // Skip offline or inaccessible peer
                 }
             }
 
-            MonitoredPaths = onlineList;
+            // Lightweight 4-second check for non-USB mounts (NAS, Google Drive, newly created folders)
+            _availabilityPollTimer = new System.Timers.Timer(4000) { AutoReset = true };
+            _availabilityPollTimer.Elapsed += (_, _) => RefreshPeerAvailability(null);
+            _availabilityPollTimer.Start();
         }
 
         public ProfileWatchdog(string profileId, string sourcePath, IEnumerable<string>? customIgnorePatterns = null)
@@ -90,9 +92,66 @@ namespace FilmrauschDITSuite.Hardware
         {
         }
 
+        /// <summary>
+        /// Checks all configured peer paths for Offline -> Online (or Online -> Offline) transitions.
+        /// When a previously offline folder comes online and at least 2 peers are online, triggers an auto-sync check.
+        /// Returns true if a sync check was triggered.
+        /// </summary>
+        public bool RefreshPeerAvailability(IEnumerable<string>? updatedPeerPaths = null, int triggerDelayMs = 2000)
+        {
+            bool newlyCameOnline = false;
+            int onlineCount;
+
+            lock (_lock)
+            {
+                if (_disposed) return false;
+
+                if (updatedPeerPaths != null)
+                {
+                    _configuredPeerPaths = NormalizePaths(updatedPeerPaths);
+                }
+
+                // 1. Detach watchers for paths removed from profile or now offline
+                var currentKeys = _watchersByPath.Keys.ToList();
+                foreach (var existingPath in currentKeys)
+                {
+                    bool stillConfigured = _configuredPeerPaths.Contains(existingPath, StringComparer.OrdinalIgnoreCase);
+                    if (!stillConfigured || !Directory.Exists(existingPath))
+                    {
+                        DisposeWatcherLocked(existingPath);
+                    }
+                }
+
+                // 2. Attach watchers for configured paths that just became online!
+                foreach (var path in _configuredPeerPaths)
+                {
+                    if (!_watchersByPath.ContainsKey(path) && Directory.Exists(path))
+                    {
+                        if (TryAttachWatcherLocked(path))
+                        {
+                            newlyCameOnline = true;
+                            Console.WriteLine($"[Watchdog] Offline folder came online: '{path}'");
+                        }
+                    }
+                }
+
+                onlineCount = _watchersByPath.Count;
+
+                if (newlyCameOnline && onlineCount >= 2 && !_isSuppressed && Environment.TickCount64 >= _suppressedUntilTick)
+                {
+                    _debounceTimer.Stop();
+                    _debounceTimer.Interval = Math.Max(250, triggerDelayMs);
+                    _debounceTimer.Start();
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public void SetSuppressed(bool suppressed)
         {
-            lock (_timerLock)
+            lock (_lock)
             {
                 _isSuppressed = suppressed;
                 if (suppressed)
@@ -101,18 +160,57 @@ namespace FilmrauschDITSuite.Hardware
                 }
                 else
                 {
-                    // Ignore trailing OS timestamp/flush events for 2.5s right after our own sync completes
                     _suppressedUntilTick = Environment.TickCount64 + 2500;
                 }
             }
         }
 
-        private void AttachEvents(FileSystemWatcher watcher)
+        private bool TryAttachWatcherLocked(string path)
         {
-            watcher.Created += OnFileSystemEvent;
-            watcher.Changed += OnFileSystemEvent;
-            watcher.Deleted += OnFileSystemEvent;
-            watcher.Renamed += OnFileSystemEvent;
+            try
+            {
+                var watcher = new FileSystemWatcher(path)
+                {
+                    IncludeSubdirectories = true,
+                    InternalBufferSize = 64 * 1024
+                };
+                watcher.Created += OnFileSystemEvent;
+                watcher.Changed += OnFileSystemEvent;
+                watcher.Deleted += OnFileSystemEvent;
+                watcher.Renamed += OnFileSystemEvent;
+                watcher.Error += (_, _) =>
+                {
+                    // If drive is abruptly unplugged, FileSystemWatcher raises Error -> detach cleanly so reconnect re-triggers!
+                    lock (_lock)
+                    {
+                        if (!_disposed && !Directory.Exists(path))
+                        {
+                            DisposeWatcherLocked(path);
+                        }
+                    }
+                };
+                watcher.EnableRaisingEvents = true;
+                _watchersByPath[path] = watcher;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void DisposeWatcherLocked(string path)
+        {
+            if (_watchersByPath.TryGetValue(path, out var watcher))
+            {
+                _watchersByPath.Remove(path);
+                try
+                {
+                    watcher.EnableRaisingEvents = false;
+                    watcher.Dispose();
+                }
+                catch { }
+            }
         }
 
         private void OnFileSystemEvent(object sender, FileSystemEventArgs e)
@@ -123,10 +221,11 @@ namespace FilmrauschDITSuite.Hardware
             if (ShouldIgnoreEvent(e.FullPath, e.Name))
                 return;
 
-            lock (_timerLock)
+            lock (_lock)
             {
                 if (_disposed || _isSuppressed) return;
                 _debounceTimer.Stop();
+                _debounceTimer.Interval = 5000;
                 _debounceTimer.Start();
             }
         }
@@ -161,26 +260,27 @@ namespace FilmrauschDITSuite.Hardware
             return false;
         }
 
+        private static List<string> NormalizePaths(IEnumerable<string> paths)
+            => paths.Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
         public void Dispose()
         {
-            lock (_timerLock)
+            lock (_lock)
             {
                 if (_disposed) return;
                 _disposed = true;
+                _availabilityPollTimer.Stop();
+                _availabilityPollTimer.Dispose();
                 _debounceTimer.Stop();
                 _debounceTimer.Dispose();
-            }
 
-            foreach (var watcher in _watchers)
-            {
-                try
+                foreach (var key in _watchersByPath.Keys.ToList())
                 {
-                    watcher.EnableRaisingEvents = false;
-                    watcher.Dispose();
+                    DisposeWatcherLocked(key);
                 }
-                catch { }
             }
-            _watchers.Clear();
         }
     }
 }

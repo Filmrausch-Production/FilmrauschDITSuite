@@ -282,6 +282,22 @@ namespace FilmrauschDITSuite.TestRunner
                 projSync.Ignore = ""; // Override with empty = exclude nothing custom!
                 var profileOverrideEmpty = ScannerOptions.ResolveEffectiveIgnores(gSettings, testProj, projSync);
                 Assert(profileOverrideEmpty.Length == 0, "Profile empty Override should clear inherited excludes!");
+
+                // Verify Watchdog auto-triggers when a previously offline folder comes online
+                string onlineDir = Path.Combine(testRoot, "WD_Online");
+                string offlineDir = Path.Combine(testRoot, "WD_OfflineAtStart");
+                Directory.CreateDirectory(onlineDir);
+                bool cameOnlineTriggered = false;
+                using (var offlineWd = new ProfileWatchdog("offline-test", new[] { onlineDir, offlineDir }))
+                {
+                    offlineWd.SyncTriggered += _ => cameOnlineTriggered = true;
+                    Assert(offlineWd.MonitoredPaths.Count == 1, "Only the online folder should be watched initially.");
+                    Directory.CreateDirectory(offlineDir);
+                    bool scheduled = offlineWd.RefreshPeerAvailability(null, triggerDelayMs: 250);
+                    Assert(scheduled && offlineWd.MonitoredPaths.Count == 2, "Newly online folder should attach watcher and schedule sync check.");
+                    await Task.Delay(500);
+                    Assert(cameOnlineTriggered, "Watchdog did not fire SyncTriggered after offline folder came online!");
+                }
                 Console.WriteLine("PASS");
 
                 // TEST 6: Watchdog Debounce Check

@@ -636,6 +636,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
             RemapSavedProfilesToActiveVolumes();
             foreach (var p in _allSyncProfiles) p.RefreshComputedStatuses();
 
+            // Notify active Watchdogs so any newly connected offline folder automatically triggers a sync check!
+            int watchdogChecks = _watchdogManager.RefreshMonitoredPeers(_allSyncProfiles);
+            if (watchdogChecks > 0)
+            {
+                ShowProfilesBanner($"Offline folder came online — Watchdog queued {watchdogChecks} automatic sync check(s).");
+            }
+
             int resumed = _pipelineManager.ResumeHardwareWaitJobs(job =>
             {
                 if (job.MultiPeerProfile != null)
@@ -1164,11 +1171,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (profile == null) return;
             profile.EnsurePeersMigrated();
 
-            if (!_watchdogManager.IsWatching(profile.SyncID) &&
-                profile.PeerFolders.Count(Directory.Exists) == 0)
+            if (!_watchdogManager.IsWatching(profile.SyncID) && profile.PeerFolders.Count == 0)
             {
                 profile.IsWatchdogActive = false;
-                ShowProfilesBanner($"Cannot start Watchdog for '{profile.Name}': No peer folders are currently online.");
+                ShowProfilesBanner($"Cannot start Watchdog for '{profile.Name}': No folders configured.");
                 return;
             }
 
@@ -1181,8 +1187,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             bool isNowWatching = _watchdogManager.ToggleWatchdog(profile, ignores);
             profile.IsWatchdogActive = isNowWatching;
 
+            int onlineCount = profile.PeerFolders.Count(Directory.Exists);
             ShowProfilesBanner(isNowWatching
-                ? $"Watchdog ON for '{profile.Name}' — monitoring all online folders (5s settle delay)."
+                ? $"Watchdog ON for '{profile.Name}' ({onlineCount}/{profile.PeerFolders.Count} online — auto-checks when offline folders connect)."
                 : $"Watchdog OFF for '{profile.Name}'.");
         }
 
