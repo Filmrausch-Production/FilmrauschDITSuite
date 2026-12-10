@@ -106,7 +106,18 @@ namespace FilmrauschDITSuite.IO.Reporting
                 int totalSkipped = records.Sum(r => r.FilesSkippedLocked + r.FilesFailed);
                 double avgSpeed = records.Where(r => r.AverageSpeedMBps > 0.05).Select(r => r.AverageSpeedMBps).DefaultIfEmpty(0).Average();
 
-                bool hasLogo = !string.IsNullOrWhiteSpace(options.CustomLogoPath) && File.Exists(options.CustomLogoPath);
+                string? resolvedLogoPath = ResolveBrandLogoPath(options.CustomLogoPath);
+                bool hasLogo = !string.IsNullOrEmpty(resolvedLogoPath);
+
+                // Filmrausch Light Editorial Palette (print-friendly, crisp cinema elegance)
+                const string inkPrimary = "#0B1118";     // Deep Filmrausch navy-charcoal
+                const string inkSecondary = "#334155";   // Slate body
+                const string inkMuted = "#64748B";       // Muted caption
+                const string goldAccent = "#B8934A";     // Print-legible brushed Filmrausch gold
+                const string goldHairline = "#DFCA9B";   // Signature Filmrausch gold rule
+                const string ivorySurface = "#FAF8F3";   // Warm alabaster card fill
+                const string borderLight = "#E5E0D5";    // Subtle warm border
+                const string verifiedGreen = "#0F766E";  // Refined cinema emerald
 
                 Document.Create(container =>
                 {
@@ -115,118 +126,154 @@ namespace FilmrauschDITSuite.IO.Reporting
                         page.Size(PageSizes.A4);
                         page.Margin(28);
                         page.PageColor(Colors.White);
-                        page.DefaultTextStyle(x => x.FontSize(9).FontColor("#1F2937"));
+                        page.DefaultTextStyle(x => x.FontSize(9).FontColor(inkPrimary));
 
-                        // --- HEADER ---
-                        page.Header().PaddingBottom(10).BorderBottom(1.5f).BorderColor("#111827").Row(row =>
+                        // --- FILMRAUSCH EDITORIAL HEADER ---
+                        page.Header().PaddingBottom(12).Column(headerCol =>
                         {
-                            if (hasLogo)
-                            {
-                                row.ConstantItem(56).PaddingRight(10).AlignMiddle().Image(options.CustomLogoPath).FitArea();
-                            }
+                            // Signature thin top gold bar
+                            headerCol.Item().Height(3).Background(goldHairline);
 
-                            row.RelativeItem().Column(col =>
+                            headerCol.Item().PaddingTop(10).Row(row =>
                             {
-                                col.Item().Text(options.ReportTitle).FontSize(8).Bold().FontColor("#B45309").LetterSpacing(0.08f);
-                                col.Item().Text(options.ProjectName).FontSize(16).Bold().FontColor("#111827");
-                                var metaParts = new List<string>();
-                                if (!string.IsNullOrWhiteSpace(options.ProductionCompany)) metaParts.Add($"Production: {options.ProductionCompany}");
-                                if (!string.IsNullOrWhiteSpace(options.Client)) metaParts.Add($"Client: {options.Client}");
-                                if (!string.IsNullOrWhiteSpace(options.Director)) metaParts.Add($"Regisseur: {options.Director}");
-                                if (!string.IsNullOrWhiteSpace(options.Cinematographer)) metaParts.Add($"DoP: {options.Cinematographer}");
-                                if (metaParts.Count > 0)
+                                if (hasLogo)
                                 {
-                                    col.Item().PaddingTop(2).Text(string.Join("  •  ", metaParts)).FontSize(8).FontColor("#4B5563");
+                                    row.ConstantItem(64).MaxHeight(46).PaddingRight(12).AlignMiddle().Image(resolvedLogoPath!).FitArea();
                                 }
+
+                                row.RelativeItem().Column(col =>
+                                {
+                                    col.Item().Row(brandRow =>
+                                    {
+                                        brandRow.AutoItem().Text("FILMRAUSCH").FontSize(8.5f).Bold().FontColor(goldAccent).LetterSpacing(0.18f);
+                                        brandRow.AutoItem().PaddingLeft(6).Text($"•  {options.ReportTitle}").FontSize(8).SemiBold().FontColor(inkMuted).LetterSpacing(0.08f);
+                                    });
+                                    col.Item().PaddingTop(2).Text(options.ProjectName).FontSize(18).Bold().FontColor(inkPrimary);
+                                });
+
+                                row.ConstantItem(165).AlignRight().AlignMiddle().Column(col =>
+                                {
+                                    col.Item().AlignRight().Background(ivorySurface).Border(1).BorderColor(goldHairline).PaddingVertical(4).PaddingHorizontal(10).Text($"{options.ShootDayDisplay.ToUpperInvariant()}  •  {options.ShootDateDisplay}")
+                                        .FontSize(10).Bold().FontColor(inkPrimary);
+                                    col.Item().PaddingTop(3).AlignRight().Text($"Generated {DateTime.Now:dd.MM.yyyy  HH:mm}").FontSize(7.5f).FontColor(inkMuted);
+                                });
                             });
 
-                            row.ConstantItem(150).AlignRight().Column(col =>
+                            // Clean Production Credits Strip (Production, Client, Regisseur, DoP, DIT)
+                            var credits = new List<(string Label, string Value)>();
+                            if (!string.IsNullOrWhiteSpace(options.ProductionCompany)) credits.Add(("PRODUCTION", options.ProductionCompany));
+                            if (!string.IsNullOrWhiteSpace(options.Client)) credits.Add(("CLIENT", options.Client));
+                            if (!string.IsNullOrWhiteSpace(options.Director)) credits.Add(("REGISSEUR", options.Director));
+                            if (!string.IsNullOrWhiteSpace(options.Cinematographer)) credits.Add(("DoP", options.Cinematographer));
+                            if (!string.IsNullOrWhiteSpace(options.DitOperator)) credits.Add(("DIT", options.DitOperator));
+
+                            if (credits.Count > 0)
                             {
-                                col.Item().AlignRight().Text($"{options.ShootDayDisplay}  •  {options.ShootDateDisplay}").FontSize(11).Bold().FontColor("#047857");
-                                if (!string.IsNullOrWhiteSpace(options.DitOperator))
-                                    col.Item().AlignRight().Text($"DIT: {options.DitOperator}").FontSize(8.5f).FontColor("#374151");
-                                col.Item().AlignRight().Text($"Generated: {DateTime.Now:dd.MM.yyyy HH:mm}").FontSize(7.5f).FontColor("#6B7280");
-                            });
+                                headerCol.Item().PaddingTop(8).BorderTop(0.5f).BorderBottom(1).BorderColor(borderLight).PaddingVertical(5).Row(credRow =>
+                                {
+                                    credRow.Spacing(14);
+                                    foreach (var (lbl, val) in credits)
+                                    {
+                                        credRow.AutoItem().Text(t =>
+                                        {
+                                            t.Span($"{lbl}  ").FontSize(7).Bold().FontColor(goldAccent).LetterSpacing(0.08f);
+                                            t.Span(val).FontSize(8).SemiBold().FontColor(inkSecondary);
+                                        });
+                                    }
+                                });
+                            }
+                            else
+                            {
+                                headerCol.Item().PaddingTop(8).Height(1).Background(borderLight);
+                            }
                         });
 
                         // --- CONTENT ---
                         page.Content().PaddingVertical(10).Column(col =>
                         {
-                            col.Spacing(12);
+                            col.Spacing(14);
 
-                            // 1. KPI Summary Strip
-                            col.Item().Background("#F8FAFC").Border(1).BorderColor("#E2E8F0").Padding(10).Row(row =>
+                            // 1. Warm Ivory KPI Summary Strip with Gold Top Accent
+                            col.Item().Background(ivorySurface).Border(1).BorderColor(borderLight).Padding(11).Row(row =>
                             {
-                                void Stat(string label, string value, string color = "#111827")
+                                void Stat(string label, string value, string color = inkPrimary)
                                 {
                                     row.RelativeItem().Column(c =>
                                     {
-                                        c.Item().Text(label).FontSize(7.5f).Bold().FontColor("#64748B");
-                                        c.Item().Text(value).FontSize(12).Bold().FontColor(color);
+                                        c.Item().Text(label).FontSize(7).Bold().FontColor(goldAccent).LetterSpacing(0.1f);
+                                        c.Item().PaddingTop(2).Text(value).FontSize(13).Bold().FontColor(color);
                                     });
                                 }
 
                                 Stat("TRANSFERS", records.Count.ToString());
                                 Stat("TOTAL DATA", TransferFileRecord.FormatBytes(totalBytes));
-                                Stat("FILES VERIFIED", totalCopied.ToString(), "#047857");
+                                Stat("VERIFIED FILES", totalCopied.ToString(), verifiedGreen);
                                 Stat("MOVED / DELETED", $"{totalMoved} / {totalDeleted}");
                                 Stat("AVG SPEED", avgSpeed > 0.05 ? $"{avgSpeed:F1} MB/s" : "—");
                                 if (totalSkipped > 0)
-                                    Stat("WARNINGS / LOCKED", totalSkipped.ToString(), "#B45309");
+                                    Stat("LOCKED / WARN", totalSkipped.ToString(), "#B45309");
                             });
 
                             // 2. Transfer Runs Overview Table
-                            col.Item().Text("TRANSFER RUNS SUMMARY").FontSize(10).Bold().FontColor("#111827");
-                            col.Item().Table(table =>
+                            col.Item().Column(sec =>
                             {
-                                table.ColumnsDefinition(cols =>
+                                sec.Spacing(5);
+                                sec.Item().Text("TRANSFER RUNS SUMMARY").FontSize(8.5f).Bold().FontColor(goldAccent).LetterSpacing(0.12f);
+                                sec.Item().Table(table =>
                                 {
-                                    cols.ConstantColumn(85);
-                                    cols.RelativeColumn(2.2f);
-                                    cols.ConstantColumn(65);
-                                    cols.ConstantColumn(65);
-                                    cols.ConstantColumn(65);
-                                    cols.RelativeColumn(1.8f);
+                                    table.ColumnsDefinition(cols =>
+                                    {
+                                        cols.ConstantColumn(62);
+                                        cols.RelativeColumn(2.2f);
+                                        cols.ConstantColumn(62);
+                                        cols.ConstantColumn(64);
+                                        cols.ConstantColumn(64);
+                                        cols.RelativeColumn(1.8f);
+                                    });
+
+                                    table.Header(header =>
+                                    {
+                                        void H(string txt) => header.Cell().Background(inkPrimary).BorderBottom(2).BorderColor(goldHairline).PaddingVertical(6).PaddingHorizontal(5).Text(txt).FontSize(7.5f).Bold().FontColor(goldHairline).LetterSpacing(0.06f);
+                                        H("TIME");
+                                        H("JOB / PROFILE");
+                                        H("STATUS");
+                                        H("DATA");
+                                        H("SPEED");
+                                        H("SUMMARY");
+                                    });
+
+                                    bool alt = false;
+                                    foreach (var rec in records)
+                                    {
+                                        string bg = alt ? ivorySurface : "#FFFFFF";
+                                        alt = !alt;
+                                        string statusCol = rec.Status == "Completed" ? verifiedGreen : rec.Status == "Partial" ? "#B45309" : "#DC2626";
+
+                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.StartedUtc.ToLocalTime().ToString("HH:mm:ss")).FontSize(8).FontColor(inkSecondary);
+                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.JobName).FontSize(8).Bold().FontColor(inkPrimary);
+                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.Status).FontSize(8).Bold().FontColor(statusCol);
+                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.TotalSizeDisplay).FontSize(8).SemiBold();
+                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.SpeedDisplay).FontSize(8).FontColor(inkSecondary);
+                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.SummaryCountsText).FontSize(7.5f).FontColor(inkMuted);
+                                    }
                                 });
-
-                                table.Header(header =>
-                                {
-                                    void H(string txt) => header.Cell().Background("#111827").Padding(5).Text(txt).FontSize(8).Bold().FontColor(Colors.White);
-                                    H("Time");
-                                    H("Job / Profile");
-                                    H("Status");
-                                    H("Data");
-                                    H("Speed");
-                                    H("Summary");
-                                });
-
-                                bool alt = false;
-                                foreach (var rec in records)
-                                {
-                                    string bg = alt ? "#F9FAFB" : "#FFFFFF";
-                                    alt = !alt;
-                                    string statusCol = rec.Status == "Completed" ? "#047857" : rec.Status == "Partial" ? "#B45309" : "#DC2626";
-
-                                    table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(5).Text(rec.StartedUtc.ToLocalTime().ToString("HH:mm:ss")).FontSize(8);
-                                    table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(5).Text(rec.JobName).FontSize(8).SemiBold();
-                                    table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(5).Text(rec.Status).FontSize(8).Bold().FontColor(statusCol);
-                                    table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(5).Text(rec.TotalSizeDisplay).FontSize(8);
-                                    table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(5).Text(rec.SpeedDisplay).FontSize(8);
-                                    table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(5).Text(rec.SummaryCountsText).FontSize(7.5f).FontColor("#4B5563");
-                                }
                             });
 
-                            // 3. Detailed Clip & File Contact Sheet (ShotPut Pro Style!)
+                            // 3. Detailed Clip & File Contact Sheet (Filmrausch Light Editorial + ShotPut Pro Layout)
                             if (options.IncludeFileDetails)
                             {
                                 foreach (var rec in records)
                                 {
                                     if (rec.Files.Count == 0) continue;
 
-                                    col.Item().PaddingTop(6).BorderBottom(1).BorderColor("#CBD5E1").PaddingBottom(3).Row(r =>
+                                    col.Item().PaddingTop(6).BorderBottom(1.2f).BorderColor(goldHairline).PaddingBottom(4).Row(r =>
                                     {
-                                        r.RelativeItem().Text($"{rec.JobName}  —  {rec.TimeRangeDisplay}").FontSize(10).Bold().FontColor("#111827");
-                                        r.ConstantItem(130).AlignRight().Text($"{rec.Files.Count} item(s) • {rec.TotalSizeDisplay}").FontSize(8.5f).FontColor("#475569");
+                                        r.RelativeItem().Text(t =>
+                                        {
+                                            t.Span(rec.JobName).FontSize(10.5f).Bold().FontColor(inkPrimary);
+                                            t.Span($"   •   {rec.TimeRangeDisplay}").FontSize(8.5f).FontColor(inkMuted);
+                                        });
+                                        r.ConstantItem(135).AlignRight().Text($"{rec.Files.Count} item(s)  •  {rec.TotalSizeDisplay}").FontSize(8.5f).SemiBold().FontColor(inkSecondary);
                                     });
 
                                     foreach (var f in rec.Files)
@@ -234,7 +281,7 @@ namespace FilmrauschDITSuite.IO.Reporting
                                         string stripKey = $"{rec.RecordId}|{f.RelativePath}";
                                         stripByFileKey.TryGetValue(stripKey, out string? stripPath);
 
-                                        col.Item().ShowEntire().PaddingBottom(8).BorderBottom(0.5f).BorderColor("#E2E8F0").Column(clipCol =>
+                                        col.Item().ShowEntire().BorderLeft(2.5f).BorderColor(goldHairline).PaddingLeft(9).PaddingBottom(9).BorderBottom(0.5f).BorderColor(borderLight).Column(clipCol =>
                                         {
                                             clipCol.Spacing(4);
 
@@ -243,26 +290,26 @@ namespace FilmrauschDITSuite.IO.Reporting
                                             {
                                                 r.RelativeItem().Text(t =>
                                                 {
-                                                    t.Span(f.FileName).Bold().FontSize(10).FontColor("#111827");
-                                                    t.Span($"  {f.FormattedSize}").FontSize(9.5f).FontColor("#6B7280");
+                                                    t.Span(f.FileName).Bold().FontSize(10).FontColor(inkPrimary);
+                                                    t.Span($"   {f.FormattedSize}").FontSize(9).FontColor(inkMuted);
                                                 });
                                                 string actionColor = f.ActionKind switch
                                                 {
                                                     "Deleted" => "#DC2626",
                                                     "SkippedLocked" or "Failed" => "#B45309",
-                                                    "Moved" => "#2563EB",
-                                                    _ => "#047857"
+                                                    "Moved" => "#1D4ED8",
+                                                    _ => verifiedGreen
                                                 };
-                                                r.ConstantItem(120).AlignRight().Text(f.ActionKind.ToUpperInvariant()).FontSize(7.5f).Bold().FontColor(actionColor);
+                                                r.ConstantItem(120).AlignRight().Text(f.ActionKind.ToUpperInvariant()).FontSize(7.5f).Bold().FontColor(actionColor).LetterSpacing(0.06f);
                                             });
 
                                             // Edge-to-Edge 4-Frame Filmstrip (when extracted)
                                             if (!string.IsNullOrEmpty(stripPath) && File.Exists(stripPath))
                                             {
-                                                clipCol.Item().Height(82).Image(stripPath).FitWidth();
+                                                clipCol.Item().Border(0.5f).BorderColor(borderLight).Height(82).Image(stripPath).FitWidth();
                                             }
 
-                                            // 2-Column Metadata & Verification Details (ShotPut Pro layout)
+                                            // 2-Column Metadata & Verification Details
                                             clipCol.Item().Row(metaRow =>
                                             {
                                                 metaRow.Spacing(14);
@@ -276,8 +323,8 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                         if (string.IsNullOrWhiteSpace(v)) return;
                                                         left.Item().Text(t =>
                                                         {
-                                                            t.Span($"{k}: ").Bold().FontSize(7.5f).FontColor("#374151");
-                                                            t.Span(v).FontSize(7.5f).FontColor("#4B5563");
+                                                            t.Span($"{k}: ").Bold().FontSize(7.5f).FontColor(inkPrimary);
+                                                            t.Span(v).FontSize(7.5f).FontColor(inkSecondary);
                                                         });
                                                     }
 
@@ -305,8 +352,8 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                     {
                                                         right.Item().Text(t =>
                                                         {
-                                                            t.Span($"{FormatHashLabel(f.HashAlgorithm)}: ").Bold().FontSize(7.5f).FontColor("#111827");
-                                                            t.Span(f.HashValue).FontSize(7.5f).FontColor("#374151");
+                                                            t.Span($"{FormatHashLabel(f.HashAlgorithm)}: ").Bold().FontSize(7.5f).FontColor(inkPrimary);
+                                                            t.Span(f.HashValue).FontSize(7.5f).FontColor(inkSecondary);
                                                         });
                                                     }
 
@@ -316,15 +363,15 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                         string destPath = f.DestinationPaths[d];
                                                         right.Item().Text(t =>
                                                         {
-                                                            t.Span($"Destination {idx}: ").Bold().FontSize(7.5f).FontColor("#374151");
-                                                            t.Span(destPath).FontSize(7.5f).FontColor("#4B5563");
+                                                            t.Span($"Destination {idx}: ").Bold().FontSize(7.5f).FontColor(inkPrimary);
+                                                            t.Span(destPath).FontSize(7.5f).FontColor(inkSecondary);
                                                         });
                                                     }
 
                                                     right.Item().Text(t =>
                                                     {
-                                                        t.Span("Status: ").Bold().FontSize(7.5f).FontColor("#374151");
-                                                        t.Span(string.IsNullOrWhiteSpace(f.HashValue) ? f.Status : $"{f.Status} • {f.HashValue}").FontSize(7.5f).FontColor("#047857");
+                                                        t.Span("Status: ").Bold().FontSize(7.5f).FontColor(inkPrimary);
+                                                        t.Span(string.IsNullOrWhiteSpace(f.HashValue) ? f.Status : $"{f.Status} • {f.HashValue}").FontSize(7.5f).SemiBold().FontColor(verifiedGreen);
                                                     });
 
                                                     if (!string.IsNullOrWhiteSpace(f.ErrorDetail))
@@ -339,16 +386,20 @@ namespace FilmrauschDITSuite.IO.Reporting
                             }
                         });
 
-                        // --- FOOTER ---
-                        page.Footer().BorderTop(0.5f).BorderColor("#CBD5E1").PaddingTop(5).Row(row =>
+                        // --- FILMRAUSCH FOOTER ---
+                        page.Footer().BorderTop(1).BorderColor(goldHairline).PaddingTop(6).Row(row =>
                         {
-                            row.RelativeItem().Text("Filmrausch DIT Suite v6.0 — ASC-MHL v2.0 Verified Transfer Logbook").FontSize(7.5f).FontColor("#6B7280");
+                            row.RelativeItem().Text(t =>
+                            {
+                                t.Span("FILMRAUSCH").FontSize(7.5f).Bold().FontColor(goldAccent).LetterSpacing(0.12f);
+                                t.Span("  DIT SUITE v6.0  •  ASC-MHL v2.0 Verified Transfer Logbook").FontSize(7.5f).FontColor(inkMuted);
+                            });
                             row.ConstantItem(90).AlignRight().Text(t =>
                             {
-                                t.Span("Page ").FontSize(7.5f).FontColor("#6B7280");
-                                t.CurrentPageNumber().FontSize(7.5f).Bold().FontColor("#374151");
-                                t.Span(" / ").FontSize(7.5f).FontColor("#6B7280");
-                                t.TotalPages().FontSize(7.5f).Bold().FontColor("#374151");
+                                t.Span("Page ").FontSize(7.5f).FontColor(inkMuted);
+                                t.CurrentPageNumber().FontSize(7.5f).Bold().FontColor(inkPrimary);
+                                t.Span(" / ").FontSize(7.5f).FontColor(inkMuted);
+                                t.TotalPages().FontSize(7.5f).Bold().FontColor(inkPrimary);
                             });
                         });
                     });
@@ -400,6 +451,22 @@ namespace FilmrauschDITSuite.IO.Reporting
 
             File.WriteAllText(fullOutput, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             return fullOutput;
+        }
+
+        private static string? ResolveBrandLogoPath(string? customLogoPath)
+        {
+            if (!string.IsNullOrWhiteSpace(customLogoPath) && File.Exists(customLogoPath))
+                return customLogoPath;
+
+            string baseDir = AppContext.BaseDirectory;
+            string[] candidates =
+            {
+                Path.Combine(baseDir, "Assets", "filmrausch-logo-dark.png"),
+                Path.Combine(baseDir, "Assets", "filmrausch-logo.png"),
+                Path.Combine(baseDir, "Assets", "filmrausch-logo-dark.jpg"),
+                Path.Combine(baseDir, "Assets", "filmrausch-logo.jpg")
+            };
+            return candidates.FirstOrDefault(File.Exists);
         }
 
         private static string? ResolveOnlinePath(TransferFileRecord f)
