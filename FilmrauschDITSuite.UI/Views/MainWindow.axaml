@@ -624,15 +624,15 @@
 						<!-- Top Control & Export Bar -->
 						<Border Grid.Row="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,14">
 							<Grid RowDefinitions="Auto, Auto" ColumnDefinitions="*, Auto">
-								<StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
-									<TextBlock Text="TRANSFER LOGBOOK &amp; DAILY PDF REPORTS" FontSize="16" FontWeight="Bold" Foreground="#DFCA9B"/>
-									<StackPanel Orientation="Horizontal" Spacing="8">
-										<TextBlock Text="{Binding ActiveProject.Name}" FontSize="12" FontWeight="SemiBold" Foreground="#9EC3E8"/>
-										<TextBlock Text="•" FontSize="12" Foreground="#52525B"/>
-										<TextBlock Text="{Binding ActiveProject.ShootDayWithDateDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#10B981"/>
-										<TextBlock Text="•" FontSize="12" Foreground="#52525B"/>
-										<TextBlock Text="{Binding ReportsSummaryStats}" FontSize="12" Foreground="#A1A1AA"/>
-									</StackPanel>
+								<StackPanel Grid.Row="0" Grid.Column="0" Spacing="5" Margin="0,0,18,0">
+									<TextBlock Text="TRANSFER LOGBOOK &amp; DAILY PDF REPORTS" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
+									<WrapPanel Orientation="Horizontal">
+										<TextBlock Text="{Binding ActiveProject.Name}" FontSize="12" FontWeight="SemiBold" Foreground="#9EC3E8" Margin="0,0,8,2"/>
+										<TextBlock Text="•" FontSize="12" Foreground="#52525B" Margin="0,0,8,2"/>
+										<TextBlock Text="{Binding ActiveProject.ShootDayWithDateDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#10B981" Margin="0,0,8,2"/>
+										<TextBlock Text="•" FontSize="12" Foreground="#52525B" Margin="0,0,8,2"/>
+										<TextBlock Text="{Binding ReportsSummaryStats}" FontSize="12" Foreground="#A1A1AA" Margin="0,0,0,2"/>
+									</WrapPanel>
 								</StackPanel>
 
 								<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -651,7 +651,7 @@
 									<StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,18,4" VerticalAlignment="Center">
 										<TextBlock Text="Shoot Day:" FontSize="11" Foreground="#71717A" VerticalAlignment="Center"/>
 										<ComboBox ItemsSource="{Binding ReportDayFilterOptions}" SelectedItem="{Binding SelectedReportDayFilter}"
-                                                  MinWidth="170" FontSize="12" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
+                                                  MinWidth="165" FontSize="12" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
 									</StackPanel>
 
 									<CheckBox IsChecked="{Binding ReportIncludeGlobalRuns}" Content="Include Global Syncs" Foreground="#A1A1AA" FontSize="12" Margin="0,0,16,4"/>
@@ -693,33 +693,38 @@
 												<DataTemplate x:DataType="models:TransferRecord">
 													<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
 														<Grid ColumnDefinitions="Auto, *, Auto" RowDefinitions="Auto, Auto, Auto">
-															<CheckBox Grid.Row="0" Grid.RowSpan="2" Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+															<CheckBox Grid.Row="0" Grid.RowSpan="3" Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,10,0"/>
 
-															<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8">
-																<TextBlock Text="{Binding JobName}" FontSize="13" FontWeight="Bold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
-																<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="6,1">
+															<!-- Row 0: Truncating Title + Status Pill (never overlaps Inspect / Delete) -->
+															<Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="*, Auto" Margin="0,0,10,0">
+																<TextBlock Grid.Column="0" Text="{Binding JobName}" ToolTip.Tip="{Binding JobName}"
+                                                                           FontSize="13" FontWeight="Bold" Foreground="#DFCA9B"
+                                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+																<Border Grid.Column="1" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
 																	<TextBlock Text="{Binding Status}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusBadgeColor}"/>
 																</Border>
-															</StackPanel>
+															</Grid>
 
-															<StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="6">
+															<StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
 																<Button Content="Inspect" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).InspectHistoryRecordCommand}" CommandParameter="{Binding}"
-                                                                        Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="8,3" CornerRadius="4"/>
+                                                                        Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="9,3" CornerRadius="4"/>
 																<Button Content="✕" ToolTip.Tip="Remove from logbook" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).DeleteHistoryRecordCommand}" CommandParameter="{Binding}"
                                                                         Background="Transparent" Foreground="#EF4444" FontSize="11" Padding="6,3"/>
 															</StackPanel>
 
-															<StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-																<TextBlock Text="{Binding ShootDayLabel}" FontSize="11" FontWeight="SemiBold" Foreground="#10B981"/>
-																<TextBlock Text="{Binding DateDisplay}" FontSize="11" Foreground="#9EC3E8"/>
-																<TextBlock Text="•" FontSize="11" Foreground="#52525B"/>
-																<TextBlock Text="{Binding TimeRangeDisplay}" FontSize="11" Foreground="#A1A1AA"/>
-																<TextBlock Text="•" FontSize="11" Foreground="#52525B"/>
-																<TextBlock Text="{Binding TotalSizeDisplay}" FontSize="11" FontWeight="SemiBold" Foreground="#E8ECEF"/>
-																<TextBlock Text="{Binding SpeedDisplay}" FontSize="11" Foreground="#71717A"/>
-															</StackPanel>
+															<!-- Row 1: Wrapping Metadata Row (never clips size or speed) -->
+															<WrapPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5,0,0">
+																<TextBlock Text="{Binding ShootDayLabel}" FontSize="11" FontWeight="SemiBold" Foreground="#10B981" Margin="0,0,8,2"/>
+																<TextBlock Text="{Binding DateDisplay}" FontSize="11" Foreground="#9EC3E8" Margin="0,0,8,2"/>
+																<TextBlock Text="•" FontSize="11" Foreground="#52525B" Margin="0,0,8,2"/>
+																<TextBlock Text="{Binding TimeRangeDisplay}" FontSize="11" Foreground="#A1A1AA" Margin="0,0,8,2"/>
+																<TextBlock Text="•" FontSize="11" Foreground="#52525B" Margin="0,0,8,2"/>
+																<TextBlock Text="{Binding TotalSizeDisplay}" FontSize="11" FontWeight="SemiBold" Foreground="#E8ECEF" Margin="0,0,8,2"/>
+																<TextBlock Text="{Binding SpeedDisplay}" FontSize="11" Foreground="#71717A" Margin="0,0,0,2"/>
+															</WrapPanel>
 
-															<TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding SummaryCountsText}" FontSize="11" Foreground="#71717A" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+															<!-- Row 2: Action Counts Summary -->
+															<TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding SummaryCountsText}" FontSize="11" Foreground="#71717A" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
 														</Grid>
 													</Border>
 												</DataTemplate>
@@ -736,10 +741,26 @@
                                                FontSize="12" Foreground="#71717A" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
 
 									<Grid IsVisible="{Binding HasSelectedHistoryRecord}" RowDefinitions="Auto, *">
-										<StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10">
-											<TextBlock Text="{Binding SelectedHistoryRecord.JobName}" FontSize="14" FontWeight="Bold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
-											<TextBlock Text="{Binding SelectedHistoryRecord.LocationsSummary}" FontSize="11" Foreground="#9EC3E8" TextWrapping="Wrap"/>
-											<TextBlock Text="{Binding SelectedHistoryRecord.SummaryCountsText}" FontSize="11" Foreground="#10B981"/>
+										<StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,10">
+											<TextBlock Text="{Binding SelectedHistoryRecord.JobName}" ToolTip.Tip="{Binding SelectedHistoryRecord.JobName}"
+                                                       FontSize="14" FontWeight="Bold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
+
+											<!-- Clean single-line clickable folder path pills -->
+											<ItemsControl ItemsSource="{Binding SelectedHistoryRecord.Locations}">
+												<ItemsControl.ItemTemplate>
+													<DataTemplate>
+														<Button Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenFolderInExplorerCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="{Binding}"
+                                                                Cursor="Hand" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                                Background="#0A1118" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,0,4">
+															<TextBlock Text="{Binding}" FontSize="10.5" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis"/>
+														</Button>
+													</DataTemplate>
+												</ItemsControl.ItemTemplate>
+											</ItemsControl>
+
+											<TextBlock Text="{Binding SelectedHistoryRecord.SummaryCountsText}" FontSize="11" FontWeight="SemiBold" Foreground="#10B981"/>
 										</StackPanel>
 
 										<ScrollViewer Grid.Row="1">
@@ -753,10 +774,10 @@
 																	<TextBlock Grid.Column="1" Text="{Binding FormattedSize}" FontSize="11" Foreground="#A1A1AA" Margin="8,0,0,0"/>
 																</Grid>
 																<TextBlock Text="{Binding RelativePath}" FontSize="10" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
-																<StackPanel Orientation="Horizontal" Spacing="8">
-																	<TextBlock Text="{Binding Status}" FontSize="10" FontWeight="SemiBold" Foreground="#10B981"/>
-																	<TextBlock Text="{Binding HashValue}" FontSize="10" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis"/>
-																</StackPanel>
+																<Grid ColumnDefinitions="Auto, *">
+																	<TextBlock Grid.Column="0" Text="{Binding Status}" FontSize="10" FontWeight="SemiBold" Foreground="#10B981" Margin="0,0,8,0"/>
+																	<TextBlock Grid.Column="1" Text="{Binding HashValue}" FontSize="10" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis"/>
+																</Grid>
 															</StackPanel>
 														</Border>
 													</DataTemplate>
