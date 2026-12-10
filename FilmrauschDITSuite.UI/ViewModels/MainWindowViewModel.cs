@@ -186,8 +186,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private ObservableCollection<TransferRecord> _transferHistory = new();
         [ObservableProperty] private bool _isReportsArchiveMode = false;
         [ObservableProperty] private bool _isReportsActiveDayMode = true;
-        [ObservableProperty] private string _reportsActiveDayTabLabel = "Active Day (0)";
+        [ObservableProperty] private string _reportsActiveDayTabLabel = "Active (0)";
         [ObservableProperty] private string _reportsArchiveTabLabel = "Archive (0)";
+        [ObservableProperty] private string _reportsBulkArchiveButtonText = "Archive Selected";
+        [ObservableProperty] private string _reportsCardArchiveButtonText = "Archive";
         [ObservableProperty] private string _reportsEmptyTitle = "No Transfers for Active Shoot Day Yet";
         [ObservableProperty] private string _reportsEmptySubtitle = "Transfers on previous days are automatically moved to the Archive tab so your Daily PDF only includes today's shoot day.";
         [ObservableProperty] private ObservableCollection<string> _reportDayFilterOptions = new() { "All Archived Days" };
@@ -1621,23 +1623,36 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             IsReportsArchiveMode = string.Equals(mode, "Archive", StringComparison.OrdinalIgnoreCase);
             IsReportsActiveDayMode = !IsReportsArchiveMode;
+            ReportsBulkArchiveButtonText = IsReportsArchiveMode ? "Restore Selected" : "Archive Selected";
+            ReportsCardArchiveButtonText = IsReportsArchiveMode ? "Restore" : "Archive";
             ApplyTransferHistoryFilter();
         }
 
-        private bool IsRecordInActiveDay(TransferRecord rec)
+        private bool IsFromActiveShootDay(TransferRecord rec)
         {
             int activeDayNum = ActiveProject?.ShootDayNumber ?? 1;
             string activeDateIso = ActiveProject?.ActiveShootDayDateIso ?? DateTime.Now.ToString("yyyy-MM-dd");
 
             if (string.IsNullOrEmpty(rec.ProjectId))
             {
-                // Global transfers belong to Active Day if they happened on the active shoot day's calendar date
                 return string.Equals(rec.ShootDayDateIso, activeDateIso, StringComparison.OrdinalIgnoreCase);
             }
 
             return rec.ShootDayNumber == activeDayNum &&
                    string.Equals(rec.ShootDayDateIso, activeDateIso, StringComparison.OrdinalIgnoreCase);
         }
+
+        private bool IsRecordArchived(TransferRecord rec)
+        {
+            // Manual move always wins
+            if (rec.ManualArchiveOverride.HasValue)
+                return rec.ManualArchiveOverride.Value;
+
+            // Night-shoot safe: auto-archive ONLY if from a previous day/date AND already summarized in a PDF!
+            return !IsFromActiveShootDay(rec) && rec.IsExportedInSummary;
+        }
+
+        private bool IsRecordInActiveDay(TransferRecord rec) => !IsRecordArchived(rec);
 
         [RelayCommand]
         private void ReloadTransferHistory()
@@ -1658,14 +1673,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
             }
 
-            int activeCount = _allTransferRecords.Count(IsRecordInActiveDay);
+            int activeCount = _allTransferRecords.Count(r => !IsRecordArchived(r));
             int archiveCount = _allTransferRecords.Count - activeCount;
-            ReportsActiveDayTabLabel = $"Active Day ({activeCount})";
+            ReportsActiveDayTabLabel = $"Active ({activeCount})";
             ReportsArchiveTabLabel = $"Archive ({archiveCount})";
 
             string prevFilter = SelectedReportDayFilter;
             var archivedDayKeys = _allTransferRecords
-                .Where(r => !IsRecordInActiveDay(r))
+                .Where(IsRecordArchived)
                 .Select(r => r.ShootDayFilterKey)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -1686,8 +1701,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             TransferHistory.Clear();
 
             IEnumerable<TransferRecord> query = IsReportsArchiveMode
-                ? _allTransferRecords.Where(r => !IsRecordInActiveDay(r))
-                : _allTransferRecords.Where(IsRecordInActiveDay);
+                ? _allTransferRecords.Where(IsRecordArchived)
+                : _allTransferRecords.Where(r => !IsRecordArchived(r));
 
             if (IsReportsArchiveMode &&
                 !string.IsNullOrWhiteSpace(SelectedReportDayFilter) &&
@@ -1713,10 +1728,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
             HasNoTransferHistory = TransferHistory.Count == 0;
             ReportsEmptyTitle = IsReportsArchiveMode
                 ? "Archive Is Empty"
-                : $"No Transfers Yet for {ActiveProject?.ShootDayWithDateDisplay ?? "Today"}";
+                : $"No Active Transfers for {ActiveProject?.ShootDayWithDateDisplay ?? "Today"}";
             ReportsEmptySubtitle = IsReportsArchiveMode
-                ? "Transfers from previous shooting days automatically appear here once you advance to a new shooting day or date."
-                : "Previous days' transfers are safely tucked away in the Archive tab so your Daily PDF only includes today's shoot day.";
+                ? "Transfers move to Archive automatically once they are from a previous day AND exported in a Daily PDF — or when you manually click Archive."
+                : "Unreported transfers from night shoots stay right here until summarized in a Daily PDF (or manually archived).";
 
             long totalBytes = TransferHistory.Sum(r => r.TotalBytesTransferred);
             int totalFiles = TransferHistory.Sum(r => r.FilesCopied + r.FilesUpdated);
@@ -1748,6 +1763,42 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void InspectHistoryRecord(TransferRecord? record)
         {
             SelectedHistoryRecord = record;
+        }
+
+        [RelayCommand]
+        private void ToggleArchiveRecord(TransferRecord? record)
+        {
+            if (record == null) return;
+            bool moveToArchive = !IsRecordArchived(record);
+            record.ManualArchiveOverride = moveToArchive;
+            _stateManager.SaveTransferRecord(record);
+            ReloadTransferHistory();
+            ShowReportsBanner(moveToArchive
+                ? $"Moved '{record.JobName}' to Archive."
+                : $"Restored '{record.JobName}' to Active transfers.");
+        }
+
+        [RelayCommand]
+        private void BulkMoveSelectedArchive()
+        {
+            var selected = TransferHistory.Where(r => r.IsSelected).ToList();
+            if (selected.Count == 0)
+            {
+                ShowReportsBanner("Select at least one transfer first.");
+                return;
+            }
+
+            bool moveToArchive = !IsReportsArchiveMode;
+            foreach (var rec in selected)
+            {
+                rec.ManualArchiveOverride = moveToArchive;
+                _stateManager.SaveTransferRecord(rec);
+            }
+
+            ReloadTransferHistory();
+            ShowReportsBanner(moveToArchive
+                ? $"Archived {selected.Count} selected transfer(s)."
+                : $"Restored {selected.Count} selected transfer(s) to Active.");
         }
 
         [RelayCommand]
@@ -1842,7 +1893,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 };
 
                 string writtenPath = await Task.Run(() => _reportExporter.ExportDailyPdf(selected, opts, outputPdfPath));
-                ShowReportsBanner($"Exported Daily PDF Report: {Path.GetFileName(writtenPath)}");
+
+                // Mark all included transfers as summarized in a PDF so previous-day runs can safely auto-archive!
+                DateTime nowUtc = DateTime.UtcNow;
+                foreach (var rec in selected)
+                {
+                    rec.IsExportedInSummary = true;
+                    rec.ExportedUtc = nowUtc;
+                    // Clear any manual "keep in active" pin only if it was never manually pinned, leaving manual overrides intact
+                    _stateManager.SaveTransferRecord(rec);
+                }
+                ReloadTransferHistory();
+
+                ShowReportsBanner($"Exported Daily PDF Report ({selected.Count} run(s) marked as summarized): {Path.GetFileName(writtenPath)}");
                 OpenFileWithDefaultApp(writtenPath);
             }
             catch (Exception ex)

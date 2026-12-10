@@ -84,6 +84,19 @@ namespace FilmrauschDITSuite.Core.Models
         public List<string> MhlPaths { get; set; } = new();
         public List<TransferFileRecord> Files { get; set; } = new();
 
+        // Night-shoot-safe Archive tracking:
+        // Auto-archives ONLY when from a previous day/date AND already summarized in a PDF report,
+        // unless manually overridden by the DIT (true = force Archive, false = force Active).
+        public bool IsExportedInSummary { get; set; } = false;
+        public DateTime? ExportedUtc { get; set; }
+        public bool? ManualArchiveOverride { get; set; }
+
+        [JsonIgnore]
+        public string ExportedStatusLabel => IsExportedInSummary ? "PDF ✓" : "NOT IN PDF";
+
+        [JsonIgnore]
+        public string ExportedStatusColor => IsExportedInSummary ? "#10B981" : "#F59E0B";
+
         private bool _isSelected = true;
         [JsonIgnore]
         public bool IsSelected

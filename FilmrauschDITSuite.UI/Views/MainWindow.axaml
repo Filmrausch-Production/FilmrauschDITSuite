@@ -695,6 +695,8 @@
 									<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,0,4">
 										<Button Content="Select All" Command="{Binding SelectAllReportRunsCommand}" Background="Transparent" Foreground="#DFCA9B" FontSize="11" Padding="6,2"/>
 										<Button Content="None" Command="{Binding SelectNoneReportRunsCommand}" Background="Transparent" Foreground="#71717A" FontSize="11" Padding="6,2"/>
+										<Button Content="{Binding ReportsBulkArchiveButtonText}" Command="{Binding BulkMoveSelectedArchiveCommand}"
+                                                Background="#0A1118" Foreground="#93C5FD" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="9,3" CornerRadius="4" Margin="4,0,0,0"/>
 									</StackPanel>
 								</WrapPanel>
 							</Grid>
@@ -740,6 +742,10 @@
 															</Grid>
 
 															<StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+																<Button Content="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ReportsCardArchiveButtonText}"
+                                                                        ToolTip.Tip="Move transfer between Active and Archive"
+                                                                        Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleArchiveRecordCommand}" CommandParameter="{Binding}"
+                                                                        Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="8,3" CornerRadius="4"/>
 																<Button Content="Inspect" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).InspectHistoryRecordCommand}" CommandParameter="{Binding}"
                                                                         Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="9,3" CornerRadius="4"/>
 																<Button Content="✕" ToolTip.Tip="Remove from logbook" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).DeleteHistoryRecordCommand}" CommandParameter="{Binding}"
@@ -750,6 +756,9 @@
 															<WrapPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5,0,0">
 																<TextBlock Text="{Binding ShootDayLabel}" FontSize="11" FontWeight="SemiBold" Foreground="#10B981" Margin="0,0,8,2"/>
 																<TextBlock Text="{Binding DateDisplay}" FontSize="11" Foreground="#9EC3E8" Margin="0,0,8,2"/>
+																<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="3" Padding="5,0" Margin="0,0,8,2" VerticalAlignment="Center">
+																	<TextBlock Text="{Binding ExportedStatusLabel}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding ExportedStatusColor}"/>
+																</Border>
 																<TextBlock Text="•" FontSize="11" Foreground="#52525B" Margin="0,0,8,2"/>
 																<TextBlock Text="{Binding TimeRangeDisplay}" FontSize="11" Foreground="#A1A1AA" Margin="0,0,8,2"/>
 																<TextBlock Text="•" FontSize="11" Foreground="#52525B" Margin="0,0,8,2"/>
