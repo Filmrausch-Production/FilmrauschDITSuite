@@ -3,6 +3,7 @@
         xmlns:vm="using:FilmrauschDITSuite.UI.ViewModels"
         x:Class="FilmrauschDITSuite.UI.Views.ProjectEditorWindow"
         x:DataType="vm:MainWindowViewModel"
+        Icon="/Assets/filmrausch.ico"
         Title="{Binding ProjectEditorTitle}"
         Width="700" Height="740"
         WindowStartupLocation="CenterOwner"

@@ -3,6 +3,7 @@
         xmlns:vm="using:FilmrauschDITSuite.UI.ViewModels"
         x:Class="FilmrauschDITSuite.UI.Views.SettingsWindow"
         x:DataType="vm:MainWindowViewModel"
+        Icon="/Assets/filmrausch.ico"
         Title="Filmrausch DIT Suite — Global Settings"
         Width="680" Height="660"
         WindowStartupLocation="CenterOwner"

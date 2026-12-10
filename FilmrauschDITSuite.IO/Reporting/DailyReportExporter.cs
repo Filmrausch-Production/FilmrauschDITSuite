@@ -138,7 +138,12 @@ namespace FilmrauschDITSuite.IO.Reporting
                             {
                                 if (hasLogo)
                                 {
-                                    row.ConstantItem(64).MaxHeight(46).PaddingRight(12).AlignMiddle().Image(resolvedLogoPath!).FitArea();
+                                    bool isSvg = resolvedLogoPath!.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
+                                    var logoSlot = row.ConstantItem(isSvg ? 132 : 64).MaxHeight(46).PaddingRight(12).AlignMiddle();
+                                    if (isSvg)
+                                        logoSlot.Svg(File.ReadAllText(resolvedLogoPath!)).FitArea();
+                                    else
+                                        logoSlot.Image(resolvedLogoPath!).FitArea();
                                 }
 
                                 row.RelativeItem().Column(col =>
@@ -461,6 +466,7 @@ namespace FilmrauschDITSuite.IO.Reporting
             string baseDir = AppContext.BaseDirectory;
             string[] candidates =
             {
+                Path.Combine(baseDir, "Assets", "filmrausch-logo-pdf.svg"),
                 Path.Combine(baseDir, "Assets", "filmrausch-logo-dark.png"),
                 Path.Combine(baseDir, "Assets", "filmrausch-logo.png"),
                 Path.Combine(baseDir, "Assets", "filmrausch-logo-dark.jpg"),

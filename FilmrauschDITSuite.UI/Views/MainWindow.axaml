@@ -8,6 +8,7 @@
         x:Class="FilmrauschDITSuite.UI.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         x:Name="RootWindow"
+        Icon="/Assets/filmrausch.ico"
         Title="Filmrausch DIT Suite"
         Width="1420" Height="860" MinWidth="1120" MinHeight="660"
         WindowStartupLocation="CenterScreen"
@@ -204,10 +205,24 @@
 			<Border Grid.Row="0" Background="#05080C" Padding="20,10" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1">
 				<Grid ColumnDefinitions="Auto, *, Auto, *, Auto">
 
-					<!-- Brand Mark (Left) -->
+					<!-- Brand Mark (Left): Official Filmrausch Vector Camera Icon + Wordmark -->
 					<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-						<TextBlock Text="FILMRAUSCH" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="2"/>
-						<TextBlock Text="DIT SUITE v6.0" FontSize="11" Foreground="#71717A" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
+						<Viewbox Width="28" Height="28" VerticalAlignment="Center">
+							<Canvas Width="4500" Height="4500">
+								<Path Data="M2992.604,1697.195l0,1557.608c0,27.596 -22.404,50 -50,50l-2220.652,0c-27.596,0 -50,-22.404 -50,-50l0,-1557.608c0,-27.596 22.404,-50 50,-50l2220.652,0c27.596,0 50,22.404 50,50Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
+								<Path Data="M671.952,2254.984l-265.281,0l0,442.029l265.281,0" Stroke="#F6E4B9" StrokeThickness="115" StrokeLineCap="Round" StrokeJoin="Round"/>
+								<Ellipse Canvas.Left="892.967" Canvas.Top="818.391" Width="828.804" Height="828.804" Stroke="#F6E4B9" StrokeThickness="130"/>
+								<Ellipse Canvas.Left="1224.489" Canvas.Top="1149.913" Width="165.76" Height="165.76" Fill="#F6E4B9"/>
+								<Ellipse Canvas.Left="1721.771" Canvas.Top="542.123" Width="1105.072" Height="1105.072" Stroke="#F6E4B9" StrokeThickness="130"/>
+								<Ellipse Canvas.Left="2163.8" Canvas.Top="984.152" Width="221.014" Height="221.014" Fill="#F6E4B9"/>
+								<Path Data="M2992.604,2033.97l773.551,-276.268l0,1436.594l-773.551,-276.268l0,-884.058Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
+								<Path Data="M3987.169,1545.021l0,1806.703c0,4.599 -3.734,8.333 -8.333,8.333l-204.348,0c-4.599,0 -8.333,-3.734 -8.333,-8.333l0,-1806.703c0,-4.599 3.734,-8.333 8.333,-8.333l204.348,0c4.599,0 8.333,3.734 8.333,8.333Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
+								<Path Data="M1058.727,2144.477l552.536,0 M1058.727,2365.492l331.522,0 M1058.727,2918.028l0,165.761 M1252.115,2918.028l0,165.761 M1445.503,2918.028l0,165.761 M1638.89,2918.028l0,165.761" Stroke="#F6E4B9" StrokeThickness="105" StrokeLineCap="Round"/>
+								<Ellipse Canvas.Left="2163.8" Canvas.Top="2254.984" Width="331.522" Height="331.522" Stroke="#F6E4B9" StrokeThickness="105"/>
+							</Canvas>
+						</Viewbox>
+						<TextBlock Text="FILMRAUSCH" FontSize="17" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="2" VerticalAlignment="Center"/>
+						<TextBlock Text="DIT SUITE v6.0" FontSize="11" Foreground="#71717A" VerticalAlignment="Bottom" Margin="0,0,0,4"/>
 					</StackPanel>
 
 					<!-- Centered Project Switcher + Sleek Compact DAY [ - ] 01 [ + ] Pill -->
