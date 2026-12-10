@@ -94,6 +94,7 @@ namespace FilmrauschDITSuite.Core.Models
                 if (SetField(ref _roleTag, value ?? string.Empty))
                 {
                     OnPropertyChanged(nameof(HasRoleTag));
+                    OnPropertyChanged(nameof(HasAnyBadge));
                 }
             }
         }
@@ -157,6 +158,9 @@ namespace FilmrauschDITSuite.Core.Models
         public bool HasRoleTag => !string.IsNullOrWhiteSpace(_roleTag);
 
         [JsonIgnore]
+        public bool HasAnyBadge => _isUsedInActiveProject || HasRoleTag;
+
+        [JsonIgnore]
         public bool HasTapeColor => !string.IsNullOrWhiteSpace(_tapeColorHex);
 
         /// <summary>
@@ -177,6 +181,7 @@ namespace FilmrauschDITSuite.Core.Models
                 {
                     OnPropertyChanged(nameof(EffectiveTapeColor));
                     OnPropertyChanged(nameof(ProjectUsageBadge));
+                    OnPropertyChanged(nameof(HasAnyBadge));
                 }
             }
         }
@@ -300,9 +305,16 @@ namespace FilmrauschDITSuite.Core.Models
         }
 
         [JsonIgnore]
-        public string StorageText => TotalSpaceGB > 0
-            ? $"{FreeSpaceGB:F1} GB free of {TotalSpaceGB:F1} GB"
-            : "Storage info unavailable";
+        public string StorageText
+        {
+            get
+            {
+                if (TotalSpaceGB <= 0) return "Storage info unavailable";
+                string free = FreeSpaceGB >= 1000 ? $"{FreeSpaceGB / 1024.0:F2} TB" : $"{FreeSpaceGB:F1} GB";
+                string total = TotalSpaceGB >= 1000 ? $"{TotalSpaceGB / 1024.0:F2} TB" : $"{TotalSpaceGB:F1} GB";
+                return $"{free} free / {total}";
+            }
+        }
 
         protected bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
         {

@@ -100,6 +100,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private ObservableCollection<SyncProfile> _projectSyncProfiles = new();
         [ObservableProperty] private ObservableCollection<SyncProfile> _globalSyncProfiles = new();
         [ObservableProperty] private string _profileScopeFilter = "All"; // "All" | "Project" | "Global"
+        [ObservableProperty] private bool _isFilterAll = true;
+        [ObservableProperty] private bool _isFilterProject = false;
+        [ObservableProperty] private bool _isFilterGlobal = false;
         [ObservableProperty] private bool _showProjectSyncSection = true;
         [ObservableProperty] private bool _showGlobalSyncSection = true;
         [ObservableProperty] private bool _hasNoProjectSyncs = true;
@@ -366,6 +369,34 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ShootDayRolloverNotice = $"New calendar day detected ({today:yyyy-MM-dd}) — Shooting Day for '{ActiveProject.Name}' automatically incremented from Day {prevDay:D2} ({prevDate}) to {ActiveProject.ShootDayDisplay}.";
                 HasShootDayRolloverNotice = true;
             }
+        }
+
+        [RelayCommand]
+        private void IncrementShootDay()
+        {
+            if (ActiveProject == null) return;
+            ActiveShootDayNumber = Math.Min(999, (ActiveShootDayNumber ?? 1) + 1);
+        }
+
+        [RelayCommand]
+        private void DecrementShootDay()
+        {
+            if (ActiveProject == null) return;
+            ActiveShootDayNumber = Math.Max(1, (ActiveShootDayNumber ?? 1) - 1);
+        }
+
+        [RelayCommand]
+        private void DismissProfilesBanner()
+        {
+            HasProfilesStatusMessage = false;
+            ProfilesStatusMessage = string.Empty;
+        }
+
+        [RelayCommand]
+        private void DismissHardwareBanner()
+        {
+            HasHardwareBannerMessage = false;
+            HardwareBannerMessage = string.Empty;
         }
 
         [RelayCommand]
@@ -895,6 +926,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void SetProfileScopeFilter(string filter)
         {
             ProfileScopeFilter = filter;
+            IsFilterAll = filter == "All";
+            IsFilterProject = filter == "Project";
+            IsFilterGlobal = filter == "Global";
             ShowProjectSyncSection = filter == "All" || filter == "Project";
             ShowGlobalSyncSection = filter == "All" || filter == "Global";
         }
