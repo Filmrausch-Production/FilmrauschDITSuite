@@ -78,6 +78,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _editProjectWatchdogPolicyOption = "Use Global Setting (Default)";
 
         // --- HARDWARE BAY ---
+        [ObservableProperty] private string _globalStatusMessage = string.Empty;
+        [ObservableProperty] private bool _hasGlobalStatusMessage = false;
         [ObservableProperty] private string _hardwareStatus = "Scanning for drives...";
         [ObservableProperty] private string _hardwareBannerMessage = string.Empty;
         [ObservableProperty] private bool _hasHardwareBannerMessage = false;
@@ -1599,17 +1601,22 @@ namespace FilmrauschDITSuite.UI.ViewModels
             HasProfileValidationError = false;
         }
 
-        private void ShowProfilesBanner(string message)
+        [RelayCommand]
+        private void DismissGlobalStatus()
         {
-            ProfilesStatusMessage = message;
-            HasProfilesStatusMessage = !string.IsNullOrWhiteSpace(message);
+            HasGlobalStatusMessage = false;
+            GlobalStatusMessage = string.Empty;
         }
 
-        private void ShowHardwareBanner(string message)
+        private void ShowGlobalStatus(string message)
         {
-            HardwareBannerMessage = message;
-            HasHardwareBannerMessage = !string.IsNullOrWhiteSpace(message);
+            GlobalStatusMessage = message;
+            HasGlobalStatusMessage = !string.IsNullOrWhiteSpace(message);
         }
+
+        private void ShowProfilesBanner(string message) => ShowGlobalStatus(message);
+
+        private void ShowHardwareBanner(string message) => ShowGlobalStatus(message);
 
         // --- REPORTS & HISTORY LOGIC ---
 
@@ -1819,11 +1826,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ReportsStatusMessage = string.Empty;
         }
 
-        private void ShowReportsBanner(string message)
-        {
-            ReportsStatusMessage = message;
-            HasReportsStatusMessage = !string.IsNullOrWhiteSpace(message);
-        }
+        private void ShowReportsBanner(string message) => ShowGlobalStatus(message);
 
         public string BuildDefaultReportBaseName()
         {
