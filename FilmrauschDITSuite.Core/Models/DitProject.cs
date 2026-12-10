@@ -19,6 +19,7 @@ namespace FilmrauschDITSuite.Core.Models
         private string _name = "Untitled Production";
         private int _shootDayNumber = 1;
         private string _lastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd");
+        private Dictionary<int, string> _shootDayDates = new();
         private string _productionCompany = string.Empty;
         private string _client = string.Empty;
         private string _director = string.Empty;
@@ -55,7 +56,11 @@ namespace FilmrauschDITSuite.Core.Models
                 int clamped = Math.Max(1, value);
                 if (SetField(ref _shootDayNumber, clamped))
                 {
+                    EnsureCurrentDayDateRecorded();
                     OnPropertyChanged(nameof(ShootDayDisplay));
+                    OnPropertyChanged(nameof(ActiveShootDayDateIso));
+                    OnPropertyChanged(nameof(ActiveShootDayDateDisplay));
+                    OnPropertyChanged(nameof(ShootDayWithDateDisplay));
                 }
             }
         }
@@ -66,7 +71,32 @@ namespace FilmrauschDITSuite.Core.Models
         public string LastShootDateIso
         {
             get => _lastShootDateIso;
-            set => SetField(ref _lastShootDateIso, value);
+            set
+            {
+                if (SetField(ref _lastShootDateIso, value))
+                {
+                    OnPropertyChanged(nameof(ActiveShootDayDateIso));
+                    OnPropertyChanged(nameof(ActiveShootDayDateDisplay));
+                    OnPropertyChanged(nameof(ShootDayWithDateDisplay));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Maps each shooting day number (1, 2, 3...) to its recorded calendar date (yyyy-MM-dd).
+        /// </summary>
+        public Dictionary<int, string> ShootDayDates
+        {
+            get => _shootDayDates;
+            set
+            {
+                if (SetField(ref _shootDayDates, value ?? new Dictionary<int, string>()))
+                {
+                    OnPropertyChanged(nameof(ActiveShootDayDateIso));
+                    OnPropertyChanged(nameof(ActiveShootDayDateDisplay));
+                    OnPropertyChanged(nameof(ShootDayWithDateDisplay));
+                }
+            }
         }
 
         // Production Metadata (printed on Daily PDF Reports & MHL metadata)
@@ -136,12 +166,66 @@ namespace FilmrauschDITSuite.Core.Models
         [JsonIgnore]
         public string ShootDayDisplay => $"Day {ShootDayNumber:D2}";
 
+        [JsonIgnore]
+        public string ActiveShootDayDateIso
+        {
+            get
+            {
+                if (_shootDayDates.TryGetValue(_shootDayNumber, out string? saved) && !string.IsNullOrWhiteSpace(saved))
+                    return saved;
+                return !string.IsNullOrWhiteSpace(_lastShootDateIso) ? _lastShootDateIso : DateTime.Now.ToString("yyyy-MM-dd");
+            }
+        }
+
+        [JsonIgnore]
+        public string ActiveShootDayDateDisplay
+        {
+            get
+            {
+                if (DateOnly.TryParseExact(ActiveShootDayDateIso, "yyyy-MM-dd", out DateOnly d))
+                    return d.ToString("dd.MM.yyyy");
+                return ActiveShootDayDateIso;
+            }
+        }
+
+        [JsonIgnore]
+        public string ShootDayWithDateDisplay => $"{ShootDayDisplay} ({ActiveShootDayDateDisplay})";
+
+        public void EnsureCurrentDayDateRecorded()
+        {
+            if (!_shootDayDates.ContainsKey(_shootDayNumber))
+            {
+                _shootDayDates[_shootDayNumber] = !string.IsNullOrWhiteSpace(_lastShootDateIso)
+                    ? _lastShootDateIso
+                    : DateTime.Now.ToString("yyyy-MM-dd");
+            }
+        }
+
+        public void SetDateForShootDay(int dayNumber, string isoDate)
+        {
+            if (DateOnly.TryParseExact(isoDate?.Trim(), "yyyy-MM-dd", out DateOnly parsed))
+            {
+                string norm = parsed.ToString("yyyy-MM-dd");
+                _shootDayDates[Math.Max(1, dayNumber)] = norm;
+                if (dayNumber == _shootDayNumber)
+                {
+                    _lastShootDateIso = norm;
+                }
+                OnPropertyChanged(nameof(ShootDayDates));
+                OnPropertyChanged(nameof(ActiveShootDayDateIso));
+                OnPropertyChanged(nameof(ActiveShootDayDateDisplay));
+                OnPropertyChanged(nameof(ShootDayWithDateDisplay));
+            }
+        }
+
         /// <summary>
         /// Checks whether the current local calendar date has advanced past <see cref="LastShootDateIso"/>.
-        /// If so, increments <see cref="ShootDayNumber"/> by 1 and returns true with the previous day &amp; date.
+        /// If so, increments <see cref="ShootDayNumber"/> by 1, records the new date in <see cref="ShootDayDates"/>,
+        /// and returns true with the previous day &amp; date.
         /// </summary>
         public bool CheckAndAutoIncrementShootDay(DateOnly todayLocal, out int previousDay, out string previousDateIso)
         {
+            EnsureCurrentDayDateRecorded();
             previousDay = ShootDayNumber;
             previousDateIso = LastShootDateIso;
 
@@ -149,14 +233,25 @@ namespace FilmrauschDITSuite.Core.Models
             {
                 if (todayLocal > lastDate)
                 {
-                    ShootDayNumber = previousDay + 1;
-                    LastShootDateIso = todayLocal.ToString("yyyy-MM-dd");
+                    string todayIso = todayLocal.ToString("yyyy-MM-dd");
+                    _shootDayDates[previousDay] = previousDateIso;
+                    _shootDayNumber = previousDay + 1;
+                    _lastShootDateIso = todayIso;
+                    _shootDayDates[_shootDayNumber] = todayIso;
+                    OnPropertyChanged(nameof(ShootDayNumber));
+                    OnPropertyChanged(nameof(ShootDayDisplay));
+                    OnPropertyChanged(nameof(LastShootDateIso));
+                    OnPropertyChanged(nameof(ActiveShootDayDateIso));
+                    OnPropertyChanged(nameof(ActiveShootDayDateDisplay));
+                    OnPropertyChanged(nameof(ShootDayWithDateDisplay));
                     return true;
                 }
             }
             else
             {
-                LastShootDateIso = todayLocal.ToString("yyyy-MM-dd");
+                string todayIso = todayLocal.ToString("yyyy-MM-dd");
+                _lastShootDateIso = todayIso;
+                _shootDayDates[_shootDayNumber] = todayIso;
             }
 
             return false;

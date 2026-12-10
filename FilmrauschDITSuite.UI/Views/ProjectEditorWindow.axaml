@@ -19,17 +19,22 @@
 			<ScrollViewer Grid.Row="1">
 				<StackPanel Spacing="14" Margin="0,0,6,0">
 
-					<!-- Project Name & Numeric Shooting Day -->
-					<Grid ColumnDefinitions="2*, 14, *">
+					<!-- Project Name, Numeric Shooting Day & Actual Shoot Date -->
+					<Grid ColumnDefinitions="1.7*, 12, 0.8*, 12, 1.1*">
 						<StackPanel Grid.Column="0" Spacing="5">
 							<TextBlock Text="Project Name" FontSize="12" Foreground="#9EC3E8"/>
 							<TextBox Text="{Binding EditProjectName}" PlaceholderText="e.g., Commercial_BMW_2026" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
 						</StackPanel>
 
 						<StackPanel Grid.Column="2" Spacing="5">
-							<TextBlock Text="Shooting Day (Number)" FontSize="12" Foreground="#9EC3E8"/>
+							<TextBlock Text="Shooting Day" FontSize="12" Foreground="#9EC3E8"/>
 							<NumericUpDown Value="{Binding EditProjectShootDay}" Minimum="1" Maximum="999" Increment="1" FormatString="0"
                                            Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+
+						<StackPanel Grid.Column="4" Spacing="5">
+							<TextBlock Text="Date (YYYY-MM-DD)" FontSize="12" Foreground="#9EC3E8"/>
+							<TextBox Text="{Binding EditProjectShootDayDateIso}" PlaceholderText="2026-12-10" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
 						</StackPanel>
 					</Grid>
 

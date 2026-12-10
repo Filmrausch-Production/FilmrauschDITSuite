@@ -47,6 +47,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _projectEditorTitle = "NEW PRODUCTION PROJECT";
         [ObservableProperty] private string _editProjectName = string.Empty;
         [ObservableProperty] private decimal? _editProjectShootDay = 1;
+        [ObservableProperty] private string _editProjectShootDayDateIso = DateTime.Now.ToString("yyyy-MM-dd");
         [ObservableProperty] private string _editProjectProduction = string.Empty;
         [ObservableProperty] private string _editProjectClient = string.Empty;
         [ObservableProperty] private string _editProjectDirector = string.Empty;
@@ -331,12 +332,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
             int newDay = Math.Max(1, (int)Math.Round(value.Value));
             if (ActiveProject.ShootDayNumber != newDay)
             {
+                if (!ActiveProject.ShootDayDates.ContainsKey(newDay))
+                {
+                    ActiveProject.SetDateForShootDay(newDay, DateTime.Now.ToString("yyyy-MM-dd"));
+                }
                 ActiveProject.ShootDayNumber = newDay;
-                ActiveProject.LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd");
                 _stateManager.SaveProjects(Projects.ToList());
 
                 var settings = _stateManager.LoadSettings();
-                settings.ActiveShootDay = ActiveProject.ShootDayDisplay;
+                settings.ActiveShootDay = ActiveProject.ShootDayWithDateDisplay;
                 _stateManager.SaveSettings(settings);
             }
         }
@@ -461,6 +465,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             EditProjectName = string.Empty;
             EditProjectShootDay = 1;
+            EditProjectShootDayDateIso = DateTime.Now.ToString("yyyy-MM-dd");
             EditProjectProduction = string.Empty;
             EditProjectClient = string.Empty;
             EditProjectDirector = string.Empty;
@@ -487,6 +492,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             EditProjectName = ActiveProject.Name;
             EditProjectShootDay = ActiveProject.ShootDayNumber;
+            EditProjectShootDayDateIso = ActiveProject.ActiveShootDayDateIso;
             EditProjectProduction = ActiveProject.ProductionCompany;
             EditProjectClient = ActiveProject.Client;
             EditProjectDirector = ActiveProject.Director;
@@ -537,7 +543,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 {
                     existing.Name = name;
                     existing.ShootDayNumber = dayNum;
-                    existing.LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd");
+                    existing.SetDateForShootDay(dayNum, string.IsNullOrWhiteSpace(EditProjectShootDayDateIso) ? DateTime.Now.ToString("yyyy-MM-dd") : EditProjectShootDayDateIso);
                     existing.ProductionCompany = EditProjectProduction?.Trim() ?? string.Empty;
                     existing.Client = EditProjectClient?.Trim() ?? string.Empty;
                     existing.Director = EditProjectDirector?.Trim() ?? string.Empty;
@@ -564,7 +570,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             {
                 Name = name,
                 ShootDayNumber = dayNum,
-                LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd"),
+                LastShootDateIso = string.IsNullOrWhiteSpace(EditProjectShootDayDateIso) ? DateTime.Now.ToString("yyyy-MM-dd") : EditProjectShootDayDateIso.Trim(),
                 ProductionCompany = EditProjectProduction?.Trim() ?? string.Empty,
                 Client = EditProjectClient?.Trim() ?? string.Empty,
                 Director = EditProjectDirector?.Trim() ?? string.Empty,
