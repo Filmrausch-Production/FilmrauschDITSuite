@@ -71,6 +71,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _hardwareBannerMessage = string.Empty;
         [ObservableProperty] private bool _hasHardwareBannerMessage = false;
         [ObservableProperty] private ObservableCollection<VolumeEntity> _activeVolumes = new();
+        [ObservableProperty] private ObservableCollection<VolumeEntity> _projectVolumes = new();
+        [ObservableProperty] private ObservableCollection<VolumeEntity> _otherVolumes = new();
+        [ObservableProperty] private bool _hasProjectVolumes = false;
+        [ObservableProperty] private string _otherVolumesHeader = "MOUNTED DRIVES";
 
         // --- 4-TAB NAVIGATION STATE ---
         [ObservableProperty] private bool _isOffloadViewVisible = false;
@@ -636,6 +640,56 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 drive.IsBusyInTransfer = _pipelineManager.IsDriveRootInUse(drive.LastKnownLetter);
                 ActiveVolumes.Add(drive);
             }
+
+            UpdateVolumeProjectHighlightsAndGrouping();
+        }
+
+        public void UpdateVolumeProjectHighlightsAndGrouping()
+        {
+            ProjectVolumes.Clear();
+            OtherVolumes.Clear();
+
+            foreach (var vol in ActiveVolumes)
+            {
+                string normRoot = vol.LastKnownLetter.TrimEnd('\\') + "\\";
+                int usageCount = 0;
+
+                foreach (var profile in ProjectSyncProfiles)
+                {
+                    bool serialMatch = !string.IsNullOrWhiteSpace(vol.Serial) &&
+                                       vol.Serial != "UNKNOWN" &&
+                                       profile.PeerVolumeSerials.Values.Any(s => string.Equals(s, vol.Serial, StringComparison.OrdinalIgnoreCase));
+
+                    bool pathMatch = profile.PeerFolders.Any(f =>
+                        !string.IsNullOrWhiteSpace(f) &&
+                        f.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase));
+
+                    if (serialMatch || pathMatch) usageCount++;
+                }
+
+                vol.ActiveProjectUsageCount = usageCount;
+                vol.IsUsedInActiveProject = usageCount > 0;
+
+                if (vol.IsUsedInActiveProject)
+                    ProjectVolumes.Add(vol);
+                else
+                    OtherVolumes.Add(vol);
+            }
+
+            HasProjectVolumes = ProjectVolumes.Count > 0;
+            OtherVolumesHeader = HasProjectVolumes ? "OTHER MOUNTED DRIVES" : "MOUNTED DRIVES";
+        }
+
+        public void SetVolumeTapeColor(VolumeEntity? volume, string hexColor)
+        {
+            if (volume == null) return;
+            _volumeManager.UpdateVolumeAppearance(volume, roleTag: null, tapeColorHex: hexColor);
+        }
+
+        public void SetVolumeRoleTag(VolumeEntity? volume, string roleTag)
+        {
+            if (volume == null) return;
+            _volumeManager.UpdateVolumeAppearance(volume, roleTag: roleTag, tapeColorHex: null);
         }
 
         public void ReorderVolumes(string sourceHybridKey, string targetHybridKey)
@@ -660,6 +714,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             ActiveVolumes.Move(fromIndex, toIndex);
             _volumeManager.SaveVolumeSortOrder(ActiveVolumes.ToList());
+            UpdateVolumeProjectHighlightsAndGrouping();
         }
 
         private void UpdateVolumeBusyLocks()
@@ -805,6 +860,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             HasNoProjectSyncs = ProjectSyncProfiles.Count == 0;
             HasNoGlobalSyncs = GlobalSyncProfiles.Count == 0;
+            UpdateVolumeProjectHighlightsAndGrouping();
         }
 
         [RelayCommand]

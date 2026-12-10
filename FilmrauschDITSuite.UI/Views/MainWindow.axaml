@@ -19,6 +19,124 @@
 	</Design.DataContext>
 
 	<Window.Resources>
+		<!-- Reusable Hardware Bay Volume Card Template (with Gaff Tape Stripe, Project Highlight, Role Chip & Context Menu) -->
+		<DataTemplate x:Key="VolumeCardTemplate" x:DataType="models:VolumeEntity">
+			<Border Background="#0A1118" CornerRadius="6" Margin="0,0,0,10"
+                    BorderBrush="#2D2D2D" BorderThickness="1"
+                    Cursor="Hand"
+                    DragDrop.AllowDrop="True"
+                    PointerPressed="VolumeCard_PointerPressed"
+                    PointerMoved="VolumeCard_PointerMoved"
+                    PointerReleased="VolumeCard_PointerReleased"
+                    DragDrop.DragEnter="VolumeCard_DragEnter"
+                    DragDrop.DragLeave="VolumeCard_DragLeave"
+                    DragDrop.DragOver="VolumeCard_DragOver"
+                    DragDrop.Drop="VolumeCard_Drop">
+				<Border.ContextMenu>
+					<ContextMenu>
+						<MenuItem Header="📂 Open Drive in Explorer" Click="VolumeContext_OpenExplorer_Click"/>
+						<Separator/>
+						<MenuItem Header="🏷 Quick Role">
+							<MenuItem Header="MASTER RAID" Tag="MASTER RAID" Click="VolumeContext_SetRole_Click"/>
+							<MenuItem Header="BACKUP B" Tag="BACKUP B" Click="VolumeContext_SetRole_Click"/>
+							<MenuItem Header="SHUTTLE" Tag="SHUTTLE" Click="VolumeContext_SetRole_Click"/>
+							<MenuItem Header="CAMERA CARD" Tag="CAMERA CARD" Click="VolumeContext_SetRole_Click"/>
+							<MenuItem Header="EDITORIAL" Tag="EDITORIAL" Click="VolumeContext_SetRole_Click"/>
+							<MenuItem Header="CLIENT" Tag="CLIENT" Click="VolumeContext_SetRole_Click"/>
+							<Separator/>
+							<MenuItem Header="✕ Clear Role" Tag="" Click="VolumeContext_SetRole_Click"/>
+						</MenuItem>
+						<MenuItem Header="🎨 Gaff Tape Color">
+							<MenuItem Header="🟡 Gold (Master)" Tag="#EAB308" Click="VolumeContext_SetTape_Click"/>
+							<MenuItem Header="🔵 Blue (Backup)" Tag="#3B82F6" Click="VolumeContext_SetTape_Click"/>
+							<MenuItem Header="🟢 Green (Shuttle)" Tag="#10B981" Click="VolumeContext_SetTape_Click"/>
+							<MenuItem Header="🔴 Red (Camera Card)" Tag="#EF4444" Click="VolumeContext_SetTape_Click"/>
+							<MenuItem Header="🟣 Purple (Client)" Tag="#A855F7" Click="VolumeContext_SetTape_Click"/>
+							<MenuItem Header="🟠 Orange (Editorial)" Tag="#F97316" Click="VolumeContext_SetTape_Click"/>
+							<Separator/>
+							<MenuItem Header="✕ Clear Gaff Tape" Tag="" Click="VolumeContext_SetTape_Click"/>
+						</MenuItem>
+					</ContextMenu>
+				</Border.ContextMenu>
+
+				<Grid ColumnDefinitions="6, *">
+					<!-- Physical Gaff Tape Accent Stripe -->
+					<Border Grid.Column="0" Background="{Binding EffectiveTapeColor}" CornerRadius="5,0,0,5"/>
+
+					<!-- Card Content -->
+					<StackPanel Grid.Column="1" Spacing="7" Margin="11,10,12,10">
+						<Grid ColumnDefinitions="Auto, Auto, *, Auto">
+							<TextBlock Grid.Column="0" Text="⋮⋮" FontSize="13" Foreground="#52525B" VerticalAlignment="Center" Margin="0,0,7,0"/>
+							<TextBlock Grid.Column="1" Text="{Binding LastKnownLetter}" FontSize="17" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,9,0"/>
+
+							<StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Center">
+								<TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
+								<TextBlock Text="{Binding HardwareSubtext}" FontSize="10" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
+							</StackPanel>
+
+							<StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="6,0,0,0">
+								<Border IsVisible="{Binding IsVirtualDrive}" Background="#0C1F33" BorderBrush="#1D4ED8" BorderThickness="1" CornerRadius="4" Padding="5,2" VerticalAlignment="Center">
+									<TextBlock Text="☁" FontSize="10" Foreground="#9EC3E8" ToolTip.Tip="Virtual / Cloud Drive"/>
+								</Border>
+
+								<Button Content="✎" ToolTip.Tip="Edit nickname &amp; Gaff Tape color"
+                                        Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleEditVolumeLabelCommand}"
+                                        CommandParameter="{Binding}"
+                                        Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1"
+                                        CornerRadius="4" Padding="6,3" FontSize="11"/>
+
+								<Border IsVisible="{Binding IsBusyInTransfer}" Background="#291E09" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="4" Padding="6,3" VerticalAlignment="Center">
+									<TextBlock Text="🔒 BUSY" FontSize="10" FontWeight="Bold" Foreground="#FBBF24"/>
+								</Border>
+
+								<Button Content="⏏" ToolTip.Tip="Safely remove hardware &amp; take volume offline"
+                                        IsVisible="{Binding CanEject}"
+                                        Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EjectVolumeCommand}"
+                                        CommandParameter="{Binding}"
+                                        Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
+                                        CornerRadius="4" Padding="7,3" FontSize="11" FontWeight="Bold"/>
+							</StackPanel>
+						</Grid>
+
+						<!-- Automatic Project Highlight & Quick Role Chips -->
+						<WrapPanel Orientation="Horizontal">
+							<Border IsVisible="{Binding IsUsedInActiveProject}" Background="#211B0D" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,6,2">
+								<TextBlock Text="{Binding ProjectUsageBadge}" FontSize="9" FontWeight="Bold" Foreground="#DFCA9B"/>
+							</Border>
+							<Border IsVisible="{Binding HasRoleTag}" Background="#101E2E" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,6,2">
+								<TextBlock Text="{Binding RoleTag}" FontSize="9" FontWeight="Bold" Foreground="#93C5FD"/>
+							</Border>
+						</WrapPanel>
+
+						<!-- Inline Nickname + 1-Click Gaff Tape Swatches -->
+						<StackPanel IsVisible="{Binding IsEditingLabel}" Spacing="6" Margin="0,2,0,2">
+							<Grid ColumnDefinitions="*, Auto">
+								<TextBox Grid.Column="0" Text="{Binding CustomLabel}" PlaceholderText="Nickname (e.g., Samsung T7 #01)" FontSize="11" Padding="6,4" Background="#05080C" Foreground="White" BorderBrush="#DFCA9B" Margin="0,0,6,0"/>
+								<Button Grid.Column="1" Content="Save"
+                                        Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).SaveVolumeLabelCommand}"
+                                        CommandParameter="{Binding}"
+                                        Background="#DFCA9B" Foreground="Black" FontSize="11" FontWeight="Bold" Padding="10,4" CornerRadius="4"/>
+							</Grid>
+
+							<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+								<TextBlock Text="Tape:" FontSize="10" Foreground="#71717A" VerticalAlignment="Center"/>
+								<Button Width="18" Height="18" CornerRadius="9" Background="#EAB308" Padding="0" Tag="#EAB308" Click="TapeSwatch_Click" ToolTip.Tip="Gold Tape (Master)"/>
+								<Button Width="18" Height="18" CornerRadius="9" Background="#3B82F6" Padding="0" Tag="#3B82F6" Click="TapeSwatch_Click" ToolTip.Tip="Blue Tape (Backup)"/>
+								<Button Width="18" Height="18" CornerRadius="9" Background="#10B981" Padding="0" Tag="#10B981" Click="TapeSwatch_Click" ToolTip.Tip="Green Tape (Shuttle)"/>
+								<Button Width="18" Height="18" CornerRadius="9" Background="#EF4444" Padding="0" Tag="#EF4444" Click="TapeSwatch_Click" ToolTip.Tip="Red Tape (Camera Card)"/>
+								<Button Width="18" Height="18" CornerRadius="9" Background="#A855F7" Padding="0" Tag="#A855F7" Click="TapeSwatch_Click" ToolTip.Tip="Purple Tape (Client)"/>
+								<Button Width="18" Height="18" CornerRadius="9" Background="#F97316" Padding="0" Tag="#F97316" Click="TapeSwatch_Click" ToolTip.Tip="Orange Tape (Editorial)"/>
+								<Button Content="✕" FontSize="9" Padding="5,2" Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Tag="" Click="TapeSwatch_Click" ToolTip.Tip="Clear Gaff Tape"/>
+							</StackPanel>
+						</StackPanel>
+
+						<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="4" Foreground="#DFCA9B" Background="#05080C" CornerRadius="2"/>
+						<TextBlock Text="{Binding StorageText}" FontSize="10" Foreground="#71717A" HorizontalAlignment="Right"/>
+					</StackPanel>
+				</Grid>
+			</Border>
+		</DataTemplate>
+
 		<!-- Reusable Sync Profile Card Template used in both Project & Global sections -->
 		<DataTemplate x:Key="SyncProfileCardTemplate" x:DataType="models:SyncProfile">
 			<Border Background="#05080C" CornerRadius="8" Padding="18" Margin="0,0,0,12" BorderBrush="#2A2A2A" BorderThickness="1">
@@ -180,76 +298,26 @@
 				<Border Grid.Column="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="0,0,1,0" Padding="15">
 					<Grid RowDefinitions="Auto, Auto, Auto, *">
 						<TextBlock Grid.Row="0" Text="{Binding HardwareStatus}" FontSize="12" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" Margin="0,0,0,4"/>
-						<TextBlock Grid.Row="1" Text="Drag drives to reorder or drop into Sync Profile" FontSize="10" Foreground="#71717A" Margin="0,0,0,12"/>
+						<TextBlock Grid.Row="1" Text="Drag to reorder/drop • Right-click for Role &amp; Gaff Tape" FontSize="10" Foreground="#71717A" Margin="0,0,0,12"/>
 
 						<Border Grid.Row="2" IsVisible="{Binding HasHardwareBannerMessage}" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="10,6" Margin="0,0,0,10">
 							<TextBlock Text="{Binding HardwareBannerMessage}" FontSize="11" Foreground="#9EC3E8" TextWrapping="Wrap"/>
 						</Border>
 
 						<ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled">
-							<ItemsControl ItemsSource="{Binding ActiveVolumes}">
-								<ItemsControl.ItemTemplate>
-									<DataTemplate x:DataType="models:VolumeEntity">
-										<Border Background="#0A1118" CornerRadius="6" Padding="12" Margin="0,0,0,10"
-                                                BorderBrush="#2D2D2D" BorderThickness="1"
-                                                Cursor="Hand"
-                                                DragDrop.AllowDrop="True"
-                                                PointerPressed="VolumeCard_PointerPressed"
-                                                PointerMoved="VolumeCard_PointerMoved"
-                                                PointerReleased="VolumeCard_PointerReleased"
-                                                DragDrop.DragEnter="VolumeCard_DragEnter"
-                                                DragDrop.DragLeave="VolumeCard_DragLeave"
-                                                DragDrop.DragOver="VolumeCard_DragOver"
-                                                DragDrop.Drop="VolumeCard_Drop">
-											<StackPanel Spacing="8">
-												<Grid ColumnDefinitions="Auto, Auto, *, Auto">
-													<TextBlock Grid.Column="0" Text="⋮⋮" FontSize="13" Foreground="#52525B" VerticalAlignment="Center" Margin="0,0,8,0"/>
-													<TextBlock Grid.Column="1" Text="{Binding LastKnownLetter}" FontSize="17" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,10,0"/>
+							<StackPanel Spacing="6">
+								<!-- SMART GROUP 1: DRIVES USED IN ACTIVE PROJECT -->
+								<StackPanel IsVisible="{Binding HasProjectVolumes}" Spacing="6" Margin="0,0,0,8">
+									<TextBlock Text="★ ACTIVE PROJECT DRIVES" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2" Margin="2,0,0,2"/>
+									<ItemsControl ItemsSource="{Binding ProjectVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
+								</StackPanel>
 
-													<StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Center">
-														<TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
-														<TextBlock Text="{Binding HardwareSubtext}" FontSize="10" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
-													</StackPanel>
-
-													<StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="6,0,0,0">
-														<Border IsVisible="{Binding IsVirtualDrive}" Background="#0C1F33" BorderBrush="#1D4ED8" BorderThickness="1" CornerRadius="4" Padding="5,2" VerticalAlignment="Center">
-															<TextBlock Text="☁" FontSize="10" Foreground="#9EC3E8" ToolTip.Tip="Virtual / Cloud Drive"/>
-														</Border>
-
-														<Button Content="✎" ToolTip.Tip="Set custom drive nickname"
-                                                                Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleEditVolumeLabelCommand}"
-                                                                CommandParameter="{Binding}"
-                                                                Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1"
-                                                                CornerRadius="4" Padding="6,3" FontSize="11"/>
-
-														<Border IsVisible="{Binding IsBusyInTransfer}" Background="#291E09" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="4" Padding="6,3" VerticalAlignment="Center">
-															<TextBlock Text="🔒 BUSY" FontSize="10" FontWeight="Bold" Foreground="#FBBF24"/>
-														</Border>
-
-														<Button Content="⏏" ToolTip.Tip="Safely remove hardware &amp; take volume offline"
-                                                                IsVisible="{Binding CanEject}"
-                                                                Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EjectVolumeCommand}"
-                                                                CommandParameter="{Binding}"
-                                                                Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
-                                                                CornerRadius="4" Padding="7,3" FontSize="11" FontWeight="Bold"/>
-													</StackPanel>
-												</Grid>
-
-												<Grid IsVisible="{Binding IsEditingLabel}" ColumnDefinitions="*, Auto" Margin="0,2,0,2">
-													<TextBox Grid.Column="0" Text="{Binding CustomLabel}" PlaceholderText="Nickname (e.g., RAID A)" FontSize="11" Padding="6,4" Background="#05080C" Foreground="White" BorderBrush="#DFCA9B" Margin="0,0,6,0"/>
-													<Button Grid.Column="1" Content="Save"
-                                                            Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).SaveVolumeLabelCommand}"
-                                                            CommandParameter="{Binding}"
-                                                            Background="#DFCA9B" Foreground="Black" FontSize="11" FontWeight="Bold" Padding="10,4" CornerRadius="4"/>
-												</Grid>
-
-												<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="4" Foreground="#DFCA9B" Background="#05080C" CornerRadius="2"/>
-												<TextBlock Text="{Binding StorageText}" FontSize="10" Foreground="#71717A" HorizontalAlignment="Right"/>
-											</StackPanel>
-										</Border>
-									</DataTemplate>
-								</ItemsControl.ItemTemplate>
-							</ItemsControl>
+								<!-- SMART GROUP 2: OTHER MOUNTED DRIVES -->
+								<StackPanel Spacing="6">
+									<TextBlock Text="{Binding OtherVolumesHeader}" FontSize="10" FontWeight="Bold" Foreground="#71717A" LetterSpacing="1.2" Margin="2,0,0,2"/>
+									<ItemsControl ItemsSource="{Binding OtherVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
+								</StackPanel>
+							</StackPanel>
 						</ScrollViewer>
 					</Grid>
 				</Border>

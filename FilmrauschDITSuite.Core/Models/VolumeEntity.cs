@@ -13,10 +13,14 @@ namespace FilmrauschDITSuite.Core.Models
         private string _lastKnownLetter = string.Empty;
         private string _hardwareName = "Local Disk";
         private string _customLabel = string.Empty;
+        private string _roleTag = string.Empty;
+        private string _tapeColorHex = string.Empty;
         private bool _isHidden;
         private int _sortOrder = int.MaxValue;
         private bool _isEjectable;
         private bool _isVirtualDrive;
+        private bool _isUsedInActiveProject;
+        private int _activeProjectUsageCount;
         private double _totalSpaceGb;
         private double _freeSpaceGb;
         private double _usedPercentage;
@@ -79,6 +83,37 @@ namespace FilmrauschDITSuite.Core.Models
             }
         }
 
+        /// <summary>
+        /// Quick role preset chip (e.g., "MASTER RAID", "BACKUP B", "SHUTTLE", "CAMERA CARD").
+        /// </summary>
+        public string RoleTag
+        {
+            get => _roleTag;
+            set
+            {
+                if (SetField(ref _roleTag, value ?? string.Empty))
+                {
+                    OnPropertyChanged(nameof(HasRoleTag));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gaff-tape accent color hex (e.g., "#EAB308", "#3B82F6", "#10B981", "#EF4444", "#A855F7", "#F97316").
+        /// </summary>
+        public string TapeColorHex
+        {
+            get => _tapeColorHex;
+            set
+            {
+                if (SetField(ref _tapeColorHex, value ?? string.Empty))
+                {
+                    OnPropertyChanged(nameof(EffectiveTapeColor));
+                    OnPropertyChanged(nameof(HasTapeColor));
+                }
+            }
+        }
+
         public bool IsHidden
         {
             get => _isHidden;
@@ -117,6 +152,55 @@ namespace FilmrauschDITSuite.Core.Models
 
         [JsonIgnore]
         private string ShortSerial => Serial.Length > 14 ? Serial.Substring(0, 14) : Serial;
+
+        [JsonIgnore]
+        public bool HasRoleTag => !string.IsNullOrWhiteSpace(_roleTag);
+
+        [JsonIgnore]
+        public bool HasTapeColor => !string.IsNullOrWhiteSpace(_tapeColorHex);
+
+        /// <summary>
+        /// Left gaff-tape bar color: custom tape color if set, subtle gold if used in active project, else muted slate.
+        /// </summary>
+        [JsonIgnore]
+        public string EffectiveTapeColor => !string.IsNullOrWhiteSpace(_tapeColorHex)
+            ? _tapeColorHex
+            : (_isUsedInActiveProject ? "#DFCA9B" : "#27272A");
+
+        [JsonIgnore]
+        public bool IsUsedInActiveProject
+        {
+            get => _isUsedInActiveProject;
+            set
+            {
+                if (SetField(ref _isUsedInActiveProject, value))
+                {
+                    OnPropertyChanged(nameof(EffectiveTapeColor));
+                    OnPropertyChanged(nameof(ProjectUsageBadge));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public int ActiveProjectUsageCount
+        {
+            get => _activeProjectUsageCount;
+            set
+            {
+                if (SetField(ref _activeProjectUsageCount, value))
+                {
+                    OnPropertyChanged(nameof(ProjectUsageBadge));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public string ProjectUsageBadge => _activeProjectUsageCount switch
+        {
+            <= 0 => string.Empty,
+            1 => "★ 1 PROFILE",
+            _ => $"★ {_activeProjectUsageCount} PROFILES"
+        };
 
         [JsonIgnore]
         public bool IsSystemDrive

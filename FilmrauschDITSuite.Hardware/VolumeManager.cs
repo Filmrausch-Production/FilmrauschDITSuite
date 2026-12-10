@@ -319,6 +319,27 @@ namespace FilmrauschDITSuite.Hardware
             }
         }
 
+        public void UpdateVolumeAppearance(VolumeEntity volume, string? roleTag, string? tapeColorHex)
+        {
+            if (volume == null) return;
+
+            lock (_dbLock)
+            {
+                if (roleTag != null) volume.RoleTag = roleTag.Trim();
+                if (tapeColorHex != null) volume.TapeColorHex = tapeColorHex.Trim();
+
+                var dbMatch = _savedDatabase.FirstOrDefault(db =>
+                    db.Serial == volume.Serial && db.LastKnownLetter == volume.LastKnownLetter);
+                if (dbMatch != null && !ReferenceEquals(dbMatch, volume))
+                {
+                    if (roleTag != null) dbMatch.RoleTag = volume.RoleTag;
+                    if (tapeColorHex != null) dbMatch.TapeColorHex = volume.TapeColorHex;
+                }
+
+                _stateManager.SaveVolumes(_savedDatabase);
+            }
+        }
+
         public string GetSerialForPath(string? folderPath)
         {
             if (string.IsNullOrWhiteSpace(folderPath)) return string.Empty;

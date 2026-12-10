@@ -208,6 +208,7 @@ namespace FilmrauschDITSuite.UI.Views
                 GhostDriveLetter.Text = vol.LastKnownLetter;
                 GhostDriveName.Text = vol.DisplayName;
                 GhostDriveStorage.Text = vol.StorageText;
+                VolumeDragGhost.BorderBrush = Brush.Parse(vol.HasTapeColor ? vol.TapeColorHex : "#DFCA9B");
                 VolumeDragGhost.IsVisible = true;
                 StartGhostTracking();
             }
@@ -360,6 +361,43 @@ namespace FilmrauschDITSuite.UI.Views
             hybridKey = parts[1];
             driveLetter = parts[2];
             return !string.IsNullOrWhiteSpace(driveLetter);
+        }
+
+        // --- GAFF TAPE SWATCHES & RIGHT-CLICK CONTEXT MENU HANDLERS ---
+        private void TapeSwatch_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is Button { DataContext: VolumeEntity vol, Tag: string hex })
+            {
+                vm.SetVolumeTapeColor(vol, hex);
+            }
+        }
+
+        private void VolumeContext_SetTape_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is MenuItem { DataContext: VolumeEntity vol, Tag: string hex })
+            {
+                vm.SetVolumeTapeColor(vol, hex);
+            }
+        }
+
+        private void VolumeContext_SetRole_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is MenuItem { DataContext: VolumeEntity vol, Tag: string role })
+            {
+                vm.SetVolumeRoleTag(vol, role);
+            }
+        }
+
+        private void VolumeContext_OpenExplorer_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is MenuItem { DataContext: VolumeEntity vol })
+            {
+                vm.OpenFolderInExplorerCommand.Execute(vol.LastKnownLetter);
+            }
         }
 
         private void OnMainWindowClosed(object? sender, EventArgs e)
