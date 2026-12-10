@@ -10,6 +10,7 @@ using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
+using FilmrauschDITSuite.IO.Reporting;
 
 namespace FilmrauschDITSuite.TestRunner
 {
@@ -396,6 +397,80 @@ namespace FilmrauschDITSuite.TestRunner
                     Assert(await edgeEngine.ExecuteSyncPlanAsync(edgeProfile, edgePlan), "Dual-edit & folder-move sync failed.");
                     Assert(Directory.Exists(Path.Combine(pB, "Day01_Approved")) && !Directory.Exists(Path.Combine(pB, "Day01_Raw")), "Whole-folder Directory.Move failed on Peer B!");
                     Assert(File.Exists(Path.Combine(pC, "Day01_Approved", "sidecar2.xml")), "Whole-folder Directory.Move failed on Peer C!");
+                }
+                Console.WriteLine("PASS");
+
+                // TEST 10: Persistent Transfer History Ledger + Daily PDF & CSV Exporter
+                Console.Write("[10/10] Verifying Transfer History Ledger + QuestPDF Daily Report & CSV export... ");
+                {
+                    var sm = new StateManager();
+                    string repA = Path.Combine(testRoot, "Rep_PeerA");
+                    string repB = Path.Combine(testRoot, "Rep_PeerB");
+                    Directory.CreateDirectory(repA);
+                    Directory.CreateDirectory(repB);
+                    File.WriteAllText(Path.Combine(repA, "A001_C001.MXF"), "simulated mxf media payload for pdf report");
+
+                    var repProfile = new SyncProfile
+                    {
+                        Name = "Daily Report Test Sync",
+                        PeerFolders = new List<string> { repA, repB },
+                        VerificationMode = "xxHash64 (Ultra-Fast Camera Standard)"
+                    };
+
+                    var audit = new TransferRecord
+                    {
+                        JobName = "Daily Report Test Sync",
+                        ProjectId = "test-proj-pdf",
+                        ProjectName = "Filmrausch Feature",
+                        ShootDayNumber = 4,
+                        ShootDayDateIso = "2026-12-10",
+                        ProductionCompany = "Filmrausch Production",
+                        Director = "Max Mustermann",
+                        Cinematographer = "Jane DoP",
+                        DitOperator = "Shiva Rauch"
+                    };
+
+                    var repEngine = new MultiFolderSyncEngine();
+                    Assert(await repEngine.ExecuteSyncPlanAsync(repProfile, null, null, default, null, audit), "Report test sync failed.");
+                    Assert(audit.FilesCopied == 1 && audit.Files.Count == 1 && !string.IsNullOrEmpty(audit.Files[0].HashValue), "Audit record did not capture copied file + xxHash64!");
+
+                    sm.SaveTransferRecord(audit);
+                    try
+                    {
+                        var loaded = sm.LoadTransferRecords("test-proj-pdf");
+                        Assert(loaded.Any(r => r.RecordId == audit.RecordId), "Saved TransferRecord was not reloaded from History ledger!");
+
+                        var exporter = new DailyReportExporter();
+                        string pdfPath = Path.Combine(testRoot, "DailyReport.pdf");
+                        string csvPath = Path.Combine(testRoot, "DailyReport.csv");
+
+                        exporter.ExportDailyPdf(loaded, new DailyReportOptions
+                        {
+                            ProjectName = audit.ProjectName,
+                            ShootDayDisplay = "Day 04",
+                            ShootDateDisplay = "10.12.2026",
+                            ProductionCompany = audit.ProductionCompany,
+                            Director = audit.Director,
+                            Cinematographer = audit.Cinematographer,
+                            DitOperator = audit.DitOperator,
+                            IncludeFileDetails = true,
+                            IncludeFourFrameStrips = false
+                        }, pdfPath);
+
+                        exporter.ExportCsv(loaded, csvPath);
+
+                        Assert(File.Exists(pdfPath) && new FileInfo(pdfPath).Length > 1500, "Generated PDF report is missing or unexpectedly small.");
+                        byte[] pdfHeader = new byte[5];
+                        using (var fs = File.OpenRead(pdfPath)) fs.ReadExactly(pdfHeader, 0, 5);
+                        Assert(System.Text.Encoding.ASCII.GetString(pdfHeader) == "%PDF-", "Generated PDF does not start with valid %PDF- signature!");
+
+                        string csvText = File.ReadAllText(csvPath);
+                        Assert(csvText.Contains("A001_C001.MXF") && csvText.Contains(audit.Files[0].HashValue), "Generated CSV missing expected filename or checksum!");
+                    }
+                    finally
+                    {
+                        sm.DeleteTransferRecord(audit.RecordId);
+                    }
                 }
                 Console.WriteLine("PASS");
                 if (!ciMode)

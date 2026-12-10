@@ -16,7 +16,7 @@ namespace FilmrauschDITSuite.IO.MHL
             MaxCharactersFromEntities = 1024
         };
 
-        public void GenerateReceipt(string destinationRoot, IEnumerable<MhlEntry> entries, string sourceName = "CameraDrive")
+        public string GenerateReceipt(string destinationRoot, IEnumerable<MhlEntry> entries, string sourceName = "CameraDrive")
         {
             string mhlFolder = Path.Combine(destinationRoot, "ascmhl");
             if (!Directory.Exists(mhlFolder))
@@ -57,6 +57,7 @@ namespace FilmrauschDITSuite.IO.MHL
             doc.Save(mhlPath);
 
             UpdateChain(mhlFolder, mhlFileName, sourceName);
+            return mhlPath;
         }
 
         private void UpdateChain(string mhlFolder, string newMhlFileName, string sourceName)

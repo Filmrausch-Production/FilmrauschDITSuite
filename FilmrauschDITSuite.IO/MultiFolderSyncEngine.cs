@@ -400,21 +400,59 @@ namespace FilmrauschDITSuite.IO
             MultiSyncPlan? precomputedPlan,
             IProgress<JobProgress>? progress = null,
             CancellationToken cancellationToken = default,
-            AsyncPauseGate? pauseGate = null)
+            AsyncPauseGate? pauseGate = null,
+            TransferRecord? auditRecord = null)
         {
             var plan = precomputedPlan ?? BuildSyncPlan(profile);
+            if (auditRecord != null)
+            {
+                auditRecord.StartedUtc = DateTime.UtcNow;
+                auditRecord.Locations = plan.OnlinePeers.ToList();
+                auditRecord.VerificationMode = profile.VerificationMode;
+            }
             if (!string.IsNullOrEmpty(plan.ErrorMessage))
             {
                 Console.WriteLine($"[MultiSync] Cannot execute '{profile.Name}': {plan.ErrorMessage}");
+                if (auditRecord != null)
+                {
+                    auditRecord.Status = "Failed";
+                    auditRecord.CompletedUtc = DateTime.UtcNow;
+                }
                 return false;
             }
 
             var tombstones = _stateManager.LoadDeletionTombstones(profile.SyncID);
             var lockedSkipKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // "{peer}|{relPath}"
+            var auditFilesByRel = new Dictionary<string, TransferFileRecord>(StringComparer.OrdinalIgnoreCase);
+
+            TransferFileRecord GetOrCreateAuditFile(string relPath, string actionKind, long size, string srcPath)
+            {
+                string key = $"{actionKind}|{relPath}";
+                if (!auditFilesByRel.TryGetValue(key, out var rec))
+                {
+                    rec = new TransferFileRecord
+                    {
+                        FileName = Path.GetFileName(relPath),
+                        RelativePath = relPath,
+                        ActionKind = actionKind,
+                        SizeBytes = size,
+                        SourcePath = srcPath,
+                        IsVideoClip = IsLikelyVideoExtension(Path.GetExtension(relPath))
+                    };
+                    auditFilesByRel[key] = rec;
+                }
+                return rec;
+            }
 
             if (plan.Actions.Count == 0)
             {
                 SaveUpdatedBaselines(profile, plan.OnlinePeers, lockedSkipKeys);
+                if (auditRecord != null)
+                {
+                    auditRecord.Status = "Completed";
+                    auditRecord.CompletedUtc = DateTime.UtcNow;
+                    auditRecord.DurationSeconds = Math.Max(0, (auditRecord.CompletedUtc - auditRecord.StartedUtc).TotalSeconds);
+                }
                 progress?.Report(new JobProgress
                 {
                     TotalFiles = 0,
@@ -513,6 +551,14 @@ namespace FilmrauschDITSuite.IO
                                     Report(0, 0, "Moving folder:", act.RelativePath, force: true);
                                     Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
                                     Directory.Move(oldDirFull, destFull);
+                                    if (auditRecord != null)
+                                    {
+                                        auditRecord.FilesMoved++;
+                                        var af = GetOrCreateAuditFile(act.RelativePath, "Moved", 0, oldDirFull);
+                                        af.Status = "Folder Moved";
+                                        if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
+                                            af.DestinationPaths.Add(destFull);
+                                    }
                                 }
                                 break;
                             }
@@ -529,6 +575,14 @@ namespace FilmrauschDITSuite.IO
                                     Report(0, 0, "Moving:", act.RelativePath, force: true);
                                     Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
                                     File.Move(oldFull, destFull, overwrite: true);
+                                    if (auditRecord != null)
+                                    {
+                                        auditRecord.FilesMoved++;
+                                        var af = GetOrCreateAuditFile(act.RelativePath, "Moved", act.FileSize, oldFull);
+                                        af.Status = "Moved";
+                                        if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
+                                            af.DestinationPaths.Add(destFull);
+                                    }
                                 }
                                 break;
                             }
@@ -543,6 +597,14 @@ namespace FilmrauschDITSuite.IO
                                         File.SetAttributes(destFull, attrs & ~FileAttributes.ReadOnly);
                                     }
                                     File.Delete(destFull);
+                                    if (auditRecord != null)
+                                    {
+                                        auditRecord.FilesDeleted++;
+                                        var af = GetOrCreateAuditFile(act.RelativePath, "Deleted", act.FileSize, destFull);
+                                        af.Status = "Deleted";
+                                        if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
+                                            af.DestinationPaths.Add(destFull);
+                                    }
                                 }
                                 tombstones[act.RelativePath] = DateTime.UtcNow;
                                 break;
@@ -624,6 +686,20 @@ namespace FilmrauschDITSuite.IO
                                         });
                                     }
 
+                                    if (auditRecord != null)
+                                    {
+                                        string actionLabel = act.Kind == MultiSyncActionKind.UpdateExisting ? "Updated" : "Copied";
+                                        if (act.Kind == MultiSyncActionKind.UpdateExisting) auditRecord.FilesUpdated++;
+                                        else auditRecord.FilesCopied++;
+
+                                        var af = GetOrCreateAuditFile(act.RelativePath, actionLabel, result.BytesTransferred, srcFull);
+                                        af.HashAlgorithm = vMode == VerificationMode.None ? "None" : result.MhlHashFormat;
+                                        af.HashValue = result.HashHex ?? string.Empty;
+                                        af.Status = vMode == VerificationMode.None ? "Copied (Unverified)" : $"Verified ({result.MhlHashFormat})";
+                                        if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
+                                            af.DestinationPaths.Add(destFull);
+                                    }
+
                                     Report(0, 0, verb, fileName, force: true);
                                 }
                                 break;
@@ -637,6 +713,13 @@ namespace FilmrauschDITSuite.IO
                         lockedSkipKeys.Add($"{act.TargetPeerPath}|{act.RelativePath}");
                         if (!string.IsNullOrEmpty(act.SourcePeerPath))
                             lockedSkipKeys.Add($"{act.SourcePeerPath}|{act.RelativePath}");
+                        if (auditRecord != null)
+                        {
+                            auditRecord.FilesSkippedLocked++;
+                            var af = GetOrCreateAuditFile(act.RelativePath, "SkippedLocked", act.FileSize, destFull);
+                            af.Status = "Skipped (Locked by another app)";
+                            af.ErrorDetail = ioEx.Message;
+                        }
                     }
                 }
 
@@ -644,7 +727,11 @@ namespace FilmrauschDITSuite.IO
                 {
                     if (kv.Value.Count > 0)
                     {
-                        _mhlGenerator.GenerateReceipt(kv.Key, kv.Value, profile.Name);
+                        string mhlPath = _mhlGenerator.GenerateReceipt(kv.Key, kv.Value, profile.Name);
+                        if (auditRecord != null && !string.IsNullOrEmpty(mhlPath))
+                        {
+                            auditRecord.MhlPaths.Add(mhlPath);
+                        }
                     }
                 }
 
@@ -656,6 +743,18 @@ namespace FilmrauschDITSuite.IO
                 _stateManager.SaveDeletionTombstones(profile.SyncID, cleanedTombstones);
 
                 SaveUpdatedBaselines(profile, plan.OnlinePeers, lockedSkipKeys);
+
+                if (auditRecord != null)
+                {
+                    auditRecord.CompletedUtc = DateTime.UtcNow;
+                    auditRecord.DurationSeconds = Math.Max(0.01, activeStopwatch.Elapsed.TotalSeconds);
+                    auditRecord.TotalBytesTransferred = completedFileBytes;
+                    auditRecord.AverageSpeedMBps = auditRecord.DurationSeconds > 0.05 && completedFileBytes > 0
+                        ? (completedFileBytes / 1048576.0) / auditRecord.DurationSeconds
+                        : 0;
+                    auditRecord.Status = auditRecord.FilesSkippedLocked > 0 ? "Partial" : "Completed";
+                    auditRecord.Files = auditFilesByRel.Values.ToList();
+                }
                 return true;
             }
             finally
@@ -664,6 +763,13 @@ namespace FilmrauschDITSuite.IO
                 if (pauseGate != null) pauseGate.PauseStateChanged -= OnPauseStateChanged;
             }
         }
+
+        private static readonly HashSet<string> _videoClipExts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".mxf", ".mov", ".mp4", ".m4v", ".braw", ".r3d", ".ari", ".arx", ".crm", ".mts", ".m2ts", ".avi", ".mkv"
+        };
+
+        private static bool IsLikelyVideoExtension(string ext) => !string.IsNullOrEmpty(ext) && _videoClipExts.Contains(ext);
 
         private ScannerOptions BuildScannerOptionsForProfile(SyncProfile profile, Dictionary<string, FileStateEntity>? cachedBaseline)
         {

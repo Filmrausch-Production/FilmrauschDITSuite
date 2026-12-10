@@ -127,5 +127,74 @@ namespace FilmrauschDITSuite.Core.Engine
         // --- DIT PROJECTS ---
         public void SaveProjects(List<DitProject> projects) => SaveJson("Projects.json", projects);
         public List<DitProject> LoadProjects() => LoadJson<List<DitProject>>("Projects.json") ?? new List<DitProject>();
+
+        // --- PERSISTENT TRANSFER HISTORY LEDGER (FOR REPORTS & DAILY PDF EXPORTS) ---
+        private string GetHistoryDirectory()
+        {
+            string dir = Path.Combine(_dataDirectory, "History");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        public void SaveTransferRecord(TransferRecord record)
+        {
+            if (record == null || string.IsNullOrWhiteSpace(record.RecordId)) return;
+            string dir = GetHistoryDirectory();
+            string stamp = record.StartedUtc.ToString("yyyyMMdd_HHmmss");
+            string fileName = $"{stamp}_{SanitizeIdentifier(record.RecordId)}.json";
+            string targetPath = Path.GetFullPath(Path.Combine(dir, fileName));
+            string tempPath = targetPath + ".tmp";
+
+            var options = new JsonSerializerOptions { WriteIndented = true };
+            string json = JsonSerializer.Serialize(record, options);
+
+            lock (_ioLock)
+            {
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, targetPath, overwrite: true);
+            }
+        }
+
+        public List<TransferRecord> LoadTransferRecords(string? projectId = null)
+        {
+            string dir = GetHistoryDirectory();
+            var records = new List<TransferRecord>();
+
+            lock (_ioLock)
+            {
+                if (!Directory.Exists(dir)) return records;
+                foreach (var file in Directory.GetFiles(dir, "*.json"))
+                {
+                    try
+                    {
+                        var rec = JsonSerializer.Deserialize<TransferRecord>(File.ReadAllText(file));
+                        if (rec == null) continue;
+                        if (projectId == null || string.Equals(rec.ProjectId, projectId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            records.Add(rec);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            return records.OrderByDescending(r => r.StartedUtc).ToList();
+        }
+
+        public bool DeleteTransferRecord(string recordId)
+        {
+            if (string.IsNullOrWhiteSpace(recordId)) return false;
+            string dir = GetHistoryDirectory();
+            string safeId = SanitizeIdentifier(recordId);
+
+            lock (_ioLock)
+            {
+                foreach (var file in Directory.GetFiles(dir, $"*_{safeId}.json"))
+                {
+                    try { File.Delete(file); return true; } catch { }
+                }
+            }
+            return false;
+        }
     }
 }

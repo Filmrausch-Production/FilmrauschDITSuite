@@ -5,6 +5,7 @@ using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
+using FilmrauschDITSuite.IO.Reporting;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -22,6 +23,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly WatchdogManager _watchdogManager;
         private readonly SafeEjector _safeEjector = new();
         private readonly MultiFolderSyncEngine _multiSyncEngine = new();
+        private readonly DailyReportExporter _reportExporter = new();
         private readonly AsyncPauseGate _pauseGate = new();
         private readonly System.Timers.Timer _dateRolloverTimer;
 
@@ -179,6 +181,22 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _settingsGlobalIgnores = string.Empty;
         [ObservableProperty] private string _settingsHeavyExts = string.Empty;
 
+        // --- REPORTS & HISTORY TAB ---
+        private readonly List<TransferRecord> _allTransferRecords = new();
+        [ObservableProperty] private ObservableCollection<TransferRecord> _transferHistory = new();
+        [ObservableProperty] private ObservableCollection<string> _reportDayFilterOptions = new() { "All Shoot Days" };
+        [ObservableProperty] private string _selectedReportDayFilter = "All Shoot Days";
+        [ObservableProperty] private bool _reportIncludeGlobalRuns = true;
+        [ObservableProperty] private bool _reportIncludeFileDetails = true;
+        [ObservableProperty] private bool _reportIncludeFourFrameStrips = true;
+        [ObservableProperty] private bool _isExportingReport = false;
+        [ObservableProperty] private bool _hasNoTransferHistory = true;
+        [ObservableProperty] private string _reportsStatusMessage = string.Empty;
+        [ObservableProperty] private bool _hasReportsStatusMessage = false;
+        [ObservableProperty] private string _reportsSummaryStats = "0 transfers • 0 B";
+        [ObservableProperty] private TransferRecord? _selectedHistoryRecord;
+        [ObservableProperty] private bool _hasSelectedHistoryRecord = false;
+
         public MainWindowViewModel()
         {
             _pipelineManager = new PipelineManager();
@@ -247,6 +265,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             LoadSavedProfiles();
             RemapSavedProfilesToActiveVolumes();
             RebuildFilteredProfileLists();
+            ReloadTransferHistory();
             Task.Run(ProcessPipelineAsync);
         }
 
@@ -319,6 +338,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             CheckActiveProjectDateRollover();
             RebuildFilteredProfileLists();
+            ReloadTransferHistory();
         }
 
         partial void OnActiveShootDayNumberChanged(decimal? value)
@@ -636,6 +656,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OnHardwareVolumesChanged();
             CheckActiveProjectDateRollover();
             RebuildFilteredProfileLists();
+            ReloadTransferHistory();
 
             if (IsDryRunPreviewOpen && ActiveDryRunProfile != null && !IsAnalyzingDryRun)
             {
@@ -1409,6 +1430,29 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     string? suppressedProfileId = job.MultiPeerProfile?.SyncID;
                     _watchdogManager.SetSyncSuppression(suppressedProfileId, true);
 
+                    var ownerProj = !string.IsNullOrEmpty(job.ProjectId)
+                        ? Projects.FirstOrDefault(p => string.Equals(p.ProjectId, job.ProjectId, StringComparison.OrdinalIgnoreCase))
+                        : null;
+
+                    var auditRecord = new TransferRecord
+                    {
+                        JobType = job.MultiPeerProfile != null ? "Multi-Folder Sync" : "Offload",
+                        JobName = job.Name,
+                        ProfileId = job.MultiPeerProfile?.SyncID ?? string.Empty,
+                        ProjectId = ownerProj?.ProjectId ?? string.Empty,
+                        ProjectName = ownerProj?.Name ?? "Global",
+                        ShootDayNumber = ownerProj?.ShootDayNumber ?? 0,
+                        ShootDayDateIso = ownerProj?.ActiveShootDayDateIso ?? DateTime.Now.ToString("yyyy-MM-dd"),
+                        ProductionCompany = ownerProj?.ProductionCompany ?? string.Empty,
+                        Client = ownerProj?.Client ?? string.Empty,
+                        Director = ownerProj?.Director ?? string.Empty,
+                        Cinematographer = ownerProj?.Cinematographer ?? string.Empty,
+                        DitOperator = !string.IsNullOrWhiteSpace(ownerProj?.DitOperator) ? ownerProj.DitOperator : OperatorName,
+                        CustomLogoPath = ownerProj?.CustomLogoPath ?? string.Empty,
+                        VerificationMode = job.VerificationMode,
+                        StartedUtc = DateTime.UtcNow
+                    };
+
                     try
                     {
                         if (job.MultiPeerProfile != null)
@@ -1418,22 +1462,33 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                 job.PrecomputedPlan,
                                 progress,
                                 cts.Token,
-                                _pauseGate);
+                                _pauseGate,
+                                auditRecord);
                             job.Status = ok ? SyncJobStatus.Completed : SyncJobStatus.Failed;
+                            if (!ok) auditRecord.Status = "Failed";
                         }
                         else
                         {
                             await syncController.ExecuteJobAsync(job, progress, cts.Token, _pauseGate);
+                            auditRecord.Status = job.Status == SyncJobStatus.Completed ? "Completed" : "Failed";
+                            auditRecord.CompletedUtc = DateTime.UtcNow;
+                            auditRecord.DurationSeconds = Math.Max(0, (auditRecord.CompletedUtc - auditRecord.StartedUtc).TotalSeconds);
                         }
                     }
                     catch (OperationCanceledException)
                     {
                         job.Status = SyncJobStatus.Cancelled;
+                        auditRecord.Status = "Cancelled";
+                        auditRecord.CompletedUtc = DateTime.UtcNow;
+                        auditRecord.DurationSeconds = Math.Max(0, (auditRecord.CompletedUtc - auditRecord.StartedUtc).TotalSeconds);
                     }
                     catch (Exception ex)
                     {
                         Console.WriteLine($"[Pipeline Error] {ex.Message}");
                         job.Status = SyncJobStatus.Failed;
+                        auditRecord.Status = "Failed";
+                        auditRecord.CompletedUtc = DateTime.UtcNow;
+                        auditRecord.DurationSeconds = Math.Max(0, (auditRecord.CompletedUtc - auditRecord.StartedUtc).TotalSeconds);
                     }
                     finally
                     {
@@ -1450,6 +1505,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         }
                         else
                         {
+                            try { _stateManager.SaveTransferRecord(auditRecord); } catch { }
                             _pipelineManager.ClearCurrentJob();
                         }
                     }
@@ -1464,6 +1520,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         CurrentActiveFile = "";
                         RefreshPipelineUI();
                         UpdateVolumeBusyLocks();
+                        ReloadTransferHistory();
                     });
                 }
                 else
@@ -1532,6 +1589,213 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             HardwareBannerMessage = message;
             HasHardwareBannerMessage = !string.IsNullOrWhiteSpace(message);
+        }
+
+        // --- REPORTS & HISTORY LOGIC ---
+
+        partial void OnSelectedReportDayFilterChanged(string value) => ApplyTransferHistoryFilter();
+        partial void OnReportIncludeGlobalRunsChanged(bool value) => ReloadTransferHistory();
+        partial void OnSelectedHistoryRecordChanged(TransferRecord? value) => HasSelectedHistoryRecord = value != null;
+
+        [RelayCommand]
+        private void ReloadTransferHistory()
+        {
+            var all = _stateManager.LoadTransferRecords(projectId: null);
+            string? activeId = ActiveProject?.ProjectId;
+
+            _allTransferRecords.Clear();
+            foreach (var rec in all)
+            {
+                bool matchesActive = !string.IsNullOrEmpty(activeId) &&
+                                     string.Equals(rec.ProjectId, activeId, StringComparison.OrdinalIgnoreCase);
+                bool isGlobal = string.IsNullOrEmpty(rec.ProjectId);
+
+                if (matchesActive || (ReportIncludeGlobalRuns && isGlobal))
+                {
+                    _allTransferRecords.Add(rec);
+                }
+            }
+
+            string prevFilter = SelectedReportDayFilter;
+            var dayKeys = _allTransferRecords
+                .Select(r => r.ShootDayFilterKey)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            ReportDayFilterOptions.Clear();
+            ReportDayFilterOptions.Add("All Shoot Days");
+            foreach (var dk in dayKeys) ReportDayFilterOptions.Add(dk);
+
+            SelectedReportDayFilter = ReportDayFilterOptions.Contains(prevFilter)
+                ? prevFilter
+                : "All Shoot Days";
+
+            ApplyTransferHistoryFilter();
+        }
+
+        private void ApplyTransferHistoryFilter()
+        {
+            TransferHistory.Clear();
+            IEnumerable<TransferRecord> query = _allTransferRecords;
+            if (!string.IsNullOrWhiteSpace(SelectedReportDayFilter) && SelectedReportDayFilter != "All Shoot Days")
+            {
+                query = query.Where(r => string.Equals(r.ShootDayFilterKey, SelectedReportDayFilter, StringComparison.OrdinalIgnoreCase));
+            }
+
+            foreach (var rec in query)
+            {
+                TransferHistory.Add(rec);
+            }
+
+            HasNoTransferHistory = TransferHistory.Count == 0;
+            long totalBytes = TransferHistory.Sum(r => r.TotalBytesTransferred);
+            int totalFiles = TransferHistory.Sum(r => r.FilesCopied + r.FilesUpdated);
+            ReportsSummaryStats = $"{TransferHistory.Count} transfer(s) • {totalFiles} file(s) verified • {TransferFileRecord.FormatBytes(totalBytes)}";
+
+            if (SelectedHistoryRecord != null && !TransferHistory.Contains(SelectedHistoryRecord))
+            {
+                SelectedHistoryRecord = TransferHistory.FirstOrDefault();
+            }
+            else if (SelectedHistoryRecord == null && TransferHistory.Count > 0)
+            {
+                SelectedHistoryRecord = TransferHistory[0];
+            }
+        }
+
+        [RelayCommand]
+        private void SelectAllReportRuns()
+        {
+            foreach (var r in TransferHistory) r.IsSelected = true;
+        }
+
+        [RelayCommand]
+        private void SelectNoneReportRuns()
+        {
+            foreach (var r in TransferHistory) r.IsSelected = false;
+        }
+
+        [RelayCommand]
+        private void InspectHistoryRecord(TransferRecord? record)
+        {
+            SelectedHistoryRecord = record;
+        }
+
+        [RelayCommand]
+        private void DeleteHistoryRecord(TransferRecord? record)
+        {
+            if (record == null) return;
+            if (_stateManager.DeleteTransferRecord(record.RecordId))
+            {
+                ReloadTransferHistory();
+                ShowReportsBanner($"Removed transfer log '{record.JobName}' from history.");
+            }
+        }
+
+        [RelayCommand]
+        private void DismissReportsBanner()
+        {
+            HasReportsStatusMessage = false;
+            ReportsStatusMessage = string.Empty;
+        }
+
+        private void ShowReportsBanner(string message)
+        {
+            ReportsStatusMessage = message;
+            HasReportsStatusMessage = !string.IsNullOrWhiteSpace(message);
+        }
+
+        public string BuildDefaultReportBaseName()
+        {
+            string proj = string.IsNullOrWhiteSpace(ActiveProject?.Name) ? "Filmrausch" : ActiveProject.Name;
+            string safeProj = new string(proj.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray()).Replace(' ', '_');
+            string day = ActiveProject != null ? $"Day{ActiveProject.ShootDayNumber:D2}_{ActiveProject.ActiveShootDayDateIso}" : DateTime.Now.ToString("yyyy-MM-dd");
+            return $"{safeProj}_{day}_DIT_Report";
+        }
+
+        public async Task ExportDailyPdfToPathAsync(string outputPdfPath)
+        {
+            var selected = TransferHistory.Where(r => r.IsSelected).ToList();
+            if (selected.Count == 0)
+            {
+                ShowReportsBanner("Select at least one transfer run to include in the PDF report.");
+                return;
+            }
+
+            IsExportingReport = true;
+            ShowReportsBanner(ReportIncludeFourFrameStrips
+                ? $"Generating Daily PDF Report with 4-frame contact strips ({selected.Count} run(s))..."
+                : $"Generating Daily PDF Report ({selected.Count} run(s))...");
+
+            try
+            {
+                var proj = ActiveProject;
+                var opts = new DailyReportOptions
+                {
+                    ProjectName = proj?.Name ?? selected[0].ProjectName,
+                    ShootDayDisplay = proj?.ShootDayDisplay ?? selected[0].ShootDayLabel,
+                    ShootDateDisplay = proj?.ActiveShootDayDateDisplay ?? selected[0].DateDisplay,
+                    ProductionCompany = proj?.ProductionCompany ?? selected[0].ProductionCompany,
+                    Client = proj?.Client ?? selected[0].Client,
+                    Director = proj?.Director ?? selected[0].Director,
+                    Cinematographer = proj?.Cinematographer ?? selected[0].Cinematographer,
+                    DitOperator = !string.IsNullOrWhiteSpace(proj?.DitOperator) ? proj.DitOperator : OperatorName,
+                    CustomLogoPath = proj?.CustomLogoPath ?? selected[0].CustomLogoPath,
+                    IncludeFileDetails = ReportIncludeFileDetails,
+                    IncludeFourFrameStrips = ReportIncludeFourFrameStrips
+                };
+
+                string writtenPath = await Task.Run(() => _reportExporter.ExportDailyPdf(selected, opts, outputPdfPath));
+                ShowReportsBanner($"Exported Daily PDF Report: {Path.GetFileName(writtenPath)}");
+                OpenFileWithDefaultApp(writtenPath);
+            }
+            catch (Exception ex)
+            {
+                ShowReportsBanner($"PDF export failed: {ex.Message}");
+            }
+            finally
+            {
+                IsExportingReport = false;
+            }
+        }
+
+        public async Task ExportCsvToPathAsync(string outputCsvPath)
+        {
+            var selected = TransferHistory.Where(r => r.IsSelected).ToList();
+            if (selected.Count == 0)
+            {
+                ShowReportsBanner("Select at least one transfer run to include in the CSV export.");
+                return;
+            }
+
+            IsExportingReport = true;
+            try
+            {
+                string writtenPath = await Task.Run(() => _reportExporter.ExportCsv(selected, outputCsvPath));
+                ShowReportsBanner($"Exported CSV Transfer Ledger: {Path.GetFileName(writtenPath)}");
+                OpenFolderInExplorer(Path.GetDirectoryName(writtenPath));
+            }
+            catch (Exception ex)
+            {
+                ShowReportsBanner($"CSV export failed: {ex.Message}");
+            }
+            finally
+            {
+                IsExportingReport = false;
+            }
+        }
+
+        private static void OpenFileWithDefaultApp(string filePath)
+        {
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = filePath,
+                    UseShellExecute = true
+                };
+                System.Diagnostics.Process.Start(psi);
+            }
+            catch { }
         }
 
         private string MatchVerificationOption(string? saved)

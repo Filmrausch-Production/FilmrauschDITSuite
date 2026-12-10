@@ -120,6 +120,55 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        // --- DAILY PDF & CSV REPORT SAVE PICKERS ---
+        private async void ExportDailyPdf_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Daily DIT PDF Report",
+                SuggestedFileName = vm.BuildDefaultReportBaseName() + ".pdf",
+                DefaultExtension = "pdf",
+                FileTypeChoices = new[]
+                {
+                    new FilePickerFileType("PDF Document") { Patterns = new[] { "*.pdf" } }
+                }
+            });
+
+            string? path = file?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                await vm.ExportDailyPdfToPathAsync(path);
+            }
+        }
+
+        private async void ExportDailyCsv_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Transfer Ledger CSV",
+                SuggestedFileName = vm.BuildDefaultReportBaseName() + ".csv",
+                DefaultExtension = "csv",
+                FileTypeChoices = new[]
+                {
+                    new FilePickerFileType("CSV Spreadsheet") { Patterns = new[] { "*.csv" } }
+                }
+            });
+
+            string? path = file?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                await vm.ExportCsvToPathAsync(path);
+            }
+        }
+
         // --- FLOATING DRAG GHOST POSITIONING (60 FPS OS CURSOR TRACKING + DRAGOVER FALLBACK) ---
         private void StartGhostTracking()
         {
