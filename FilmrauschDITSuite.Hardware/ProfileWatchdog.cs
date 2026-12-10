@@ -6,6 +6,12 @@ using System.Linq;
 
 namespace FilmrauschDITSuite.Hardware
 {
+    public enum WatchdogTriggerReason
+    {
+        FileChanged,
+        OfflineFolderCameOnline
+    }
+
     public class ProfileWatchdog : IDisposable
     {
         private static readonly HashSet<string> IgnoredSegments = new(StringComparer.OrdinalIgnoreCase)
@@ -31,6 +37,7 @@ namespace FilmrauschDITSuite.Hardware
         private readonly object _lock = new();
         private readonly string[] _customIgnorePatterns;
         private List<string> _configuredPeerPaths;
+        private WatchdogTriggerReason _pendingTriggerReason = WatchdogTriggerReason.FileChanged;
         private bool _disposed;
         private long _suppressedUntilTick;
         private volatile bool _isSuppressed;
@@ -48,6 +55,7 @@ namespace FilmrauschDITSuite.Hardware
         public bool IsHealthy => _configuredPeerPaths.Count > 0;
 
         public event Action<string>? SyncTriggered;
+        public event Action<string, WatchdogTriggerReason>? SyncTriggeredWithReason;
 
         public ProfileWatchdog(string profileId, IEnumerable<string> peerPaths, IEnumerable<string>? customIgnorePatterns = null)
         {
@@ -58,10 +66,17 @@ namespace FilmrauschDITSuite.Hardware
             _debounceTimer = new System.Timers.Timer(5000) { AutoReset = false };
             _debounceTimer.Elapsed += (_, _) =>
             {
-                if (!_disposed && !_isSuppressed && Environment.TickCount64 >= _suppressedUntilTick)
+                WatchdogTriggerReason reason;
+                lock (_lock)
                 {
-                    SyncTriggered?.Invoke(ProfileId);
+                    if (_disposed || _isSuppressed || Environment.TickCount64 < _suppressedUntilTick)
+                        return;
+                    reason = _pendingTriggerReason;
+                    _pendingTriggerReason = WatchdogTriggerReason.FileChanged;
                 }
+
+                SyncTriggered?.Invoke(ProfileId);
+                SyncTriggeredWithReason?.Invoke(ProfileId, reason);
             };
 
             // Initial attach to currently online folders (do not trigger auto-sync on initial arming)
@@ -139,6 +154,7 @@ namespace FilmrauschDITSuite.Hardware
 
                 if (newlyCameOnline && onlineCount >= 2 && !_isSuppressed && Environment.TickCount64 >= _suppressedUntilTick)
                 {
+                    _pendingTriggerReason = WatchdogTriggerReason.OfflineFolderCameOnline;
                     _debounceTimer.Stop();
                     _debounceTimer.Interval = Math.Max(250, triggerDelayMs);
                     _debounceTimer.Start();

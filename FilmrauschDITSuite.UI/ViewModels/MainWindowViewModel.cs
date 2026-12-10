@@ -200,12 +200,37 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 Dispatcher.UIThread.Post(OnHardwareVolumesChanged);
             };
 
-            _watchdogManager.OnAutoSyncTriggered += profileId =>
+            _watchdogManager.OnAutoSyncTriggeredWithReason += (profileId, reason) =>
             {
-                Dispatcher.UIThread.Post(() =>
+                Dispatcher.UIThread.Post(async () =>
                 {
                     var profile = _allSyncProfiles.FirstOrDefault(p => p.SyncID == profileId);
-                    if (profile != null)
+                    if (profile == null) return;
+
+                    if (reason == WatchdogTriggerReason.OfflineFolderCameOnline)
+                    {
+                        ShowProfilesBanner($"Offline folder came online for '{profile.Name}' — running Dry-Run check...");
+                        var plan = await Task.Run(() => _multiSyncEngine.BuildSyncPlan(profile));
+                        profile.RefreshComputedStatuses();
+
+                        if (plan.CanExecute)
+                        {
+                            ActiveDryRunProfile = profile;
+                            ActiveDryRunPlan = plan;
+                            NavigateTo("Profiles");
+                            ShowProfilesSubView("DryRun");
+                            ShowProfilesBanner($"Offline folder connected for '{profile.Name}' — review changes below and confirm to start sync.");
+                        }
+                        else if (string.IsNullOrEmpty(plan.ErrorMessage))
+                        {
+                            ShowProfilesBanner($"Offline folder connected for '{profile.Name}' — all online folders are already in sync.");
+                        }
+                        else
+                        {
+                            ShowProfilesBanner($"Dry-Run check for '{profile.Name}': {plan.ErrorMessage}");
+                        }
+                    }
+                    else
                     {
                         ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
                         SyncNow(profile);

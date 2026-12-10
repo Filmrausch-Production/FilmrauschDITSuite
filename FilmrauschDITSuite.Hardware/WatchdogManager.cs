@@ -10,6 +10,7 @@ namespace FilmrauschDITSuite.Hardware
         private readonly object _lock = new();
 
         public event Action<string>? OnAutoSyncTriggered;
+        public event Action<string, WatchdogTriggerReason>? OnAutoSyncTriggeredWithReason;
 
         public bool ToggleWatchdog(SyncProfile profile, IEnumerable<string>? ignorePatterns = null)
         {
@@ -37,6 +38,7 @@ namespace FilmrauschDITSuite.Hardware
                 }
 
                 watchdog.SyncTriggered += id => OnAutoSyncTriggered?.Invoke(id);
+                watchdog.SyncTriggeredWithReason += (id, reason) => OnAutoSyncTriggeredWithReason?.Invoke(id, reason);
                 _activeWatchdogs[profile.SyncID] = watchdog;
                 Console.WriteLine($"[Watchdog] ON for '{profile.Name}' ({watchdog.MonitoredPaths.Count}/{profile.PeerFolders.Count} online folders)");
                 return true;

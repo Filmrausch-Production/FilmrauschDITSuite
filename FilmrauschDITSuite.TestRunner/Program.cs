@@ -287,16 +287,16 @@ namespace FilmrauschDITSuite.TestRunner
                 string onlineDir = Path.Combine(testRoot, "WD_Online");
                 string offlineDir = Path.Combine(testRoot, "WD_OfflineAtStart");
                 Directory.CreateDirectory(onlineDir);
-                bool cameOnlineTriggered = false;
+                WatchdogTriggerReason? receivedReason = null;
                 using (var offlineWd = new ProfileWatchdog("offline-test", new[] { onlineDir, offlineDir }))
                 {
-                    offlineWd.SyncTriggered += _ => cameOnlineTriggered = true;
+                    offlineWd.SyncTriggeredWithReason += (_, reason) => receivedReason = reason;
                     Assert(offlineWd.MonitoredPaths.Count == 1, "Only the online folder should be watched initially.");
                     Directory.CreateDirectory(offlineDir);
                     bool scheduled = offlineWd.RefreshPeerAvailability(null, triggerDelayMs: 250);
                     Assert(scheduled && offlineWd.MonitoredPaths.Count == 2, "Newly online folder should attach watcher and schedule sync check.");
                     await Task.Delay(500);
-                    Assert(cameOnlineTriggered, "Watchdog did not fire SyncTriggered after offline folder came online!");
+                    Assert(receivedReason == WatchdogTriggerReason.OfflineFolderCameOnline, $"Expected OfflineFolderCameOnline reason, got {receivedReason}");
                 }
                 Console.WriteLine("PASS");
 
