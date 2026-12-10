@@ -228,12 +228,12 @@ namespace FilmrauschDITSuite.IO.Reporting
                                 {
                                     table.ColumnsDefinition(cols =>
                                     {
-                                        cols.ConstantColumn(62);
-                                        cols.RelativeColumn(2.2f);
-                                        cols.ConstantColumn(62);
-                                        cols.ConstantColumn(64);
-                                        cols.ConstantColumn(64);
-                                        cols.RelativeColumn(1.8f);
+                                        cols.ConstantColumn(48);
+                                        cols.RelativeColumn(3.2f);
+                                        cols.ConstantColumn(56);
+                                        cols.ConstantColumn(48);
+                                        cols.ConstantColumn(58);
+                                        cols.RelativeColumn(1.4f);
                                     });
 
                                     table.Header(header =>
