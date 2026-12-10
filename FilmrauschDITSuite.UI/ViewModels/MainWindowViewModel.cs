@@ -186,6 +186,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private ObservableCollection<TransferRecord> _transferHistory = new();
         [ObservableProperty] private ObservableCollection<string> _reportDayFilterOptions = new() { "All Shoot Days" };
         [ObservableProperty] private string _selectedReportDayFilter = "All Shoot Days";
+        [ObservableProperty]
+        private List<string> _reportChangeFilterOptions = new()
+        {
+            "All Transfers",
+            "With Changes Only",
+            "No-Change Checks Only"
+        };
+        [ObservableProperty] private string _selectedReportChangeFilter = "All Transfers";
         [ObservableProperty] private bool _reportIncludeGlobalRuns = true;
         [ObservableProperty] private bool _reportIncludeFileDetails = true;
         [ObservableProperty] private bool _reportIncludeFourFrameStrips = true;
@@ -1594,6 +1602,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         // --- REPORTS & HISTORY LOGIC ---
 
         partial void OnSelectedReportDayFilterChanged(string value) => ApplyTransferHistoryFilter();
+        partial void OnSelectedReportChangeFilterChanged(string value) => ApplyTransferHistoryFilter();
         partial void OnReportIncludeGlobalRunsChanged(bool value) => ReloadTransferHistory();
         partial void OnSelectedHistoryRecordChanged(TransferRecord? value) => HasSelectedHistoryRecord = value != null;
 
@@ -1640,6 +1649,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (!string.IsNullOrWhiteSpace(SelectedReportDayFilter) && SelectedReportDayFilter != "All Shoot Days")
             {
                 query = query.Where(r => string.Equals(r.ShootDayFilterKey, SelectedReportDayFilter, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (SelectedReportChangeFilter == "With Changes Only")
+            {
+                query = query.Where(r => r.HasFileChanges);
+            }
+            else if (SelectedReportChangeFilter == "No-Change Checks Only")
+            {
+                query = query.Where(r => !r.HasFileChanges);
             }
 
             foreach (var rec in query)

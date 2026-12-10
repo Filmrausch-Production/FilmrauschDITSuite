@@ -147,6 +147,12 @@ namespace FilmrauschDITSuite.Core.Models
         };
 
         [JsonIgnore]
+        public bool HasFileChanges =>
+            FilesCopied > 0 || FilesUpdated > 0 || FilesMoved > 0 ||
+            FilesDeleted > 0 || FilesSkippedLocked > 0 || FilesFailed > 0 ||
+            Files.Count > 0;
+
+        [JsonIgnore]
         public string SummaryCountsText
         {
             get
