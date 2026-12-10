@@ -539,6 +539,24 @@ namespace FilmrauschDITSuite.UI.ViewModels
             IsCloudViewVisible = (page == "Cloud");
         }
 
+        [RelayCommand]
+        private async Task RefreshWorkspaceAsync()
+        {
+            OnHardwareVolumesChanged();
+            CheckActiveProjectDateRollover();
+            RebuildFilteredProfileLists();
+
+            if (IsDryRunPreviewOpen && ActiveDryRunProfile != null && !IsAnalyzingDryRun)
+            {
+                await AnalyzeDryRunAsync(ActiveDryRunProfile);
+                return;
+            }
+
+            string stamp = DateTime.Now.ToString("HH:mm:ss");
+            ShowProfilesBanner($"↻ Refreshed volumes and folder statuses ({stamp}).");
+            ShowHardwareBanner($"Refreshed {ActiveVolumes.Count} volume(s) at {stamp}.");
+        }
+
         private void ShowProfilesSubView(string mode)
         {
             IsProfileListOpen = (mode == "List");

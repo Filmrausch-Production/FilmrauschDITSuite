@@ -1,11 +1,13 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.UI.ViewModels;
@@ -16,14 +18,21 @@ namespace FilmrauschDITSuite.UI.Views
     {
         private const string VolumeDragPrefix = "FILMRAUSCH_VOLUME|";
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Win32Point { public int X; public int Y; }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out Win32Point lpPoint);
+
         private MainWindowViewModel? _subscribedVm;
         private bool _isDialogOpen;
 
-        // Drag initiation state for Hardware Bay volume cards
+        // Drag initiation & 60fps ghost tracking state
         private VolumeEntity? _pressedVolume;
         private PointerPressedEventArgs? _lastPressArgs;
         private Point _pressOrigin;
         private bool _isDraggingVolume;
+        private DispatcherTimer? _ghostTrackTimer;
 
         public MainWindow()
         {
@@ -111,7 +120,39 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
-        // --- FLOATING DRAG GHOST POSITIONING ---
+        // --- FLOATING DRAG GHOST POSITIONING (60 FPS OS CURSOR TRACKING + DRAGOVER FALLBACK) ---
+        private void StartGhostTracking()
+        {
+            _ghostTrackTimer?.Stop();
+            _ghostTrackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _ghostTrackTimer.Tick += (_, _) => UpdateGhostFromCursor();
+            _ghostTrackTimer.Start();
+            UpdateGhostFromCursor();
+        }
+
+        private void StopGhostTracking()
+        {
+            _ghostTrackTimer?.Stop();
+            _ghostTrackTimer = null;
+            if (VolumeDragGhost != null)
+            {
+                VolumeDragGhost.IsVisible = false;
+            }
+        }
+
+        private void UpdateGhostFromCursor()
+        {
+            if (!_isDraggingVolume || VolumeDragGhost == null || DragGhostLayer == null)
+                return;
+
+            if (OperatingSystem.IsWindows() && GetCursorPos(out Win32Point screenPt))
+            {
+                Point clientPos = this.PointToClient(new PixelPoint(screenPt.X, screenPt.Y));
+                Canvas.SetLeft(VolumeDragGhost, clientPos.X + 14);
+                Canvas.SetTop(VolumeDragGhost, clientPos.Y - 22);
+            }
+        }
+
         private void RootWindow_DragOver(object? sender, DragEventArgs e)
         {
             if (!_isDraggingVolume || VolumeDragGhost == null || DragGhostLayer == null)
@@ -161,16 +202,14 @@ namespace FilmrauschDITSuite.UI.Views
             _lastPressArgs = null;
             _isDraggingVolume = true;
 
-            // Populate & reveal floating ghost card
+            // Populate & reveal floating ghost card + start 60fps cursor tracking
             if (VolumeDragGhost != null && DragGhostLayer != null)
             {
                 GhostDriveLetter.Text = vol.LastKnownLetter;
                 GhostDriveName.Text = vol.DisplayName;
                 GhostDriveStorage.Text = vol.StorageText;
-                Point startPos = e.GetPosition(DragGhostLayer);
-                Canvas.SetLeft(VolumeDragGhost, startPos.X + 14);
-                Canvas.SetTop(VolumeDragGhost, startPos.Y - 22);
                 VolumeDragGhost.IsVisible = true;
+                StartGhostTracking();
             }
 
             try
@@ -183,10 +222,7 @@ namespace FilmrauschDITSuite.UI.Views
             finally
             {
                 _isDraggingVolume = false;
-                if (VolumeDragGhost != null)
-                {
-                    VolumeDragGhost.IsVisible = false;
-                }
+                StopGhostTracking();
             }
         }
 
