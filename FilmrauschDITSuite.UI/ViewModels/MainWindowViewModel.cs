@@ -184,8 +184,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         // --- REPORTS & HISTORY TAB ---
         private readonly List<TransferRecord> _allTransferRecords = new();
         [ObservableProperty] private ObservableCollection<TransferRecord> _transferHistory = new();
-        [ObservableProperty] private ObservableCollection<string> _reportDayFilterOptions = new() { "All Shoot Days" };
-        [ObservableProperty] private string _selectedReportDayFilter = "All Shoot Days";
+        [ObservableProperty] private bool _isReportsArchiveMode = false;
+        [ObservableProperty] private bool _isReportsActiveDayMode = true;
+        [ObservableProperty] private string _reportsActiveDayTabLabel = "Active Day (0)";
+        [ObservableProperty] private string _reportsArchiveTabLabel = "Archive (0)";
+        [ObservableProperty] private string _reportsEmptyTitle = "No Transfers for Active Shoot Day Yet";
+        [ObservableProperty] private string _reportsEmptySubtitle = "Transfers on previous days are automatically moved to the Archive tab so your Daily PDF only includes today's shoot day.";
+        [ObservableProperty] private ObservableCollection<string> _reportDayFilterOptions = new() { "All Archived Days" };
+        [ObservableProperty] private string _selectedReportDayFilter = "All Archived Days";
         [ObservableProperty]
         private List<string> _reportChangeFilterOptions = new()
         {
@@ -366,6 +372,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 var settings = _stateManager.LoadSettings();
                 settings.ActiveShootDay = ActiveProject.ShootDayWithDateDisplay;
                 _stateManager.SaveSettings(settings);
+                ReloadTransferHistory();
             }
         }
 
@@ -396,6 +403,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                 ShootDayRolloverNotice = $"New calendar day detected ({today:yyyy-MM-dd}) — Shooting Day for '{ActiveProject.Name}' automatically incremented from Day {prevDay:D2} ({prevDate}) to {ActiveProject.ShootDayDisplay}.";
                 HasShootDayRolloverNotice = true;
+                ReloadTransferHistory();
             }
         }
 
@@ -439,6 +447,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 finally { _suppressShootDaySave = false; }
 
                 _stateManager.SaveProjects(Projects.ToList());
+                ReloadTransferHistory();
             }
             DismissShootDayRollover();
         }
@@ -585,6 +594,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     try { ActiveShootDayNumber = existing.ShootDayNumber; }
                     finally { _suppressShootDaySave = false; }
 
+                    ReloadTransferHistory();
                     ShowProfilesBanner($"Saved project '{existing.Name}' ({existing.ShootDayDisplay}).");
                     return true;
                 }
@@ -1607,6 +1617,29 @@ namespace FilmrauschDITSuite.UI.ViewModels
         partial void OnSelectedHistoryRecordChanged(TransferRecord? value) => HasSelectedHistoryRecord = value != null;
 
         [RelayCommand]
+        private void SetReportsTabMode(string mode)
+        {
+            IsReportsArchiveMode = string.Equals(mode, "Archive", StringComparison.OrdinalIgnoreCase);
+            IsReportsActiveDayMode = !IsReportsArchiveMode;
+            ApplyTransferHistoryFilter();
+        }
+
+        private bool IsRecordInActiveDay(TransferRecord rec)
+        {
+            int activeDayNum = ActiveProject?.ShootDayNumber ?? 1;
+            string activeDateIso = ActiveProject?.ActiveShootDayDateIso ?? DateTime.Now.ToString("yyyy-MM-dd");
+
+            if (string.IsNullOrEmpty(rec.ProjectId))
+            {
+                // Global transfers belong to Active Day if they happened on the active shoot day's calendar date
+                return string.Equals(rec.ShootDayDateIso, activeDateIso, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return rec.ShootDayNumber == activeDayNum &&
+                   string.Equals(rec.ShootDayDateIso, activeDateIso, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [RelayCommand]
         private void ReloadTransferHistory()
         {
             var all = _stateManager.LoadTransferRecords(projectId: null);
@@ -1625,19 +1658,25 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
             }
 
+            int activeCount = _allTransferRecords.Count(IsRecordInActiveDay);
+            int archiveCount = _allTransferRecords.Count - activeCount;
+            ReportsActiveDayTabLabel = $"Active Day ({activeCount})";
+            ReportsArchiveTabLabel = $"Archive ({archiveCount})";
+
             string prevFilter = SelectedReportDayFilter;
-            var dayKeys = _allTransferRecords
+            var archivedDayKeys = _allTransferRecords
+                .Where(r => !IsRecordInActiveDay(r))
                 .Select(r => r.ShootDayFilterKey)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             ReportDayFilterOptions.Clear();
-            ReportDayFilterOptions.Add("All Shoot Days");
-            foreach (var dk in dayKeys) ReportDayFilterOptions.Add(dk);
+            ReportDayFilterOptions.Add("All Archived Days");
+            foreach (var dk in archivedDayKeys) ReportDayFilterOptions.Add(dk);
 
             SelectedReportDayFilter = ReportDayFilterOptions.Contains(prevFilter)
                 ? prevFilter
-                : "All Shoot Days";
+                : "All Archived Days";
 
             ApplyTransferHistoryFilter();
         }
@@ -1645,8 +1684,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void ApplyTransferHistoryFilter()
         {
             TransferHistory.Clear();
-            IEnumerable<TransferRecord> query = _allTransferRecords;
-            if (!string.IsNullOrWhiteSpace(SelectedReportDayFilter) && SelectedReportDayFilter != "All Shoot Days")
+
+            IEnumerable<TransferRecord> query = IsReportsArchiveMode
+                ? _allTransferRecords.Where(r => !IsRecordInActiveDay(r))
+                : _allTransferRecords.Where(IsRecordInActiveDay);
+
+            if (IsReportsArchiveMode &&
+                !string.IsNullOrWhiteSpace(SelectedReportDayFilter) &&
+                SelectedReportDayFilter != "All Archived Days")
             {
                 query = query.Where(r => string.Equals(r.ShootDayFilterKey, SelectedReportDayFilter, StringComparison.OrdinalIgnoreCase));
             }
@@ -1666,6 +1711,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             HasNoTransferHistory = TransferHistory.Count == 0;
+            ReportsEmptyTitle = IsReportsArchiveMode
+                ? "Archive Is Empty"
+                : $"No Transfers Yet for {ActiveProject?.ShootDayWithDateDisplay ?? "Today"}";
+            ReportsEmptySubtitle = IsReportsArchiveMode
+                ? "Transfers from previous shooting days automatically appear here once you advance to a new shooting day or date."
+                : "Previous days' transfers are safely tucked away in the Archive tab so your Daily PDF only includes today's shoot day.";
+
             long totalBytes = TransferHistory.Sum(r => r.TotalBytesTransferred);
             int totalFiles = TransferHistory.Sum(r => r.FilesCopied + r.FilesUpdated);
             ReportsSummaryStats = $"{TransferHistory.Count} transfer(s) • {totalFiles} file(s) verified • {TransferFileRecord.FormatBytes(totalBytes)}";
@@ -1724,9 +1776,24 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public string BuildDefaultReportBaseName()
         {
+            var selected = TransferHistory.Where(r => r.IsSelected).ToList();
             string proj = string.IsNullOrWhiteSpace(ActiveProject?.Name) ? "Filmrausch" : ActiveProject.Name;
             string safeProj = new string(proj.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray()).Replace(' ', '_');
-            string day = ActiveProject != null ? $"Day{ActiveProject.ShootDayNumber:D2}_{ActiveProject.ActiveShootDayDateIso}" : DateTime.Now.ToString("yyyy-MM-dd");
+
+            string day;
+            if (IsReportsArchiveMode && selected.Count > 0)
+            {
+                var first = selected[0];
+                day = first.ShootDayNumber > 0
+                    ? $"Day{first.ShootDayNumber:D2}_{first.ShootDayDateIso}"
+                    : $"Archive_{first.ShootDayDateIso}";
+            }
+            else
+            {
+                day = ActiveProject != null
+                    ? $"Day{ActiveProject.ShootDayNumber:D2}_{ActiveProject.ActiveShootDayDateIso}"
+                    : DateTime.Now.ToString("yyyy-MM-dd");
+            }
             return $"{safeProj}_{day}_DIT_Report";
         }
 
@@ -1747,11 +1814,23 @@ namespace FilmrauschDITSuite.UI.ViewModels
             try
             {
                 var proj = ActiveProject;
+                bool useRecordDay = IsReportsArchiveMode && selected.Count > 0;
+                var distinctDays = selected.Select(s => s.ShootDayLabel).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var distinctDates = selected.Select(s => s.DateDisplay).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+                string shootDayText = useRecordDay
+                    ? (distinctDays.Count == 1 ? distinctDays[0] : "Archive")
+                    : (proj?.ShootDayDisplay ?? selected[0].ShootDayLabel);
+
+                string shootDateText = useRecordDay
+                    ? (distinctDates.Count == 1 ? distinctDates[0] : $"{distinctDates.Last()} – {distinctDates.First()}")
+                    : (proj?.ActiveShootDayDateDisplay ?? selected[0].DateDisplay);
+
                 var opts = new DailyReportOptions
                 {
                     ProjectName = proj?.Name ?? selected[0].ProjectName,
-                    ShootDayDisplay = proj?.ShootDayDisplay ?? selected[0].ShootDayLabel,
-                    ShootDateDisplay = proj?.ActiveShootDayDateDisplay ?? selected[0].DateDisplay,
+                    ShootDayDisplay = shootDayText,
+                    ShootDateDisplay = shootDateText,
                     ProductionCompany = proj?.ProductionCompany ?? selected[0].ProductionCompany,
                     Client = proj?.Client ?? selected[0].Client,
                     Director = proj?.Director ?? selected[0].Director,

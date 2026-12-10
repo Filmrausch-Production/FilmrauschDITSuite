@@ -657,10 +657,27 @@
                                             Padding="18,9" CornerRadius="6"/>
 								</StackPanel>
 
-								<!-- Filter & Report Content Options Row -->
+								<!-- Active Day vs. Archive Sub-Tabs + Filter & Report Content Options Row -->
 								<WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,12,0,0">
-									<StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,16,4" VerticalAlignment="Center">
-										<TextBlock Text="Shoot Day:" FontSize="11" Foreground="#71717A" VerticalAlignment="Center"/>
+									<!-- Active Day / Archive Switcher -->
+									<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="4,3,4,0" Margin="0,0,16,4" VerticalAlignment="Center">
+										<StackPanel Orientation="Horizontal" Spacing="6">
+											<StackPanel>
+												<Button Content="{Binding ReportsActiveDayTabLabel}" Command="{Binding SetReportsTabModeCommand}" CommandParameter="ActiveDay"
+                                                        Background="Transparent" Foreground="#DFCA9B" FontSize="12" FontWeight="SemiBold" Padding="10,4"/>
+												<Border Height="2" Background="#DFCA9B" IsVisible="{Binding IsReportsActiveDayMode}"/>
+											</StackPanel>
+											<StackPanel>
+												<Button Content="{Binding ReportsArchiveTabLabel}" Command="{Binding SetReportsTabModeCommand}" CommandParameter="Archive"
+                                                        Background="Transparent" Foreground="#93C5FD" FontSize="12" FontWeight="SemiBold" Padding="10,4"/>
+												<Border Height="2" Background="#93C5FD" IsVisible="{Binding IsReportsArchiveMode}"/>
+											</StackPanel>
+										</StackPanel>
+									</Border>
+
+									<!-- Shoot Day Filter (visible when browsing Archive) -->
+									<StackPanel IsVisible="{Binding IsReportsArchiveMode}" Orientation="Horizontal" Spacing="8" Margin="0,0,16,4" VerticalAlignment="Center">
+										<TextBlock Text="Archived Day:" FontSize="11" Foreground="#71717A" VerticalAlignment="Center"/>
 										<ComboBox ItemsSource="{Binding ReportDayFilterOptions}" SelectedItem="{Binding SelectedReportDayFilter}"
                                                   MinWidth="155" FontSize="12" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
 									</StackPanel>
@@ -698,9 +715,9 @@
 							<!-- Left: Transfer Runs List -->
 							<Border Grid.Column="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="14">
 								<Panel>
-									<StackPanel IsVisible="{Binding HasNoTransferHistory}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="380">
-										<TextBlock Text="No Transfers Recorded Yet" FontSize="15" FontWeight="SemiBold" Foreground="#E8ECEF" HorizontalAlignment="Center"/>
-										<TextBlock Text="Every Multi-Folder Sync and Camera Card Offload will automatically log here with full checksums, speeds, and Shoot Day metadata for Daily PDF export."
+									<StackPanel IsVisible="{Binding HasNoTransferHistory}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="400">
+										<TextBlock Text="{Binding ReportsEmptyTitle}" FontSize="15" FontWeight="SemiBold" Foreground="#E8ECEF" HorizontalAlignment="Center" TextAlignment="Center"/>
+										<TextBlock Text="{Binding ReportsEmptySubtitle}"
                                                    FontSize="12" Foreground="#71717A" TextAlignment="Center" TextWrapping="Wrap"/>
 									</StackPanel>
 
