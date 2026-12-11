@@ -129,7 +129,6 @@
                                           HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
 							</StackPanel>
 
-							<CheckBox IsChecked="{Binding EditProjectOffloadSkipExisting}" Content="Skip existing verified files on resumed offloads" Foreground="#E8ECEF" FontSize="12"/>
 							<CheckBox IsChecked="{Binding EditProjectOffloadDoubleVerify}" Content="Double-verify source card (re-read source after write)" Foreground="#A1A1AA" FontSize="12"/>
 							<CheckBox IsChecked="{Binding EditProjectOffloadAutoEject}" Content="Auto-eject source camera card after verified completion" Foreground="#9EC3E8" FontSize="12"/>
 							<CheckBox IsChecked="{Binding EditProjectOffloadFakeFormat}" Content="True Parashoot Fake-Format before eject (forces camera to format; 512-byte undo saved)" Foreground="#DFCA9B" FontSize="12"/>

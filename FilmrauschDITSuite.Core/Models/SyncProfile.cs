@@ -30,7 +30,14 @@ namespace FilmrauschDITSuite.Core.Models
         private bool _includeOtherFiles = true;
         private string _verificationMode = "xxHash64 (Ultra-Fast Camera Standard)";
         private int _hashRetries = 3;
+        private bool _watchdogAutoStart;
         private bool _isWatchdogActive;
+
+        public bool WatchdogAutoStart
+        {
+            get => _watchdogAutoStart;
+            set => SetField(ref _watchdogAutoStart, value);
+        }
 
         public event PropertyChangedEventHandler? PropertyChanged;
 

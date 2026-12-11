@@ -193,6 +193,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _settingsOperatorName = string.Empty;
         [ObservableProperty] private bool _settingsKeepWatchdogsOnSwitch = true;
         [ObservableProperty] private bool _settingsEnableAudioChimes = true;
+        [ObservableProperty] private bool _settingsCloseMinimizes = true;
+        [ObservableProperty] private bool _settingsRunOnWindowsStartup = false;
         [ObservableProperty] private string _settingsDefaultHashAlgo = "xxHash3-64 (Next-Gen Ultra-Fast)";
         [ObservableProperty] private string _settingsHashRetries = "3";
         [ObservableProperty] private string _settingsBitrateThreshold = "12";
@@ -248,6 +250,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _offloadBackupCheckMessage = string.Empty;
         [ObservableProperty] private string _offloadBackupCheckColor = "#9EC3E8";
         [ObservableProperty] private bool _hasOffloadBackupCheck = false;
+        private CardBackupCheckState _lastBackupCheckState = CardBackupCheckState.NotBackedUp;
+        [ObservableProperty] private bool _isBackupPromptOpen = false;
+        [ObservableProperty] private string _backupPromptTitle = string.Empty;
+        [ObservableProperty] private string _backupPromptMessage = string.Empty;
+        [ObservableProperty] private bool _isBackupPromptPartial = false;
         [ObservableProperty] private string _offloadRollLabel = "A001";
         [ObservableProperty] private string _offloadFolderTemplate = "{Project}/{ShootDay}/{Cam}_{Roll}";
         [ObservableProperty] private string _offloadResolvedPreview = "Untitled_Production\\Day01\\CamA_A001";
@@ -833,6 +840,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             SettingsOperatorName = settings.OperatorName ?? string.Empty;
             SettingsKeepWatchdogsOnSwitch = settings.KeepProjectWatchdogsActiveOnSwitch;
             SettingsEnableAudioChimes = settings.EnableAudioChimes;
+            SettingsCloseMinimizes = settings.CloseMinimizes;
+            SettingsRunOnWindowsStartup = settings.RunOnWindowsStartup || WindowsStartupManager.IsRunOnStartupEnabled();
             SettingsDefaultHashAlgo = MatchVerificationOption(settings.DefaultHashAlgo);
             SettingsHashRetries = string.IsNullOrWhiteSpace(settings.HashRetries) ? "3" : settings.HashRetries;
             SettingsBitrateThreshold = string.IsNullOrWhiteSpace(settings.BitrateThreshold) ? "12" : settings.BitrateThreshold;
@@ -849,7 +858,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
             settings.OperatorName = SettingsOperatorName?.Trim() ?? string.Empty;
             settings.KeepProjectWatchdogsActiveOnSwitch = SettingsKeepWatchdogsOnSwitch;
             settings.EnableAudioChimes = SettingsEnableAudioChimes;
+            settings.CloseMinimizes = SettingsCloseMinimizes;
+            settings.RunOnWindowsStartup = SettingsRunOnWindowsStartup;
             settings.DefaultHashAlgo = SettingsDefaultHashAlgo;
+            WindowsStartupManager.SetRunOnStartup(SettingsRunOnWindowsStartup);
             settings.HashRetries = int.TryParse(SettingsHashRetries, out int r) && r > 0 ? Math.Min(r, 10).ToString() : "3";
             settings.BitrateThreshold = double.TryParse(SettingsBitrateThreshold?.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double mbps) && mbps >= 1
                 ? Math.Min(mbps, 500).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
@@ -861,6 +873,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OperatorName = settings.OperatorName;
             ShowProfilesBanner("Saved global suite settings.");
         }
+
+        public bool ShouldMinimizeToTrayOnClose() => _stateManager.LoadSettings().CloseMinimizes;
 
         // --- HARDWARE BAY COMMANDS ---
 
@@ -1084,14 +1098,37 @@ namespace FilmrauschDITSuite.UI.ViewModels
             var profiles = _stateManager.LoadSyncProfiles();
             bool migrated = false;
             _allSyncProfiles.Clear();
+            var appSettings = _stateManager.LoadSettings();
+            int autoStartedWatchdogs = 0;
+
             foreach (var p in profiles)
             {
                 int before = p.PeerFolders.Count;
                 p.EnsurePeersMigrated();
                 if (before == 0 && p.PeerFolders.Count > 0) migrated = true;
-                p.IsWatchdogActive = _watchdogManager.IsWatching(p.SyncID);
+
+                // Auto-restore Watchdogs that were enabled so background/startup syncs run immediately!
+                if (p.WatchdogAutoStart && p.PeerFolders.Count > 0)
+                {
+                    var ownerProj = !p.IsGlobal
+                        ? Projects.FirstOrDefault(pr => string.Equals(pr.ProjectId, p.ProjectId, StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    var ignores = ScannerOptions.ResolveEffectiveIgnores(appSettings, ownerProj, p);
+                    p.IsWatchdogActive = _watchdogManager.ToggleWatchdog(p, ignores);
+                    if (p.IsWatchdogActive) autoStartedWatchdogs++;
+                }
+                else
+                {
+                    p.IsWatchdogActive = _watchdogManager.IsWatching(p.SyncID);
+                }
+
                 p.RefreshComputedStatuses();
                 _allSyncProfiles.Add(p);
+            }
+
+            if (autoStartedWatchdogs > 0)
+            {
+                ShowGlobalStatus($"Background Watchdog auto-started for {autoStartedWatchdogs} Sync Profile(s).");
             }
 
             if (migrated)
@@ -1437,6 +1474,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             bool isNowWatching = _watchdogManager.ToggleWatchdog(profile, ignores);
             profile.IsWatchdogActive = isNowWatching;
+            profile.WatchdogAutoStart = isNowWatching;
+            _stateManager.SaveSyncProfiles(_allSyncProfiles);
 
             int onlineCount = profile.PeerFolders.Count(Directory.Exists);
             ShowProfilesBanner(isNowWatching
@@ -2554,6 +2593,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         OffloadBackupCheckMessage = bkp.SummaryMessage;
                         OffloadBackupCheckColor = bkp.BadgeColor;
                         HasOffloadBackupCheck = !string.IsNullOrWhiteSpace(bkp.SummaryMessage);
+                        _lastBackupCheckState = bkp.State;
+                        IsBackupPromptOpen = false;
                     });
                 });
 
@@ -2725,9 +2766,65 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 return;
             }
 
+            // If an incomplete or already-complete backup was detected, show the inline decision card instead of guessing!
+            bool targetAlreadyHasFiles = OffloadDestinationChecks.Any(d => d.TargetAlreadyExists);
+            if (_lastBackupCheckState == CardBackupCheckState.PartiallyBackedUp ||
+                _lastBackupCheckState == CardBackupCheckState.FullyBackedUp ||
+                targetAlreadyHasFiles)
+            {
+                IsBackupPromptPartial = _lastBackupCheckState != CardBackupCheckState.FullyBackedUp;
+                BackupPromptTitle = IsBackupPromptPartial
+                    ? "⚠ INCOMPLETE BACKUP DETECTED FOR THIS CARD"
+                    : "✓ CARD ALREADY BACKED UP ON ALL DESTINATIONS";
+                BackupPromptMessage = !string.IsNullOrWhiteSpace(OffloadBackupCheckMessage)
+                    ? OffloadBackupCheckMessage
+                    : "The target roll folder already contains files on one or more backup drives. Choose how to proceed:";
+                IsBackupPromptOpen = true;
+                return;
+            }
+
+            EnqueueValidatedOffload(skipExistingVerified: true);
+        }
+
+        [RelayCommand]
+        private void BackupPromptResume()
+        {
+            IsBackupPromptOpen = false;
+            EnqueueValidatedOffload(skipExistingVerified: true);
+        }
+
+        [RelayCommand]
+        private void BackupPromptOverwrite()
+        {
+            IsBackupPromptOpen = false;
+            EnqueueValidatedOffload(skipExistingVerified: false);
+        }
+
+        [RelayCommand]
+        private async Task BackupPromptNewRollAsync()
+        {
+            IsBackupPromptOpen = false;
+            OffloadRollLabel = OffloadTokenResolver.IncrementRollLabel(OffloadRollLabel);
+            _lastBackupCheckState = CardBackupCheckState.NotBackedUp;
+            await RunOffloadPreFlightAsync();
+            if (CanStartOffload)
+            {
+                EnqueueValidatedOffload(skipExistingVerified: true);
+            }
+        }
+
+        [RelayCommand]
+        private void BackupPromptCancel()
+        {
+            IsBackupPromptOpen = false;
+        }
+
+        private void EnqueueValidatedOffload(bool skipExistingVerified)
+        {
             ConfirmActiveProjectShootDayIfPending();
 
             var req = BuildCurrentOffloadRequest();
+            req.SkipExistingVerified = skipExistingVerified;
             HasActiveTransfer = true;
 
             var job = new SyncJob

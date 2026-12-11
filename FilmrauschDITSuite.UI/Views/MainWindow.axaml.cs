@@ -26,6 +26,7 @@ namespace FilmrauschDITSuite.UI.Views
 
         private MainWindowViewModel? _subscribedVm;
         private bool _isDialogOpen;
+        public bool AllowExplicitClose { get; set; }
 
         // Drag initiation & 60fps ghost tracking state
         private VolumeEntity? _pressedVolume;
@@ -38,6 +39,7 @@ namespace FilmrauschDITSuite.UI.Views
         {
             InitializeComponent();
             DataContextChanged += OnDataContextChanged;
+            Closing += OnMainWindowClosing;
             Closed += OnMainWindowClosed;
 
             // Tunnel DragOver at the Window root so the floating ghost card tracks the cursor
@@ -473,44 +475,6 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
-        private void OffloadDest_DragEnter(object? sender, DragEventArgs e)
-        {
-            if (OffloadDestDropZone != null) OffloadDestDropZone.Background = Brush.Parse("#142230");
-        }
-
-        private void OffloadDest_DragLeave(object? sender, DragEventArgs e)
-        {
-            if (OffloadDestDropZone != null) OffloadDestDropZone.Background = Brush.Parse("#0A1118");
-        }
-
-        private void OffloadDest_Drop(object? sender, DragEventArgs e)
-        {
-            if (OffloadDestDropZone != null) OffloadDestDropZone.Background = Brush.Parse("#0A1118");
-            if (DataContext is not MainWindowViewModel vm) return;
-
-            string? text = e.DataTransfer.TryGetText();
-            if (TryParseVolumeDragPayload(text, out _, out string driveRoot))
-            {
-                vm.AddOffloadDestinationRoot(driveRoot);
-                e.Handled = true;
-                return;
-            }
-
-            var items = e.DataTransfer.TryGetFiles();
-            if (items != null)
-            {
-                foreach (var item in items)
-                {
-                    string? local = item.TryGetLocalPath();
-                    if (!string.IsNullOrWhiteSpace(local))
-                    {
-                        vm.AddOffloadDestinationRoot(local);
-                    }
-                }
-                e.Handled = true;
-            }
-        }
-
         private static bool TryParseVolumeDragPayload(string? text, out string hybridKey, out string driveLetter)
         {
             hybridKey = string.Empty;
@@ -570,6 +534,38 @@ namespace FilmrauschDITSuite.UI.Views
             {
                 vm.RestoreFakeFormattedCardCommand.Execute(vol);
             }
+        }
+
+        private void OnMainWindowClosing(object? sender, WindowClosingEventArgs e)
+        {
+            if (AllowExplicitClose) return;
+
+            if (DataContext is MainWindowViewModel vm && vm.ShouldMinimizeToTrayOnClose())
+            {
+                e.Cancel = true;
+                Hide();
+                NotifyMinimizedToTray("Filmrausch DIT Suite is running in the background. Active Watchdog syncs continue automatically.");
+            }
+            else if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.Shutdown();
+            }
+        }
+
+        public void NotifyMinimizedToTray(string message)
+        {
+            try
+            {
+                var handle = TryGetPlatformHandle();
+                if (handle != null && handle.Handle != IntPtr.Zero)
+                {
+                    FilmrauschDITSuite.Hardware.WindowsStartupManager.ShowBackgroundNotification(
+                        handle.Handle,
+                        "Filmrausch DIT Suite — Background Mode",
+                        message);
+                }
+            }
+            catch { }
         }
 
         private void OnMainWindowClosed(object? sender, EventArgs e)
