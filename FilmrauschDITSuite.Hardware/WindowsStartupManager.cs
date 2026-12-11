@@ -77,34 +77,63 @@ namespace FilmrauschDITSuite.Hardware
 
         private const uint NIM_ADD = 0x00000000;
         private const uint NIM_DELETE = 0x00000002;
-        private const uint NIF_INFO = 0x00000010;
+        private const uint NIF_ICON = 0x00000002;
         private const uint NIF_TIP = 0x00000004;
-        private const uint NIIF_INFO = 0x00000001;
+        private const uint NIF_STATE = 0x00000008;
+        private const uint NIF_INFO = 0x00000010;
+        private const uint NIS_HIDDEN = 0x00000001;
+        private const uint NIIF_USER = 0x00000004;
+        private const uint NIIF_LARGE_ICON = 0x00000020;
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATA lpData);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr ExtractAssociatedIconW(IntPtr hInst, System.Text.StringBuilder lpIconPath, ref ushort lpiIcon);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool DestroyIcon(IntPtr hIcon);
 
         public static void ShowBackgroundNotification(IntPtr ownerHwnd, string title, string message)
         {
             if (!OperatingSystem.IsWindows() || ownerHwnd == IntPtr.Zero) return;
             try
             {
+                IntPtr appIcon = IntPtr.Zero;
+                string? exePath = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(exePath))
+                {
+                    var sb = new System.Text.StringBuilder(exePath, 260);
+                    ushort idx = 0;
+                    appIcon = ExtractAssociatedIconW(IntPtr.Zero, sb, ref idx);
+                }
+
+                // NIS_HIDDEN ensures NO second/ghost icon ever appears in the System Tray —
+                // only our single permanent Filmrausch TrayIcon remains visible while the Windows toast fires!
                 var data = new NOTIFYICONDATA
                 {
                     cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATA>(),
                     hWnd = ownerHwnd,
                     uID = 0x4652, // 'FR'
-                    uFlags = NIF_INFO | NIF_TIP,
+                    uFlags = NIF_INFO | NIF_TIP | NIF_STATE | (appIcon != IntPtr.Zero ? NIF_ICON : 0),
+                    hIcon = appIcon,
+                    hBalloonIcon = appIcon,
+                    dwState = NIS_HIDDEN,
+                    dwStateMask = NIS_HIDDEN,
                     szTip = "Filmrausch DIT Suite",
                     szInfoTitle = title,
                     szInfo = message,
-                    dwInfoFlags = NIIF_INFO,
+                    dwInfoFlags = appIcon != IntPtr.Zero ? (NIIF_USER | NIIF_LARGE_ICON) : 0x00000001,
                     uTimeoutOrVersion = 4000
                 };
                 Shell_NotifyIconW(NIM_ADD, ref data);
-                _ = System.Threading.Tasks.Task.Delay(5000).ContinueWith(_ =>
+                _ = System.Threading.Tasks.Task.Delay(4500).ContinueWith(_ =>
                 {
                     try { Shell_NotifyIconW(NIM_DELETE, ref data); } catch { }
+                    if (appIcon != IntPtr.Zero)
+                    {
+                        try { DestroyIcon(appIcon); } catch { }
+                    }
                 });
             }
             catch { }
