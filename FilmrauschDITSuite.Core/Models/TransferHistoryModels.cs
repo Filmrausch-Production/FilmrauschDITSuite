@@ -10,6 +10,7 @@ namespace FilmrauschDITSuite.Core.Models
     public class TransferFileRecord
     {
         public string FileName { get; set; } = string.Empty;
+        public string? OriginalFileName { get; set; }
         public string RelativePath { get; set; } = string.Empty;
         public string ActionKind { get; set; } = "Copied"; // Copied | Updated | Moved | Deleted | SkippedLocked | Failed
         public long SizeBytes { get; set; }
@@ -79,6 +80,7 @@ namespace FilmrauschDITSuite.Core.Models
         public int FilesDeleted { get; set; }
         public int FilesSkippedLocked { get; set; }
         public int FilesFailed { get; set; }
+        public int TotalHashRetries { get; set; }
 
         public List<string> Locations { get; set; } = new();
         public List<string> MhlPaths { get; set; } = new();

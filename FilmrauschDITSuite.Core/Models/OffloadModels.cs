@@ -7,6 +7,30 @@ using System.Text.RegularExpressions;
 
 namespace FilmrauschDITSuite.Core.Models
 {
+    public class RegexRenameRule
+    {
+        public string RuleId { get; set; } = Guid.NewGuid().ToString("N");
+        public string Pattern { get; set; } = string.Empty;
+        public string Replacement { get; set; } = string.Empty;
+        public bool UseRegex { get; set; } = true;
+        public bool IgnoreCase { get; set; } = true;
+        public bool ApplyToFiles { get; set; } = true;
+        public bool ApplyToFolders { get; set; } = true;
+        public bool IncludeExtension { get; set; } = false;
+        public bool IsEnabled { get; set; } = true;
+    }
+
+    public class ProjectCameraMemory
+    {
+        public string CameraName { get; set; } = "CamA";
+        public string CameraModel { get; set; } = string.Empty;
+        public string FolderTokenTemplate { get; set; } = "{Project}/{ShootDay}/{Cam}_{Roll}";
+        public string LastRollLabel { get; set; } = "A001";
+        public List<string> KnownCardSerials { get; set; } = new();
+        public List<RegexRenameRule> RenameRules { get; set; } = new();
+        public DateTime LastUsedUtc { get; set; } = DateTime.UtcNow;
+    }
+
     public class OffloadPreset
     {
         public string PresetId { get; set; } = Guid.NewGuid().ToString("N");
@@ -31,6 +55,7 @@ namespace FilmrauschDITSuite.Core.Models
 
     public class OffloadRequest
     {
+        public string CustomOffloadName { get; set; } = string.Empty;
         public string SourcePath { get; set; } = string.Empty;
         public string SourceVolumeSerial { get; set; } = string.Empty;
         public List<string> DestinationRoots { get; set; } = new();
@@ -38,20 +63,30 @@ namespace FilmrauschDITSuite.Core.Models
 
         public string FolderTokenTemplate { get; set; } = "{Project}/{ShootDay}/{Cam}_{Roll}";
         public string CameraLabel { get; set; } = "CamA";
+        public string CameraModel { get; set; } = string.Empty;
         public string RollLabel { get; set; } = "A001";
         public string VerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
         public bool AutoEjectSource { get; set; } = false;
+        public bool FakeFormatBeforeEject { get; set; } = false;
+        public bool RequireTwoTargetsForFakeFormat { get; set; } = true;
         public bool DoubleVerifySource { get; set; } = false;
         public bool SkipExistingVerified { get; set; } = true;
         public int HashRetries { get; set; } = 3;
+        public List<RegexRenameRule> RenameRules { get; set; } = new();
 
         // Project context for token resolution & history logging
         public string ProjectId { get; set; } = string.Empty;
         public string ProjectName { get; set; } = "Untitled Production";
         public int ShootDayNumber { get; set; } = 1;
+        public string ShootDayName { get; set; } = string.Empty;
         public string ShootDayDisplay { get; set; } = "Day 01";
         public string ShootDateIso { get; set; } = DateTime.Now.ToString("yyyy-MM-dd");
         public string OperatorName { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public string EffectiveJobName => !string.IsNullOrWhiteSpace(CustomOffloadName)
+            ? CustomOffloadName.Trim()
+            : $"Offload {CameraLabel}_{RollLabel} (1→{DestinationRoots.Count})";
     }
 
     public sealed class OffloadDestinationCheck
@@ -110,10 +145,12 @@ namespace FilmrauschDITSuite.Core.Models
             {
                 ["{Project}"] = SanitizeSegment(request.ProjectName, "Project"),
                 ["{ShootDay}"] = SanitizeSegment(shootDayCompact, "Day01"),
+                ["{ShootDayName}"] = SanitizeSegment(request.ShootDayName, shootDayCompact),
                 ["{Date}"] = SanitizeSegment(dateCompact, DateTime.Now.ToString("yyyy-MM-dd")),
                 ["{Cam}"] = SanitizeSegment(request.CameraLabel, "CamA"),
                 ["{Roll}"] = SanitizeSegment(request.RollLabel, "R001"),
                 ["{CardName}"] = SanitizeSegment(cardName, "Card"),
+                ["{OffloadName}"] = SanitizeSegment(request.CustomOffloadName, $"{request.CameraLabel}_{request.RollLabel}"),
                 ["{Operator}"] = SanitizeSegment(request.OperatorName, "DIT")
             };
 

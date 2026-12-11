@@ -48,6 +48,37 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        private async void BrowseProjectOffloadDest_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Project Offload Backup Drive(s) or Folder(s)",
+                AllowMultiple = true
+            });
+
+            if (folders != null)
+            {
+                foreach (var f in folders)
+                {
+                    string? local = f.TryGetLocalPath();
+                    if (!string.IsNullOrWhiteSpace(local))
+                        vm.AddProjectOffloadDestination(local);
+                }
+            }
+        }
+
+        private void RemoveProjectOffloadDest_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm && sender is Button { Tag: string path })
+            {
+                vm.RemoveProjectOffloadDestinationCommand.Execute(path);
+            }
+        }
+
         private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
 
         private void Save_Click(object? sender, RoutedEventArgs e)

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.IO.MHL;
+using FilmrauschDITSuite.IO.Offload;
 
 namespace FilmrauschDITSuite.IO
 {
@@ -69,6 +70,23 @@ namespace FilmrauschDITSuite.IO
                     ResolvedRelativeSubPath = relSub,
                     ErrorMessage = "Source folder contains no files to offload."
                 };
+            }
+
+            // Validate chained Regex file & folder rename rules + detect collisions before starting!
+            if (request.RenameRules != null && request.RenameRules.Any(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)))
+            {
+                var renameVal = RegexRenameEngine.ValidateAndPreview(sourceFiles.Select(f => f.RelativePath), request.RenameRules, maxPreviewItems: 1);
+                if (!renameVal.IsValid)
+                {
+                    return new OffloadPreFlightResult
+                    {
+                        CanProceed = false,
+                        SourceFileCount = sourceFiles.Count,
+                        SourceTotalBytes = totalBytes,
+                        ResolvedRelativeSubPath = relSub,
+                        ErrorMessage = renameVal.ErrorMessage
+                    };
+                }
             }
 
             var destChecks = new List<OffloadDestinationCheck>();
@@ -236,8 +254,10 @@ namespace FilmrauschDITSuite.IO
                     if (pauseGate != null) await pauseGate.WaitWhilePausedAsync(cancellationToken);
 
                     string fileName = Path.GetFileName(src.FullPath);
+                    string targetRelPath = RegexRenameEngine.ApplyToRelativePath(src.RelativePath, request.RenameRules);
+                    string targetFileName = Path.GetFileName(targetRelPath);
                     var destFinalPaths = targetFolders
-                        .Select(t => Path.GetFullPath(Path.Combine(t, src.RelativePath)))
+                        .Select(t => Path.GetFullPath(Path.Combine(t, targetRelPath)))
                         .ToList();
 
                     // Validate destination containment
@@ -245,7 +265,7 @@ namespace FilmrauschDITSuite.IO
                     {
                         string rootNorm = EnsureTrailingSep(targetFolders[i]);
                         if (!destFinalPaths[i].StartsWith(rootNorm, StringComparison.OrdinalIgnoreCase))
-                            throw new UnauthorizedAccessException($"Blocked path traversal outside offload target: {src.RelativePath}");
+                            throw new UnauthorizedAccessException($"Blocked path traversal outside offload target: {targetRelPath}");
                     }
 
                     // Optional skip if ALL targets already have an identical-size & timestamp file
@@ -274,8 +294,8 @@ namespace FilmrauschDITSuite.IO
                             filesCompleted++;
                             completedSourceBytes += src.Size;
                             completedIoBytes += src.Size * ioMultiplier;
-                            RecordVerifiedEntry(src, destFinalPaths, targetFolders, existingHash, existingMhlFmt, vMode, mhlByTarget, auditFiles, auditRecord, wasSkippedExisting: true);
-                            Report(0, 0, "Verified existing:", fileName, force: true);
+                            RecordVerifiedEntry(src, targetRelPath, destFinalPaths, targetFolders, existingHash, existingMhlFmt, vMode, mhlByTarget, auditFiles, auditRecord, wasSkippedExisting: true);
+                            Report(0, 0, "Verified existing:", targetFileName, force: true);
                             continue;
                         }
                     }
@@ -285,6 +305,7 @@ namespace FilmrauschDITSuite.IO
                     {
                         try
                         {
+                            string retryTag = attempt > 1 ? $" [Retry {attempt}/{maxRetries}]" : string.Empty;
                             finalResult = await CopyOneToManyAndVerifyAsync(
                                 src.FullPath,
                                 destFinalPaths,
@@ -293,9 +314,9 @@ namespace FilmrauschDITSuite.IO
                                 (stage, inFlightBytes, totalFileBytes) =>
                                 {
                                     if (stage == TransferStage.Copying)
-                                        Report(inFlightBytes, inFlightBytes, $"Offloading (1→{destFinalPaths.Count}):", fileName);
+                                        Report(inFlightBytes, inFlightBytes, $"Offloading (1→{destFinalPaths.Count}){retryTag}:", targetFileName);
                                     else
-                                        Report(totalFileBytes, totalFileBytes + inFlightBytes, $"Verifying ({destFinalPaths.Count}x):", fileName);
+                                        Report(totalFileBytes, totalFileBytes + inFlightBytes, $"Verifying ({destFinalPaths.Count}x){retryTag}:", targetFileName);
                                 },
                                 cancellationToken,
                                 pauseGate);
@@ -303,6 +324,7 @@ namespace FilmrauschDITSuite.IO
                         }
                         catch (IOException ex) when (ex.Message.Contains("HASH_MISMATCH", StringComparison.Ordinal))
                         {
+                            if (auditRecord != null) auditRecord.TotalHashRetries++;
                             if (attempt == maxRetries) throw;
                         }
                     }
@@ -312,8 +334,8 @@ namespace FilmrauschDITSuite.IO
                         filesCompleted++;
                         completedSourceBytes += finalResult.BytesTransferred;
                         completedIoBytes += finalResult.BytesTransferred * ioMultiplier;
-                        RecordVerifiedEntry(src, destFinalPaths, targetFolders, finalResult.HashHex, finalResult.MhlHashFormat, vMode, mhlByTarget, auditFiles, auditRecord, wasSkippedExisting: false);
-                        Report(0, 0, $"Verified (1→{destFinalPaths.Count}):", fileName, force: true);
+                        RecordVerifiedEntry(src, targetRelPath, destFinalPaths, targetFolders, finalResult.HashHex, finalResult.MhlHashFormat, vMode, mhlByTarget, auditFiles, auditRecord, wasSkippedExisting: false);
+                        Report(0, 0, $"Verified (1→{destFinalPaths.Count}):", targetFileName, force: true);
                     }
                 }
 
@@ -520,6 +542,7 @@ namespace FilmrauschDITSuite.IO
 
         private static void RecordVerifiedEntry(
             SourceFileItem src,
+            string targetRelPath,
             List<string> destFinalPaths,
             List<string> targetFolders,
             string hashHex,
@@ -537,7 +560,7 @@ namespace FilmrauschDITSuite.IO
                     var fi = new FileInfo(destFinalPaths[i]);
                     mhlByTarget[targetFolders[i]].Add(new MhlEntry
                     {
-                        RelativePath = src.RelativePath,
+                        RelativePath = targetRelPath,
                         Size = fi.Length,
                         HashAlgorithm = mhlFormat,
                         HashString = hashHex,
@@ -549,11 +572,14 @@ namespace FilmrauschDITSuite.IO
 
             if (auditRecord != null)
             {
+                string origName = Path.GetFileName(src.FullPath);
+                string finalName = Path.GetFileName(targetRelPath);
                 auditRecord.FilesCopied++;
                 auditFiles.Add(new TransferFileRecord
                 {
-                    FileName = Path.GetFileName(src.FullPath),
-                    RelativePath = src.RelativePath,
+                    FileName = finalName,
+                    OriginalFileName = !string.Equals(origName, finalName, StringComparison.Ordinal) ? origName : null,
+                    RelativePath = targetRelPath,
                     ActionKind = wasSkippedExisting ? "VerifiedExisting" : "Copied",
                     SizeBytes = src.Size,
                     SourcePath = src.FullPath,

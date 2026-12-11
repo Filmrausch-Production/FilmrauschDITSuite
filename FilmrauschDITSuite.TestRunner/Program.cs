@@ -10,6 +10,7 @@ using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
+using FilmrauschDITSuite.IO.Offload;
 using FilmrauschDITSuite.IO.Reporting;
 
 namespace FilmrauschDITSuite.TestRunner
@@ -544,6 +545,77 @@ namespace FilmrauschDITSuite.TestRunner
                     var resumeAudit = new TransferRecord { JobName = "Offload Resume Check" };
                     Assert(await offEngine.ExecuteOffloadAsync(offReq, null, default, null, resumeAudit), "Resumed offload failed.");
                     Assert(resumeAudit.Files[0].ActionKind == "VerifiedExisting", $"Expected VerifiedExisting on resume, got {resumeAudit.Files[0].ActionKind}");
+                }
+                Console.WriteLine("PASS");
+
+                // TEST 12: Milestone B.5 — Deferred Rollover, Custom Day Names, Chained Regex File+Folder Renamer, Camera Detector, Backup Check & Fake-Format Guards
+                Console.Write("[12/12] Verifying Deferred Rollover, Day Names, Regex File+Folder Renamer, Camera Detect & FakeFormat Guards... ");
+                {
+                    // 12A: Deferred Rollover & Custom Shooting Day Names
+                    var pGorge = new DitProject { Name = "Gorge", ShootDayNumber = 1, LastShootDateIso = "2026-12-10" };
+                    pGorge.ApplyShootDayNamesText("1 = Studio A\n2 = Night Car Rig");
+                    Assert(pGorge.ActiveShootDayName == "Studio A", "Custom Day 1 name failed!");
+                    Assert(pGorge.CheckAndAutoIncrementShootDay(new DateOnly(2026, 12, 11), out _, out _), "Deferred rollover should fire on new date.");
+                    Assert(pGorge.HasPendingShootDayRollover && pGorge.ShootDayNumber == 2 && pGorge.ActiveShootDayName == "Night Car Rig", "Pending rollover state invalid.");
+                    Assert(pGorge.RevertPendingShootDayRollover() && pGorge.ShootDayNumber == 1 && !pGorge.HasPendingShootDayRollover, "RevertPendingShootDayRollover failed!");
+
+                    // 12B: Chained Multi-Rule Regex File & Folder Renamer + Collision Guard
+                    var rules = new List<RegexRenameRule>
+                    {
+                        new RegexRenameRule { Pattern = "^Clips$", Replacement = "RAW_Media", ApplyToFolders = true, ApplyToFiles = false },
+                        new RegexRenameRule { Pattern = "^C(\\d+)", Replacement = "A001_C$1", ApplyToFolders = false, ApplyToFiles = true },
+                        new RegexRenameRule { Pattern = " ", Replacement = "_", UseRegex = false, ApplyToFolders = true, ApplyToFiles = true }
+                    };
+                    string renamed = RegexRenameEngine.ApplyToRelativePath(Path.Combine("Clips", "C001 take 1.MXF"), rules);
+                    Assert(renamed == Path.Combine("RAW_Media", "A001_C001_take_1.MXF"), $"Unexpected chained regex rename: {renamed}");
+
+                    var collRules = new List<RegexRenameRule> { new RegexRenameRule { Pattern = ".*", Replacement = "same_name", ApplyToFiles = true, ApplyToFolders = false } };
+                    var collCheck = RegexRenameEngine.ValidateAndPreview(new[] { "a.mov", "b.mov" }, collRules);
+                    Assert(!collCheck.IsValid && collCheck.ErrorMessage.Contains("collision", StringComparison.OrdinalIgnoreCase), "Regex rename collision was not blocked!");
+
+                    // 12C: Auto Camera-Brand Detection & Duplicate-Card Backup Check
+                    string sonyCard = Path.Combine(testRoot, "SonyCard");
+                    string sonyClipDir = Path.Combine(sonyCard, "PRIVATE", "M4ROOT", "CLIP");
+                    string bkpDrive = Path.Combine(testRoot, "SonyBackup");
+                    Directory.CreateDirectory(sonyClipDir);
+                    Directory.CreateDirectory(bkpDrive);
+                    File.WriteAllText(Path.Combine(sonyClipDir, "C0001.MP4"), "sony xavc test clip payload");
+
+                    var det = CameraCardDetector.DetectCard(sonyCard);
+                    Assert(det.Brand == "Sony" && det.SuggestedCameraName == "Sony", $"Expected Sony detection, got {det.Brand}");
+
+                    var bkpBefore = CameraCardDetector.CheckIfCardAlreadyBackedUp(sonyCard, new[] { bkpDrive });
+                    Assert(bkpBefore.State == CardBackupCheckState.NotBackedUp, "Expected NotBackedUp before offload!");
+
+                    var sonyReq = new OffloadRequest
+                    {
+                        CustomOffloadName = "Sony FX6 Scene 4",
+                        SourcePath = sonyCard,
+                        DestinationRoots = new List<string> { bkpDrive },
+                        FolderTokenTemplate = "{Project}/{ShootDay}_{ShootDayName}/{OffloadName}",
+                        CameraLabel = "Sony",
+                        RollLabel = "S001",
+                        ShootDayNumber = 2,
+                        ShootDayName = "Night Car Rig",
+                        VerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)"
+                    };
+                    var sonyOff = new SimultaneousOffloadEngine();
+                    Assert(await sonyOff.ExecuteOffloadAsync(sonyReq), "Sony offload failed.");
+
+                    var bkpAfter = CameraCardDetector.CheckIfCardAlreadyBackedUp(sonyCard, new[] { bkpDrive });
+                    Assert(bkpAfter.State == CardBackupCheckState.FullyBackedUp, $"Expected FullyBackedUp after offload, got {bkpAfter.State}");
+
+                    // 12D: CardFakeFormatter Hard Safety Gate (must block OS boot drive & non-ejectable internal drives!)
+                    var ff = new CardFakeFormatter();
+                    string? osRoot = Path.GetPathRoot(Environment.SystemDirectory);
+                    if (!string.IsNullOrEmpty(osRoot))
+                    {
+                        var osRes = ff.FakeFormatCard(osRoot, "OS", "Test", "A001");
+                        Assert(!osRes.Success && osRes.Message.Contains("BLOCKED", StringComparison.OrdinalIgnoreCase), "FakeFormat MUST block OS boot drive!");
+                    }
+                    var internalVol = new VolumeEntity { LastKnownLetter = @"D:\", IsEjectable = false };
+                    var intRes = ff.FakeFormatCard(@"D:\", "INT", "Test", "A001", internalVol);
+                    Assert(!intRes.Success && intRes.Message.Contains("BLOCKED", StringComparison.OrdinalIgnoreCase), "FakeFormat MUST block non-ejectable internal drives!");
                 }
                 Console.WriteLine("PASS");
                 if (!ciMode)

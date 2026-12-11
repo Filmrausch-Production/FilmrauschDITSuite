@@ -89,6 +89,54 @@
 						</Grid>
 					</StackPanel>
 
+					<!-- Pre-Configurable Custom Shooting Day Names -->
+					<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+						<StackPanel Spacing="8">
+							<TextBlock Text="CUSTOM SHOOTING DAY NAMES (PRE-CONFIGURE SCHEDULE IN ADVANCE)" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B"/>
+							<TextBlock Text="One per line: DayNumber = Custom Name (used by {ShootDayName} token and Daily PDF Reports)." FontSize="11" Foreground="#71717A"/>
+							<TextBox Text="{Binding EditProjectShootDayNamesText}" AcceptsReturn="True" Height="78" TextWrapping="Wrap"
+                                     PlaceholderText="1 = Studio A&#x0a;2 = Exteriors Munich&#x0a;3 = Night Car Rig"
+                                     Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+					</Border>
+
+					<!-- Project Offload Backup Locations & Card Safety -->
+					<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+						<StackPanel Spacing="10">
+							<Grid ColumnDefinitions="*, Auto">
+								<TextBlock Grid.Column="0" Text="PROJECT OFFLOAD BACKUP LOCATIONS &amp; CARD SAFETY" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
+								<Button Grid.Column="1" Content="+ Add Backup Drive" Click="BrowseProjectOffloadDest_Click"
+                                        Background="#9EC3E8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="10,4" CornerRadius="4"/>
+							</Grid>
+
+							<ItemsControl ItemsSource="{Binding EditProjectOffloadDestinations}">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate>
+										<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,0,5">
+											<Grid ColumnDefinitions="*, Auto">
+												<TextBlock Grid.Column="0" Text="{Binding}" FontSize="11.5" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+												<Button Grid.Column="1" Content="✕" Click="RemoveProjectOffloadDest_Click" Tag="{Binding}"
+                                                        Background="Transparent" Foreground="#EF4444" FontSize="11" Padding="6,2"/>
+											</Grid>
+										</Border>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+
+							<StackPanel Spacing="4">
+								<TextBlock Text="Project Offload Checksum Algorithm" FontSize="11" Foreground="#71717A"/>
+								<ComboBox ItemsSource="{Binding VerificationModes}" SelectedItem="{Binding EditProjectOffloadVerificationMode}"
+                                          HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+							</StackPanel>
+
+							<CheckBox IsChecked="{Binding EditProjectOffloadSkipExisting}" Content="Skip existing verified files on resumed offloads" Foreground="#E8ECEF" FontSize="12"/>
+							<CheckBox IsChecked="{Binding EditProjectOffloadDoubleVerify}" Content="Double-verify source card (re-read source after write)" Foreground="#A1A1AA" FontSize="12"/>
+							<CheckBox IsChecked="{Binding EditProjectOffloadAutoEject}" Content="Auto-eject source camera card after verified completion" Foreground="#9EC3E8" FontSize="12"/>
+							<CheckBox IsChecked="{Binding EditProjectOffloadFakeFormat}" Content="True Parashoot Fake-Format before eject (forces camera to format; 512-byte undo saved)" Foreground="#DFCA9B" FontSize="12"/>
+							<CheckBox IsChecked="{Binding EditProjectOffloadRequireTwoTargets}" IsEnabled="{Binding EditProjectOffloadFakeFormat}" Content="Safety Gate: Require at least 2 verified backup destinations before Fake-Format" Foreground="#10B981" FontSize="11.5" Margin="20,0,0,0"/>
+						</StackPanel>
+					</Border>
+
 					<!-- Project-Level Folder Sync Excludes Override -->
 					<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
 						<StackPanel Spacing="10">

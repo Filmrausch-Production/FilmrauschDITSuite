@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
@@ -20,6 +21,7 @@ namespace FilmrauschDITSuite.Core.Models
         private int _shootDayNumber = 1;
         private string _lastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd");
         private Dictionary<int, string> _shootDayDates = new();
+        private Dictionary<int, string> _shootDayNames = new();
         private string _productionCompany = string.Empty;
         private string _client = string.Empty;
         private string _director = string.Empty;
@@ -58,6 +60,7 @@ namespace FilmrauschDITSuite.Core.Models
                 {
                     EnsureCurrentDayDateRecorded();
                     OnPropertyChanged(nameof(ShootDayDisplay));
+                    OnPropertyChanged(nameof(ActiveShootDayName));
                     OnPropertyChanged(nameof(ActiveShootDayDateIso));
                     OnPropertyChanged(nameof(ActiveShootDayDateDisplay));
                     OnPropertyChanged(nameof(ShootDayWithDateDisplay));
@@ -98,6 +101,39 @@ namespace FilmrauschDITSuite.Core.Models
                 }
             }
         }
+
+        /// <summary>
+        /// Optional custom labels per shooting day (e.g. 1 -> "Studio A", 2 -> "Night Car Rig"),
+        /// pre-configurable in Project Settings before set.
+        /// </summary>
+        public Dictionary<int, string> ShootDayNames
+        {
+            get => _shootDayNames;
+            set
+            {
+                if (SetField(ref _shootDayNames, value ?? new Dictionary<int, string>()))
+                {
+                    OnPropertyChanged(nameof(ActiveShootDayName));
+                    OnPropertyChanged(nameof(ShootDayWithDateDisplay));
+                }
+            }
+        }
+
+        // --- PROJECT-STORED OFFLOAD BACKUP LOCATIONS, SAFETY SETTINGS & PER-CAMERA MEMORY ---
+        public List<string> OffloadDestinationRoots { get; set; } = new();
+        public Dictionary<string, string> OffloadDestinationVolumeSerials { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public string OffloadVerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
+        public bool OffloadSkipExistingVerified { get; set; } = true;
+        public bool OffloadDoubleVerifySource { get; set; } = false;
+        public bool OffloadAutoEjectSource { get; set; } = false;
+        public bool OffloadFakeFormatBeforeEject { get; set; } = false;
+        public bool OffloadRequireTwoTargetsForFakeFormat { get; set; } = true;
+        public List<ProjectCameraMemory> CameraMemories { get; set; } = new();
+
+        // Pending auto-increment rollover (NOT persisted to disk until confirmed by first offload/sync!)
+        [JsonIgnore] public bool HasPendingShootDayRollover { get; private set; }
+        [JsonIgnore] public int? PendingRolloverPreviousDay { get; private set; }
+        [JsonIgnore] public string? PendingRolloverPreviousDateIso { get; private set; }
 
         // Production Metadata (printed on Daily PDF Reports & MHL metadata)
         public string ProductionCompany
@@ -189,7 +225,83 @@ namespace FilmrauschDITSuite.Core.Models
         }
 
         [JsonIgnore]
-        public string ShootDayWithDateDisplay => $"{ShootDayDisplay} ({ActiveShootDayDateDisplay})";
+        public string ActiveShootDayName =>
+            _shootDayNames.TryGetValue(_shootDayNumber, out string? label) && !string.IsNullOrWhiteSpace(label)
+                ? label.Trim()
+                : string.Empty;
+
+        [JsonIgnore]
+        public string ShootDayWithDateDisplay => string.IsNullOrWhiteSpace(ActiveShootDayName)
+            ? $"{ShootDayDisplay} ({ActiveShootDayDateDisplay})"
+            : $"{ShootDayDisplay} • {ActiveShootDayName} ({ActiveShootDayDateDisplay})";
+
+        public string FormatShootDayNamesText()
+        {
+            if (_shootDayNames.Count == 0) return string.Empty;
+            var lines = new List<string>();
+            foreach (var kv in new SortedDictionary<int, string>(_shootDayNames))
+            {
+                if (!string.IsNullOrWhiteSpace(kv.Value))
+                    lines.Add($"{kv.Key} = {kv.Value.Trim()}");
+            }
+            return string.Join(Environment.NewLine, lines);
+        }
+
+        public void ApplyShootDayNamesText(string? rawText)
+        {
+            var updated = new Dictionary<int, string>();
+            if (!string.IsNullOrWhiteSpace(rawText))
+            {
+                foreach (var rawLine in rawText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string line = rawLine.Trim();
+                    int sep = line.IndexOf('=');
+                    if (sep < 0) sep = line.IndexOf(':');
+                    if (sep <= 0) continue;
+
+                    string left = line[..sep].Trim();
+                    string right = line[(sep + 1)..].Trim();
+                    string digits = new string(left.Where(char.IsDigit).ToArray());
+                    if (int.TryParse(digits, out int day) && day >= 1 && !string.IsNullOrWhiteSpace(right))
+                    {
+                        updated[day] = right;
+                    }
+                }
+            }
+            ShootDayNames = updated;
+        }
+
+        public void ConfirmPendingShootDayRollover()
+        {
+            HasPendingShootDayRollover = false;
+            PendingRolloverPreviousDay = null;
+            PendingRolloverPreviousDateIso = null;
+        }
+
+        public bool RevertPendingShootDayRollover()
+        {
+            if (!HasPendingShootDayRollover || !PendingRolloverPreviousDay.HasValue)
+                return false;
+
+            int rolledDay = _shootDayNumber;
+            _shootDayNumber = PendingRolloverPreviousDay.Value;
+            if (!string.IsNullOrWhiteSpace(PendingRolloverPreviousDateIso))
+                _lastShootDateIso = PendingRolloverPreviousDateIso!;
+            _shootDayDates.Remove(rolledDay);
+
+            HasPendingShootDayRollover = false;
+            PendingRolloverPreviousDay = null;
+            PendingRolloverPreviousDateIso = null;
+
+            OnPropertyChanged(nameof(ShootDayNumber));
+            OnPropertyChanged(nameof(ShootDayDisplay));
+            OnPropertyChanged(nameof(ActiveShootDayName));
+            OnPropertyChanged(nameof(LastShootDateIso));
+            OnPropertyChanged(nameof(ActiveShootDayDateIso));
+            OnPropertyChanged(nameof(ActiveShootDayDateDisplay));
+            OnPropertyChanged(nameof(ShootDayWithDateDisplay));
+            return true;
+        }
 
         public void EnsureCurrentDayDateRecorded()
         {
@@ -238,8 +350,14 @@ namespace FilmrauschDITSuite.Core.Models
                     _shootDayNumber = previousDay + 1;
                     _lastShootDateIso = todayIso;
                     _shootDayDates[_shootDayNumber] = todayIso;
+
+                    HasPendingShootDayRollover = true;
+                    PendingRolloverPreviousDay = previousDay;
+                    PendingRolloverPreviousDateIso = previousDateIso;
+
                     OnPropertyChanged(nameof(ShootDayNumber));
                     OnPropertyChanged(nameof(ShootDayDisplay));
+                    OnPropertyChanged(nameof(ActiveShootDayName));
                     OnPropertyChanged(nameof(LastShootDateIso));
                     OnPropertyChanged(nameof(ActiveShootDayDateIso));
                     OnPropertyChanged(nameof(ActiveShootDayDateDisplay));
