@@ -71,10 +71,20 @@ namespace FilmrauschDITSuite.IO
         public static VerificationMode ParseVerificationMode(string? modeText)
         {
             if (string.IsNullOrWhiteSpace(modeText)) return VerificationMode.None;
+            if (modeText.Contains("xxHash3-128", StringComparison.OrdinalIgnoreCase) ||
+                modeText.Contains("xxh128", StringComparison.OrdinalIgnoreCase))
+                return VerificationMode.XxHash3_128;
+            if (modeText.Contains("xxHash3", StringComparison.OrdinalIgnoreCase) ||
+                modeText.Contains("xxh3", StringComparison.OrdinalIgnoreCase))
+                return VerificationMode.XxHash3_64;
             if (modeText.Contains("xxHash", StringComparison.OrdinalIgnoreCase) ||
                 modeText.Contains("xxh64", StringComparison.OrdinalIgnoreCase))
                 return VerificationMode.XxHash64;
-            if (modeText.Contains("SHA1", StringComparison.OrdinalIgnoreCase))
+            if (modeText.Contains("SHA-256", StringComparison.OrdinalIgnoreCase) ||
+                modeText.Contains("SHA256", StringComparison.OrdinalIgnoreCase))
+                return VerificationMode.SHA256;
+            if (modeText.Contains("SHA1", StringComparison.OrdinalIgnoreCase) ||
+                modeText.Contains("SHA-1", StringComparison.OrdinalIgnoreCase))
                 return VerificationMode.SHA1;
             if (modeText.Contains("MD5", StringComparison.OrdinalIgnoreCase))
                 return VerificationMode.MD5;

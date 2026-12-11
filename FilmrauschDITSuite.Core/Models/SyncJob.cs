@@ -30,6 +30,10 @@ namespace FilmrauschDITSuite.Core.Models
         [System.Text.Json.Serialization.JsonIgnore]
         public MultiSyncPlan? PrecomputedPlan { get; set; }
 
+        // 1 -> N Simultaneous Camera Card Offload Payload
+        [System.Text.Json.Serialization.JsonIgnore]
+        public OffloadRequest? OffloadRequest { get; set; }
+
         // Settings for this specific job
         public string ProxyMode { get; set; } = "Standard (Sync Everything)";
         public string VerificationMode { get; set; } = "xxHash64 (Ultra-Fast Camera Standard)";

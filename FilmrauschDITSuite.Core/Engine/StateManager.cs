@@ -128,6 +128,10 @@ namespace FilmrauschDITSuite.Core.Engine
         public void SaveProjects(List<DitProject> projects) => SaveJson("Projects.json", projects);
         public List<DitProject> LoadProjects() => LoadJson<List<DitProject>>("Projects.json") ?? new List<DitProject>();
 
+        // --- OFFLOAD PRESETS ---
+        public void SaveOffloadPresets(List<OffloadPreset> presets) => SaveJson("OffloadPresets.json", presets);
+        public List<OffloadPreset> LoadOffloadPresets() => LoadJson<List<OffloadPreset>>("OffloadPresets.json") ?? new List<OffloadPreset>();
+
         // --- PERSISTENT TRANSFER HISTORY LEDGER (FOR REPORTS & DAILY PDF EXPORTS) ---
         private string GetHistoryDirectory()
         {

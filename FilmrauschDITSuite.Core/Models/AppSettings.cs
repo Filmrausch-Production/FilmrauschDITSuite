@@ -24,5 +24,6 @@ namespace FilmrauschDITSuite.Core.Models
         public bool CloseMinimizes { get; set; } = false;
         public string DefaultHashAlgo { get; set; } = "xxHash64 (Ultra-Fast Camera Standard)";
         public string HashRetries { get; set; } = "3";
+        public bool EnableAudioChimes { get; set; } = true;
     }
 }

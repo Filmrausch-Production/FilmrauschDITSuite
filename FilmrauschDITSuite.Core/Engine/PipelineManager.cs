@@ -179,6 +179,17 @@ namespace FilmrauschDITSuite.Core.Engine
 
         private static bool JobTouchesRoot(SyncJob job, string normalizedDriveRoot)
         {
+            if (job.OffloadRequest != null)
+            {
+                if (!string.IsNullOrWhiteSpace(job.OffloadRequest.SourcePath) &&
+                    job.OffloadRequest.SourcePath.StartsWith(normalizedDriveRoot, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                return job.OffloadRequest.DestinationRoots.Any(d =>
+                    !string.IsNullOrWhiteSpace(d) &&
+                    d.StartsWith(normalizedDriveRoot, StringComparison.OrdinalIgnoreCase));
+            }
+
             if (job.MultiPeerProfile != null)
             {
                 return job.MultiPeerProfile.PeerFolders.Any(p =>

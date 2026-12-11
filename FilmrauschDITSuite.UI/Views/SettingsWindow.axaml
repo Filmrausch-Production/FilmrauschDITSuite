@@ -5,7 +5,7 @@
         x:DataType="vm:MainWindowViewModel"
         Icon="/Assets/filmrausch.ico"
         Title="Filmrausch DIT Suite — Global Settings"
-        Width="680" Height="660"
+        Width="680" Height="695"
         WindowStartupLocation="CenterOwner"
         CanResize="False"
         Background="#05080C" Foreground="#E8ECEF">
@@ -29,6 +29,9 @@
 
 					<CheckBox IsChecked="{Binding SettingsKeepWatchdogsOnSwitch}"
                               Content="Keep project-linked Watchdogs active in the background when switching projects"
+                              Foreground="#E8ECEF" FontSize="12"/>
+					<CheckBox IsChecked="{Binding SettingsEnableAudioChimes}"
+                              Content="Play audio chime when an offload or sync completes / encounters an error"
                               Foreground="#E8ECEF" FontSize="12"/>
 					<TextBlock Text="Global (project-independent) Watchdogs always stay active. Individual projects can override this in Project Settings."
                                FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>

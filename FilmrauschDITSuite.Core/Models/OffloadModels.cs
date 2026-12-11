@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace FilmrauschDITSuite.Core.Models
+{
+    public class OffloadPreset
+    {
+        public string PresetId { get; set; } = Guid.NewGuid().ToString("N");
+        public string Name { get; set; } = "Standard Dual-Backup Offload";
+        public string? ProjectId { get; set; }
+        public List<string> DestinationRoots { get; set; } = new();
+        public Dictionary<string, string> DestinationVolumeSerials { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public string FolderTokenTemplate { get; set; } = "{Project}/{ShootDay}/{Cam}_{Roll}";
+        public string DefaultCamera { get; set; } = "CamA";
+        public string VerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
+        public bool AutoEjectSource { get; set; } = false;
+        public bool DoubleVerifySource { get; set; } = false;
+        public bool SkipExistingVerified { get; set; } = true;
+        public int HashRetries { get; set; } = 3;
+
+        [JsonIgnore]
+        public bool IsGlobal => string.IsNullOrWhiteSpace(ProjectId);
+
+        [JsonIgnore]
+        public string SummaryText => $"{DestinationRoots.Count} target(s) • {FolderTokenTemplate} • {VerificationMode}";
+    }
+
+    public class OffloadRequest
+    {
+        public string SourcePath { get; set; } = string.Empty;
+        public string SourceVolumeSerial { get; set; } = string.Empty;
+        public List<string> DestinationRoots { get; set; } = new();
+        public Dictionary<string, string> DestinationVolumeSerials { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public string FolderTokenTemplate { get; set; } = "{Project}/{ShootDay}/{Cam}_{Roll}";
+        public string CameraLabel { get; set; } = "CamA";
+        public string RollLabel { get; set; } = "A001";
+        public string VerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
+        public bool AutoEjectSource { get; set; } = false;
+        public bool DoubleVerifySource { get; set; } = false;
+        public bool SkipExistingVerified { get; set; } = true;
+        public int HashRetries { get; set; } = 3;
+
+        // Project context for token resolution & history logging
+        public string ProjectId { get; set; } = string.Empty;
+        public string ProjectName { get; set; } = "Untitled Production";
+        public int ShootDayNumber { get; set; } = 1;
+        public string ShootDayDisplay { get; set; } = "Day 01";
+        public string ShootDateIso { get; set; } = DateTime.Now.ToString("yyyy-MM-dd");
+        public string OperatorName { get; set; } = string.Empty;
+    }
+
+    public sealed class OffloadDestinationCheck
+    {
+        public string RootPath { get; init; } = string.Empty;
+        public string ResolvedTargetFolder { get; init; } = string.Empty;
+        public long FreeBytes { get; init; }
+        public bool IsOnline { get; init; }
+        public bool HasEnoughSpace { get; init; }
+        public bool TargetAlreadyExists { get; init; }
+        public string WarningText { get; init; } = string.Empty;
+
+        public string StatusBadge => !IsOnline ? "OFFLINE"
+            : !HasEnoughSpace ? "LOW SPACE"
+            : TargetAlreadyExists ? "EXISTS"
+            : "READY";
+
+        public string StatusColor => !IsOnline || !HasEnoughSpace ? "#EF4444"
+            : TargetAlreadyExists ? "#F59E0B"
+            : "#10B981";
+
+        public string FreeSpaceDisplay => IsOnline ? $"{TransferFileRecord.FormatBytes(FreeBytes)} free" : "Drive offline";
+    }
+
+    public sealed class OffloadPreFlightResult
+    {
+        public bool CanProceed { get; init; }
+        public int SourceFileCount { get; init; }
+        public long SourceTotalBytes { get; init; }
+        public string ResolvedRelativeSubPath { get; init; } = string.Empty;
+        public List<OffloadDestinationCheck> Destinations { get; init; } = new();
+        public string ErrorMessage { get; init; } = string.Empty;
+
+        public string SourceSummary => SourceFileCount > 0
+            ? $"{SourceFileCount} file(s) • {TransferFileRecord.FormatBytes(SourceTotalBytes)}"
+            : "No files scanned";
+    }
+
+    public static class OffloadTokenResolver
+    {
+        private static readonly char[] InvalidSegmentChars = Path.GetInvalidFileNameChars();
+
+        public static string ResolveRelativePath(OffloadRequest request)
+        {
+            string template = string.IsNullOrWhiteSpace(request.FolderTokenTemplate)
+                ? "{Cam}_{Roll}"
+                : request.FolderTokenTemplate.Trim();
+
+            string cardName = ExtractCardName(request.SourcePath);
+            string shootDayCompact = $"Day{Math.Max(1, request.ShootDayNumber):D2}";
+            string dateCompact = string.IsNullOrWhiteSpace(request.ShootDateIso)
+                ? DateTime.Now.ToString("yyyy-MM-dd")
+                : request.ShootDateIso.Trim();
+
+            var tokens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["{Project}"] = SanitizeSegment(request.ProjectName, "Project"),
+                ["{ShootDay}"] = SanitizeSegment(shootDayCompact, "Day01"),
+                ["{Date}"] = SanitizeSegment(dateCompact, DateTime.Now.ToString("yyyy-MM-dd")),
+                ["{Cam}"] = SanitizeSegment(request.CameraLabel, "CamA"),
+                ["{Roll}"] = SanitizeSegment(request.RollLabel, "R001"),
+                ["{CardName}"] = SanitizeSegment(cardName, "Card"),
+                ["{Operator}"] = SanitizeSegment(request.OperatorName, "DIT")
+            };
+
+            string resolved = template;
+            foreach (var kv in tokens)
+            {
+                resolved = Regex.Replace(resolved, Regex.Escape(kv.Key), kv.Value, RegexOptions.IgnoreCase);
+            }
+
+            // Normalize separators & strip any path-traversal segments
+            var cleanSegments = resolved
+                .Replace('/', Path.DirectorySeparatorChar)
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)
+                .Select(seg => SanitizeSegment(seg, string.Empty))
+                .Where(seg => !string.IsNullOrWhiteSpace(seg) && seg != "." && seg != "..")
+                .ToList();
+
+            if (cleanSegments.Count == 0)
+            {
+                cleanSegments.Add(SanitizeSegment($"{request.CameraLabel}_{request.RollLabel}", "Offload"));
+            }
+
+            return Path.Combine(cleanSegments.ToArray());
+        }
+
+        public static string IncrementRollLabel(string? currentRoll)
+        {
+            if (string.IsNullOrWhiteSpace(currentRoll)) return "A001";
+            string trimmed = currentRoll.Trim();
+            var match = Regex.Match(trimmed, @"^(.*?)(\d+)$");
+            if (!match.Success) return trimmed + "_02";
+
+            string prefix = match.Groups[1].Value;
+            string digits = match.Groups[2].Value;
+            if (int.TryParse(digits, out int num))
+            {
+                string nextDigits = (num + 1).ToString().PadLeft(digits.Length, '0');
+                return prefix + nextDigits;
+            }
+            return trimmed;
+        }
+
+        private static string ExtractCardName(string? sourcePath)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath)) return "Card";
+            try
+            {
+                string full = Path.GetFullPath(sourcePath.Trim());
+                string? root = Path.GetPathRoot(full);
+                if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+                {
+                    var di = new DriveInfo(full);
+                    if (di.IsReady && !string.IsNullOrWhiteSpace(di.VolumeLabel))
+                        return di.VolumeLabel;
+                    return full.TrimEnd('\\', ':');
+                }
+                return Path.GetFileName(Path.TrimEndingDirectorySeparator(full));
+            }
+            catch
+            {
+                return "Card";
+            }
+        }
+
+        private static string SanitizeSegment(string? raw, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            var cleaned = new string(raw.Trim().Select(ch => InvalidSegmentChars.Contains(ch) ? '_' : ch).ToArray()).Trim('.', ' ');
+            return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+        }
+    }
+}

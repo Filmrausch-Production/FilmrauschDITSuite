@@ -351,14 +351,196 @@
 
 					<Panel Grid.Row="1" Margin="26,22,26,22">
 
-					<!-- PAGE 1: OFFLOAD MEDIA -->
-					<Grid IsVisible="{Binding IsOffloadViewVisible}">
-						<StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="540">
-							<TextBlock Text="OFFLOAD MEDIA (1 ➔ N SIMULTANEOUS INGEST)" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B" HorizontalAlignment="Center"/>
-							<TextBlock Text="{Binding ActiveProject.Name, StringFormat='Active Workspace: {0}'}" FontSize="13" FontWeight="SemiBold" Foreground="#9EC3E8" HorizontalAlignment="Center"/>
-							<TextBlock Text="Upcoming milestone: Simultaneous read-once camera card offload with Simple &amp; Preset modes, tokenized folder naming, pre-flight free-space checks, and ASC-MHL v2.0 verification."
-                                       FontSize="13" Foreground="#71717A" TextAlignment="Center" TextWrapping="Wrap"/>
-						</StackPanel>
+					<!-- PAGE 1: OFFLOAD MEDIA (1 -> N SIMULTANEOUS INGEST) -->
+					<Grid IsVisible="{Binding IsOffloadViewVisible}" RowDefinitions="Auto, *">
+						<!-- Top Preset & Quick Bar -->
+						<Border Grid.Row="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,14">
+							<Grid ColumnDefinitions="*, Auto">
+								<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+									<TextBlock Text="OFFLOAD PRESET" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
+									<ComboBox ItemsSource="{Binding OffloadPresets}" SelectedItem="{Binding SelectedOffloadPreset}"
+                                              DisplayMemberBinding="{Binding Name}" PlaceholderText="Simple Mode (or pick saved preset)..."
+                                              Width="230" FontSize="12" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
+									<Button Content="✕" ToolTip.Tip="Delete selected preset" Command="{Binding DeleteSelectedOffloadPresetCommand}"
+                                            Background="Transparent" Foreground="#EF4444" FontSize="11" Padding="6,4" VerticalAlignment="Center"/>
+								</StackPanel>
+
+								<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+									<TextBox Text="{Binding OffloadPresetNameInput}" PlaceholderText="Preset name..." Width="165"
+                                             FontSize="12" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									<Button Content="Save Preset" Command="{Binding SaveCurrentOffloadPresetCommand}"
+                                            Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
+                                            FontSize="12" FontWeight="SemiBold" Padding="12,6" CornerRadius="5"/>
+								</StackPanel>
+							</Grid>
+						</Border>
+
+						<!-- Main 2-Column 1 -> N Offload Workspace -->
+						<Grid Grid.Row="1" ColumnDefinitions="*, 16, 1.15*">
+							<!-- LEFT COLUMN: SOURCE CAMERA CARD + NAMING & VERIFICATION -->
+							<ScrollViewer Grid.Column="0">
+								<StackPanel Spacing="14" Margin="0,0,4,0">
+									<!-- Big Source Camera Card Drop Zone -->
+									<Border x:Name="OffloadSourceDropZone"
+                                            Background="#05080C" BorderBrush="#DFCA9B" BorderThickness="2" CornerRadius="10"
+                                            Padding="18" MinHeight="138"
+                                            DragDrop.AllowDrop="True"
+                                            DragDrop.DragEnter="OffloadSource_DragEnter"
+                                            DragDrop.DragLeave="OffloadSource_DragLeave"
+                                            DragDrop.DragOver="PeerDropZone_DragOver"
+                                            DragDrop.Drop="OffloadSource_Drop">
+										<StackPanel Spacing="8" VerticalAlignment="Center">
+											<Grid ColumnDefinitions="*, Auto">
+												<TextBlock Grid.Column="0" Text="1. SOURCE CAMERA CARD" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2"/>
+												<Button Grid.Column="1" Content="✕ Clear" IsVisible="{Binding HasOffloadSource}" Command="{Binding ClearOffloadSourceCommand}"
+                                                        Background="Transparent" Foreground="#EF4444" FontSize="10" Padding="6,2"/>
+											</Grid>
+
+											<TextBlock IsVisible="{Binding !HasOffloadSource}" Text="⬇ Drop camera card or folder here (or drag from Hardware Bay)"
+                                                       FontSize="12" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+
+											<Button IsVisible="{Binding HasOffloadSource}"
+                                                    Command="{Binding OpenFolderInExplorerCommand}" CommandParameter="{Binding OffloadSourcePath}"
+                                                    ToolTip.Tip="{Binding OffloadSourcePath}" Cursor="Hand"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                    Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="10,7">
+												<TextBlock Text="{Binding OffloadSourcePath}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
+											</Button>
+
+											<Grid ColumnDefinitions="*, Auto">
+												<TextBlock Grid.Column="0" Text="{Binding OffloadSourceSummary}" FontSize="11" FontWeight="SemiBold" Foreground="#10B981" VerticalAlignment="Center"/>
+												<Button Grid.Column="1" Content="+ Browse Card..." Click="BrowseOffloadSource_Click"
+                                                        Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,6" CornerRadius="5"/>
+											</Grid>
+										</StackPanel>
+									</Border>
+
+									<!-- Roll, Camera & Tokenized Sub-Folder Naming -->
+									<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="16">
+										<StackPanel Spacing="11">
+											<TextBlock Text="2. ROLL &amp; FOLDER STRUCTURE" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2"/>
+
+											<Grid ColumnDefinitions="*, 12, *">
+												<StackPanel Grid.Column="0" Spacing="4">
+													<TextBlock Text="Camera" FontSize="11" Foreground="#9EC3E8"/>
+													<TextBox Text="{Binding OffloadCameraLabel}" PlaceholderText="CamA" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+												</StackPanel>
+												<StackPanel Grid.Column="2" Spacing="4">
+													<TextBlock Text="Roll / Card (auto-increments)" FontSize="11" Foreground="#9EC3E8"/>
+													<TextBox Text="{Binding OffloadRollLabel}" PlaceholderText="A001" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+												</StackPanel>
+											</Grid>
+
+											<StackPanel Spacing="5">
+												<TextBlock Text="Sub-Folder Token Template" FontSize="11" Foreground="#9EC3E8"/>
+												<TextBox Text="{Binding OffloadFolderTemplate}" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+												<WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+													<Button Content="+ {Project}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Project}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
+													<Button Content="+ {ShootDay}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDay}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
+													<Button Content="+ {Date}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Date}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
+													<Button Content="+ {Cam}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Cam}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
+													<Button Content="+ {Roll}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Roll}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
+													<Button Content="+ {CardName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{CardName}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,0,4"/>
+												</WrapPanel>
+											</StackPanel>
+
+											<!-- Live Resolved Preview -->
+											<Border Background="#0A1118" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="5" Padding="10,7">
+												<StackPanel Spacing="2">
+													<TextBlock Text="LIVE TARGET SUB-FOLDER PREVIEW" FontSize="9.5" FontWeight="Bold" Foreground="#71717A" LetterSpacing="1"/>
+													<TextBlock Text="{Binding OffloadResolvedPreview}" FontSize="12" FontWeight="SemiBold" Foreground="#10B981" TextTrimming="CharacterEllipsis"/>
+												</StackPanel>
+											</Border>
+										</StackPanel>
+									</Border>
+
+									<!-- Verification & Safety Options -->
+									<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="16">
+										<StackPanel Spacing="10">
+											<TextBlock Text="3. CHECKSUM &amp; CARD SAFETY" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2"/>
+											<ComboBox ItemsSource="{Binding VerificationModes}" SelectedItem="{Binding OffloadVerificationMode}"
+                                                      HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
+											<CheckBox IsChecked="{Binding OffloadSkipExistingVerified}" Content="Skip existing verified files on resumed offloads" Foreground="#E8ECEF" FontSize="12"/>
+											<CheckBox IsChecked="{Binding OffloadDoubleVerifySource}" Content="Double-verify source card (re-read source after write)" Foreground="#A1A1AA" FontSize="12"/>
+											<CheckBox IsChecked="{Binding OffloadAutoEjectSource}" Content="Auto-eject source camera card after verified completion" Foreground="#9EC3E8" FontSize="12"/>
+										</StackPanel>
+									</Border>
+								</StackPanel>
+							</ScrollViewer>
+
+							<!-- RIGHT COLUMN: 1 -> N DESTINATION DRIVES + PRE-FLIGHT + START -->
+							<Border Grid.Column="2" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="18">
+								<Grid RowDefinitions="Auto, *, Auto">
+									<!-- Big Destination Drives Drop Zone -->
+									<Border Grid.Row="0" x:Name="OffloadDestDropZone"
+                                            Background="#0A1118" BorderBrush="#3B82F6" BorderThickness="2" CornerRadius="10"
+                                            Padding="18" MinHeight="116" Margin="0,0,0,14"
+                                            DragDrop.AllowDrop="True"
+                                            DragDrop.DragEnter="OffloadDest_DragEnter"
+                                            DragDrop.DragLeave="OffloadDest_DragLeave"
+                                            DragDrop.DragOver="PeerDropZone_DragOver"
+                                            DragDrop.Drop="OffloadDest_Drop">
+										<StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+											<TextBlock Text="⬇  DROP DESTINATION DRIVES HERE (1 ➔ N SIMULTANEOUS)" FontSize="13" FontWeight="Bold" Foreground="#9EC3E8" HorizontalAlignment="Center"/>
+											<TextBlock Text="Source card is read ONCE and written to all destination drives in parallel with ASC-MHL v2.0."
+                                                       FontSize="11" Foreground="#71717A" TextAlignment="Center" TextWrapping="Wrap"/>
+											<Button Content="+ Add Destination Folder(s)..." Click="BrowseOffloadDestinations_Click"
+                                                    HorizontalAlignment="Center" Background="#9EC3E8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="14,6" CornerRadius="5"/>
+										</StackPanel>
+									</Border>
+
+									<!-- Pre-Flight Destination Readiness List -->
+									<ScrollViewer Grid.Row="1">
+										<StackPanel Spacing="8">
+											<Grid ColumnDefinitions="*, Auto">
+												<TextBlock Grid.Column="0" Text="{Binding OffloadDestinationRoots.Count, StringFormat='PRE-FLIGHT TARGETS ({0})'}" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2" VerticalAlignment="Center"/>
+												<Button Grid.Column="1" Content="↻ Re-Check Space" Command="{Binding RunOffloadPreFlightCommand}"
+                                                        Background="Transparent" Foreground="#9EC3E8" FontSize="11" Padding="6,2"/>
+											</Grid>
+
+											<ItemsControl ItemsSource="{Binding OffloadDestinationChecks}">
+												<ItemsControl.ItemTemplate>
+													<DataTemplate x:DataType="models:OffloadDestinationCheck">
+														<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,8">
+															<Grid ColumnDefinitions="*, Auto" RowDefinitions="Auto, Auto, Auto">
+																<TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding ResolvedTargetFolder}" ToolTip.Tip="{Binding ResolvedTargetFolder}"
+                                                                           FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+
+																<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+																	<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="6,1">
+																		<TextBlock Text="{Binding StatusBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor}"/>
+																	</Border>
+																	<Button Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).RemoveOffloadDestinationCommand}"
+                                                                            CommandParameter="{Binding RootPath}"
+                                                                            Background="Transparent" Foreground="#EF4444" FontSize="11" Padding="5,2"/>
+																</StackPanel>
+
+																<TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding FreeSpaceDisplay}" FontSize="11" Foreground="#9EC3E8" Margin="0,3,0,0"/>
+																<TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding WarningText}"
+                                                                           IsVisible="{Binding WarningText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                           FontSize="10.5" Foreground="#F59E0B" TextWrapping="Wrap" Margin="0,3,0,0"/>
+															</Grid>
+														</Border>
+													</DataTemplate>
+												</ItemsControl.ItemTemplate>
+											</ItemsControl>
+										</StackPanel>
+									</ScrollViewer>
+
+									<!-- Pre-Flight Error & Big Start Offload Button -->
+									<StackPanel Grid.Row="2" Spacing="10" Margin="0,14,0,0">
+										<Border IsVisible="{Binding HasOffloadPreFlightError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="5" Padding="10,7">
+											<TextBlock Text="{Binding OffloadPreFlightError}" Foreground="#FCA5A5" FontSize="11.5" TextWrapping="Wrap"/>
+										</Border>
+
+										<Button Content="▶  START 1 ➔ N SIMULTANEOUS OFFLOAD" Command="{Binding StartOffloadCommand}"
+                                                IsEnabled="{Binding CanStartOffload}"
+                                                Height="46" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                                Background="#DFCA9B" Foreground="Black" FontSize="14" FontWeight="Bold" CornerRadius="6"/>
+									</StackPanel>
+								</Grid>
+							</Border>
+						</Grid>
 					</Grid>
 
 					<!-- PAGE 2: MULTI-FOLDER SMART MIRROR SYNC PROFILES -->

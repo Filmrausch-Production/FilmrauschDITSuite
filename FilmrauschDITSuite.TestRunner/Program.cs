@@ -473,6 +473,79 @@ namespace FilmrauschDITSuite.TestRunner
                     }
                 }
                 Console.WriteLine("PASS");
+
+                // TEST 11: Milestone B — xxHash3-64 / xxHash3-128 / SHA-256 + 1 -> 3 Simultaneous Offload Engine
+                Console.Write("[11/11] Verifying xxHash3/SHA-256 + Token Resolver + 1->3 Simultaneous Offload... ");
+                {
+                    // Verify canonical empty hashes for new modes
+                    using (var h3 = new StreamingHasher(VerificationMode.XxHash3_64))
+                    {
+                        var (hex, fmt) = h3.FinalizeHash();
+                        Assert(fmt == "xxh3" && hex == "2d06800538d394c2", $"Unexpected empty xxHash3-64: {hex}");
+                    }
+                    using (var h128 = new StreamingHasher(VerificationMode.XxHash3_128))
+                    {
+                        var (hex, fmt) = h128.FinalizeHash();
+                        Assert(fmt == "xxh128" && hex == "99aa06d3014798d86001c324468d497f", $"Unexpected empty xxHash3-128: {hex}");
+                    }
+                    using (var h256 = new StreamingHasher(VerificationMode.SHA256))
+                    {
+                        var (hex, fmt) = h256.FinalizeHash();
+                        Assert(fmt == "sha256" && hex == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", $"Unexpected empty SHA-256: {hex}");
+                    }
+
+                    // Verify Token Resolver & Roll Auto-Increment
+                    Assert(OffloadTokenResolver.IncrementRollLabel("A009") == "A010", "Roll increment A009 -> A010 failed!");
+                    Assert(OffloadTokenResolver.IncrementRollLabel("B99") == "B100", "Roll increment B99 -> B100 failed!");
+
+                    string offSrc = Path.Combine(testRoot, "Offload_Card_A001");
+                    string offD1 = Path.Combine(testRoot, "Offload_RAID_Master");
+                    string offD2 = Path.Combine(testRoot, "Offload_RAID_Backup");
+                    string offD3 = Path.Combine(testRoot, "Offload_Shuttle");
+                    Directory.CreateDirectory(Path.Combine(offSrc, "Clips"));
+                    Directory.CreateDirectory(offD1);
+                    Directory.CreateDirectory(offD2);
+                    Directory.CreateDirectory(offD3);
+
+                    string clipFile = Path.Combine(offSrc, "Clips", "A001_C001.braw");
+                    WriteRandomFile(clipFile, 12 * 1024 * 1024); // 12 MB (> 8 MB buffer)
+
+                    var offReq = new OffloadRequest
+                    {
+                        SourcePath = offSrc,
+                        DestinationRoots = new List<string> { offD1, offD2, offD3 },
+                        FolderTokenTemplate = "{Project}/{ShootDay}/{Cam}_{Roll}",
+                        CameraLabel = "CamA",
+                        RollLabel = "A001",
+                        VerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)",
+                        DoubleVerifySource = true,
+                        SkipExistingVerified = true,
+                        ProjectName = "Filmrausch Commercial",
+                        ShootDayNumber = 2,
+                        ShootDateIso = "2026-12-11"
+                    };
+
+                    var offEngine = new SimultaneousOffloadEngine();
+                    var pre = offEngine.RunPreFlight(offReq);
+                    Assert(pre.CanProceed && pre.SourceFileCount == 1 && pre.Destinations.Count == 3, $"Pre-flight failed: {pre.ErrorMessage}");
+                    Assert(pre.ResolvedRelativeSubPath == Path.Combine("Filmrausch Commercial", "Day02", "CamA_A001"), $"Unexpected resolved token path: {pre.ResolvedRelativeSubPath}");
+
+                    var offAudit = new TransferRecord { JobName = "Offload CamA_A001 (1->3)" };
+                    bool offOk = await offEngine.ExecuteOffloadAsync(offReq, null, default, null, offAudit);
+                    Assert(offOk && offAudit.Status == "Completed", "1->3 Simultaneous offload failed.");
+                    Assert(offAudit.Files.Count == 1 && offAudit.Files[0].DestinationPaths.Count == 3, "Audit record did not capture all 3 destinations!");
+                    Assert(offAudit.MhlPaths.Count == 3 && offAudit.MhlPaths.All(p => File.Exists(p) && new FileInfo(p).Length > 0), "Non-empty ASC-MHL v2.0 receipts missing on one or more offload targets!");
+
+                    // Verify MHL contains <hashformat>xxh3</hashformat>
+                    string mhlXml = File.ReadAllText(offAudit.MhlPaths[0]);
+                    Assert(mhlXml.Contains("<hashformat>xxh3</hashformat>"), "ASC-MHL did not record canonical 'xxh3' hashformat!");
+
+                    // Run second time with SkipExistingVerified -> should succeed with VerifiedExisting!
+                    var resumeAudit = new TransferRecord { JobName = "Offload Resume Check" };
+                    Assert(await offEngine.ExecuteOffloadAsync(offReq, null, default, null, resumeAudit), "Resumed offload failed.");
+                    Assert(resumeAudit.Files[0].ActionKind == "VerifiedExisting", $"Expected VerifiedExisting on resume, got {resumeAudit.Files[0].ActionKind}");
+                }
+                Console.WriteLine("PASS");
                 if (!ciMode)
                 {
                     Console.WriteLine("[6/6] Verifying 5-second Watchdog settling timer...");

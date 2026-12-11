@@ -397,6 +397,120 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        // --- OFFLOAD MEDIA 1 -> N DROP ZONES & FOLDER PICKERS ---
+        private async void BrowseOffloadSource_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Source Camera Card or Media Folder",
+                AllowMultiple = false
+            });
+
+            string? local = results?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                vm.SetOffloadSourcePath(local);
+            }
+        }
+
+        private async void BrowseOffloadDestinations_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Destination Drive(s) or Folder(s) for Simultaneous Offload",
+                AllowMultiple = true
+            });
+
+            if (results != null)
+            {
+                foreach (var folder in results)
+                {
+                    string? local = folder.TryGetLocalPath();
+                    if (!string.IsNullOrWhiteSpace(local))
+                    {
+                        vm.AddOffloadDestinationRoot(local);
+                    }
+                }
+            }
+        }
+
+        private void OffloadSource_DragEnter(object? sender, DragEventArgs e)
+        {
+            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = Brush.Parse("#142230");
+        }
+
+        private void OffloadSource_DragLeave(object? sender, DragEventArgs e)
+        {
+            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = Brush.Parse("#05080C");
+        }
+
+        private void OffloadSource_Drop(object? sender, DragEventArgs e)
+        {
+            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = Brush.Parse("#05080C");
+            if (DataContext is not MainWindowViewModel vm) return;
+
+            string? text = e.DataTransfer.TryGetText();
+            if (TryParseVolumeDragPayload(text, out _, out string driveRoot))
+            {
+                vm.SetOffloadSourcePath(driveRoot);
+                e.Handled = true;
+                return;
+            }
+
+            var first = e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(first))
+            {
+                vm.SetOffloadSourcePath(first);
+                e.Handled = true;
+            }
+        }
+
+        private void OffloadDest_DragEnter(object? sender, DragEventArgs e)
+        {
+            if (OffloadDestDropZone != null) OffloadDestDropZone.Background = Brush.Parse("#142230");
+        }
+
+        private void OffloadDest_DragLeave(object? sender, DragEventArgs e)
+        {
+            if (OffloadDestDropZone != null) OffloadDestDropZone.Background = Brush.Parse("#0A1118");
+        }
+
+        private void OffloadDest_Drop(object? sender, DragEventArgs e)
+        {
+            if (OffloadDestDropZone != null) OffloadDestDropZone.Background = Brush.Parse("#0A1118");
+            if (DataContext is not MainWindowViewModel vm) return;
+
+            string? text = e.DataTransfer.TryGetText();
+            if (TryParseVolumeDragPayload(text, out _, out string driveRoot))
+            {
+                vm.AddOffloadDestinationRoot(driveRoot);
+                e.Handled = true;
+                return;
+            }
+
+            var items = e.DataTransfer.TryGetFiles();
+            if (items != null)
+            {
+                foreach (var item in items)
+                {
+                    string? local = item.TryGetLocalPath();
+                    if (!string.IsNullOrWhiteSpace(local))
+                    {
+                        vm.AddOffloadDestinationRoot(local);
+                    }
+                }
+                e.Handled = true;
+            }
+        }
+
         private static bool TryParseVolumeDragPayload(string? text, out string hybridKey, out string driveLetter)
         {
             hybridKey = string.Empty;
