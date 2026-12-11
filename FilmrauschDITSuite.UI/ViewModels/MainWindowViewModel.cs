@@ -1504,7 +1504,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EnqueueMultiFolderSync(profile, precomputedPlan: null);
         }
 
-        private void EnqueueMultiFolderSync(SyncProfile profile, MultiSyncPlan? precomputedPlan)
+        private void EnqueueMultiFolderSync(SyncProfile profile, MultiSyncPlan? precomputedPlan, int followUpPassNumber = 0)
         {
             RemapSavedProfilesToActiveVolumes();
             profile.EnsurePeersMigrated();
@@ -1536,6 +1536,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ProxyMode = profile.ProxyMode,
                 Ignore = profile.Ignore,
                 HashRetries = profile.HashRetries > 0 ? profile.HashRetries : 3,
+                FollowUpPassNumber = followUpPassNumber,
                 Status = SyncJobStatus.Queued
             };
 
@@ -1762,6 +1763,40 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                         {
                                             ShowGlobalStatus($"Offload verified • Auto-Eject {srcRoot}: {ejectRes.Message}");
                                             RefreshHardwareStatus();
+                                        });
+                                    }
+
+                                    // Check if any Watchdog-active Sync Profile covers one of the offload destinations
+                                    var activeWatchdogProfiles = _allSyncProfiles.Where(p => p.IsWatchdogActive).ToList();
+                                    foreach (var wp in activeWatchdogProfiles)
+                                    {
+                                        var wpPlan = _multiSyncEngine.BuildSyncPlan(wp);
+                                        if (wpPlan.CanExecute)
+                                        {
+                                            var profileToSync = wp;
+                                            Dispatcher.UIThread.Post(() =>
+                                            {
+                                                ShowGlobalStatus($"Post-offload check: syncing new media for '{profileToSync.Name}'...");
+                                                EnqueueMultiFolderSync(profileToSync, wpPlan, followUpPassNumber: 1);
+                                            });
+                                        }
+                                    }
+                                }
+                                else if (job.MultiPeerProfile != null &&
+                                         auditRecord.FilesSkippedLocked == 0 &&
+                                         job.FollowUpPassNumber < 3)
+                                {
+                                    // Post-sync verification pass: catch any files added, modified, renamed, or deleted
+                                    // while this sync was running (when Watchdog events were suppressed)!
+                                    var syncedProfile = job.MultiPeerProfile;
+                                    int nextPass = job.FollowUpPassNumber + 1;
+                                    var followUpPlan = _multiSyncEngine.BuildSyncPlan(syncedProfile);
+                                    if (followUpPlan.CanExecute)
+                                    {
+                                        Dispatcher.UIThread.Post(() =>
+                                        {
+                                            ShowGlobalStatus($"New changes detected during sync of '{syncedProfile.Name}' — running follow-up pass ({nextPass}/3)...");
+                                            EnqueueMultiFolderSync(syncedProfile, followUpPlan, nextPass);
                                         });
                                     }
                                 }

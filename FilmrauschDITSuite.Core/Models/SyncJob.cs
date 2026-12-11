@@ -40,6 +40,7 @@ namespace FilmrauschDITSuite.Core.Models
         public string Ignore { get; set; } = string.Empty;
         public int HashRetries { get; set; } = 3;
         public bool IsAdHoc { get; set; }
+        public int FollowUpPassNumber { get; set; } = 0;
 
         public SyncJobStatus Status { get; set; } = SyncJobStatus.Queued;
     }
