@@ -451,12 +451,12 @@ namespace FilmrauschDITSuite.UI.Views
 
         private void OffloadSource_DragLeave(object? sender, DragEventArgs e)
         {
-            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = Brush.Parse("#05080C");
+            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = Brushes.Transparent;
         }
 
         private void OffloadSource_Drop(object? sender, DragEventArgs e)
         {
-            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = Brush.Parse("#05080C");
+            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = Brushes.Transparent;
             if (DataContext is not MainWindowViewModel vm) return;
 
             string? text = e.DataTransfer.TryGetText();
