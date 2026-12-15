@@ -209,6 +209,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         // --- GLOBAL SETTINGS MODAL PROPERTIES ---
         [ObservableProperty] private string _settingsOperatorName = string.Empty;
         [ObservableProperty] private bool _settingsKeepWatchdogsOnSwitch = true;
+        [ObservableProperty] private bool _settingsRequireSyncConfirmation = false;
         [ObservableProperty] private bool _settingsEnableAudioChimes = true;
         [ObservableProperty] private bool _settingsCloseMinimizes = true;
         [ObservableProperty] private bool _settingsRunOnWindowsStartup = false;
@@ -407,8 +408,31 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     }
                     else
                     {
-                        ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
-                        SyncNow(profile);
+                        if (_stateManager.LoadSettings().RequireSyncConfirmation)
+                        {
+                            ShowProfilesBanner($"Watchdog detected changes in '{profile.Name}' — building confirmation preview...");
+                            var plan = await Task.Run(() => _multiSyncEngine.BuildSyncPlan(profile));
+                            profile.RefreshComputedStatuses();
+
+                            if (plan.CanExecute)
+                            {
+                                QueueDryRunConfirmation(profile, plan, "WATCHDOG SYNC CONFIRMATION");
+                                BackgroundNotificationRequested?.Invoke($"Watchdog found changes in '{profile.Name}' — open Filmrausch to confirm sync.");
+                            }
+                            else if (string.IsNullOrEmpty(plan.ErrorMessage))
+                            {
+                                ShowProfilesBanner($"Watchdog check for '{profile.Name}' — all online folders are already in sync.");
+                            }
+                            else
+                            {
+                                ShowProfilesBanner($"Watchdog check for '{profile.Name}': {plan.ErrorMessage}");
+                            }
+                        }
+                        else
+                        {
+                            ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
+                            SyncNow(profile);
+                        }
                     }
                 });
             };
@@ -1047,6 +1071,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             var settings = _stateManager.LoadSettings();
             SettingsOperatorName = settings.OperatorName ?? string.Empty;
             SettingsKeepWatchdogsOnSwitch = settings.KeepProjectWatchdogsActiveOnSwitch;
+            SettingsRequireSyncConfirmation = settings.RequireSyncConfirmation;
             SettingsEnableAudioChimes = settings.EnableAudioChimes;
             SettingsCloseMinimizes = settings.CloseMinimizes;
             SettingsRunOnWindowsStartup = settings.RunOnWindowsStartup || WindowsStartupManager.IsRunOnStartupEnabled();
@@ -1065,6 +1090,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             var settings = _stateManager.LoadSettings();
             settings.OperatorName = SettingsOperatorName?.Trim() ?? string.Empty;
             settings.KeepProjectWatchdogsActiveOnSwitch = SettingsKeepWatchdogsOnSwitch;
+            settings.RequireSyncConfirmation = SettingsRequireSyncConfirmation;
             settings.EnableAudioChimes = SettingsEnableAudioChimes;
             settings.CloseMinimizes = SettingsCloseMinimizes;
             settings.RunOnWindowsStartup = SettingsRunOnWindowsStartup;
@@ -1716,11 +1742,35 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void SyncNow(SyncProfile? profile)
+        private async Task SyncNowAsync(SyncProfile? profile)
         {
             if (profile == null) return;
+
+            if (_stateManager.LoadSettings().RequireSyncConfirmation)
+            {
+                RemapSavedProfilesToActiveVolumes();
+                profile.RefreshComputedStatuses();
+                ShowProfilesBanner($"Scanning '{profile.Name}' for confirmation...");
+                var plan = await Task.Run(() => _multiSyncEngine.BuildSyncPlan(profile));
+                if (plan.CanExecute)
+                {
+                    QueueDryRunConfirmation(profile, plan, "SYNC CONFIRMATION");
+                }
+                else if (string.IsNullOrEmpty(plan.ErrorMessage))
+                {
+                    ShowProfilesBanner($"All online folders for '{profile.Name}' are already in sync.");
+                }
+                else
+                {
+                    ShowProfilesBanner($"Cannot sync '{profile.Name}': {plan.ErrorMessage}");
+                }
+                return;
+            }
+
             EnqueueMultiFolderSync(profile, precomputedPlan: null);
         }
+
+        private void SyncNow(SyncProfile? profile) => _ = SyncNowAsync(profile);
 
         private void EnqueueMultiFolderSync(SyncProfile profile, MultiSyncPlan? precomputedPlan, int followUpPassNumber = 0)
         {
@@ -1985,6 +2035,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                     }
 
                                     // Check if any Watchdog-active Sync Profile covers one of the offload destinations
+                                    bool requireConfirmPostOffload = _stateManager.LoadSettings().RequireSyncConfirmation;
                                     var activeWatchdogProfiles = _allSyncProfiles.Where(p => p.IsWatchdogActive).ToList();
                                     foreach (var wp in activeWatchdogProfiles)
                                     {
@@ -1994,8 +2045,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                             var profileToSync = wp;
                                             Dispatcher.UIThread.Post(() =>
                                             {
-                                                ShowGlobalStatus($"Post-offload check: syncing new media for '{profileToSync.Name}'...");
-                                                EnqueueMultiFolderSync(profileToSync, wpPlan, followUpPassNumber: 1);
+                                                if (requireConfirmPostOffload)
+                                                {
+                                                    QueueDryRunConfirmation(profileToSync, wpPlan, "POST-OFFLOAD SYNC CONFIRMATION");
+                                                    BackgroundNotificationRequested?.Invoke($"Post-offload sync ready for '{profileToSync.Name}' — open Filmrausch to confirm.");
+                                                }
+                                                else
+                                                {
+                                                    ShowGlobalStatus($"Post-offload check: syncing new media for '{profileToSync.Name}'...");
+                                                    EnqueueMultiFolderSync(profileToSync, wpPlan, followUpPassNumber: 1);
+                                                }
                                             });
                                         }
                                     }
@@ -2026,10 +2085,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                     var followUpPlan = _multiSyncEngine.BuildSyncPlan(syncedProfile);
                                     if (followUpPlan.CanExecute)
                                     {
+                                        bool requireConfirmFollowUp = _stateManager.LoadSettings().RequireSyncConfirmation;
                                         Dispatcher.UIThread.Post(() =>
                                         {
-                                            ShowGlobalStatus($"New changes detected during sync of '{syncedProfile.Name}' — running follow-up pass ({nextPass}/3)...");
-                                            EnqueueMultiFolderSync(syncedProfile, followUpPlan, nextPass);
+                                            if (requireConfirmFollowUp)
+                                            {
+                                                QueueDryRunConfirmation(syncedProfile, followUpPlan, "FOLLOW-UP SYNC CONFIRMATION");
+                                                BackgroundNotificationRequested?.Invoke($"New changes detected during sync of '{syncedProfile.Name}' — open Filmrausch to confirm.");
+                                            }
+                                            else
+                                            {
+                                                ShowGlobalStatus($"New changes detected during sync of '{syncedProfile.Name}' — running follow-up pass ({nextPass}/3)...");
+                                                EnqueueMultiFolderSync(syncedProfile, followUpPlan, nextPass);
+                                            }
                                         });
                                     }
                                 }

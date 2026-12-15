@@ -16,6 +16,7 @@ namespace FilmrauschDITSuite.Core.Models
 
         // Global Watchdog Behavior when switching between projects (default: keep active in background)
         public bool KeepProjectWatchdogsActiveOnSwitch { get; set; } = true;
+        public bool RequireSyncConfirmation { get; set; } = false;
 
         // Global Scanner & Verification Defaults
         public string GlobalIgnores { get; set; } = "CacheClip, Media Cache, *.tmp, *.pkf, .DS_Store, Thumbs.db, TRASH";
