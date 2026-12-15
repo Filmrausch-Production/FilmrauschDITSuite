@@ -80,6 +80,18 @@ namespace FilmrauschDITSuite.Hardware
             }
         }
 
+        public void ArmRetryCheck(string? profileId, IEnumerable<string>? pendingPaths = null, int delayMs = 3500)
+        {
+            if (string.IsNullOrWhiteSpace(profileId)) return;
+            lock (_lock)
+            {
+                if (_activeWatchdogs.TryGetValue(profileId, out var wd))
+                {
+                    wd.ArmRetryCheck(pendingPaths, delayMs);
+                }
+            }
+        }
+
         // Backwards-compatible overload for TestRunner
         public void ToggleWatchdog(string profileKey, string sideA, string sideB)
         {

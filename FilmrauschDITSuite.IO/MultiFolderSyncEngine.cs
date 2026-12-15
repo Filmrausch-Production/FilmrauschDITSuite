@@ -621,6 +621,26 @@ namespace FilmrauschDITSuite.IO
                             {
                                 string srcFull = Path.GetFullPath(Path.Combine(act.SourcePeerPath, act.RelativePath));
                                 string fileName = Path.GetFileName(srcFull);
+
+                                // Active-Write Guard: NEVER copy a file that is still being written by Explorer/NLE
+                                // or whose size changed since the sync plan was built!
+                                if (IsFileActivelyBeingWritten(srcFull))
+                                {
+                                    throw new IOException(
+                                        $"Source file '{fileName}' is still being written by another process — skipping until transfer finishes.",
+                                        Win32SharingViolation);
+                                }
+                                if (File.Exists(srcFull))
+                                {
+                                    long liveLen = new FileInfo(srcFull).Length;
+                                    if (liveLen != act.FileSize)
+                                    {
+                                        throw new IOException(
+                                            $"Source file '{fileName}' changed size ({act.FileSize} -> {liveLen} bytes) — still being copied.",
+                                            Win32SharingViolation);
+                                    }
+                                }
+
                                 string verb = act.Kind == MultiSyncActionKind.UpdateExisting ? "Updating:" : "Copying:";
                                 Report(0, 0, verb, fileName, force: true);
 
@@ -708,16 +728,19 @@ namespace FilmrauschDITSuite.IO
                     }
                     catch (IOException ioEx) when (IsFileLockException(ioEx))
                     {
-                        // Edge Case #9: File is currently locked by NLE/Explorer -> skip gracefully and retry on next sync!
-                        Console.WriteLine($"[Warning] Skipped locked file '{act.RelativePath}': {ioEx.Message}");
+                        // Edge Case #9: File is currently being written / locked by Explorer/NLE -> skip gracefully and retry once finished!
+                        Console.WriteLine($"[Warning] Skipped in-progress/locked file '{act.RelativePath}': {ioEx.Message}");
                         lockedSkipKeys.Add($"{act.TargetPeerPath}|{act.RelativePath}");
                         if (!string.IsNullOrEmpty(act.SourcePeerPath))
                             lockedSkipKeys.Add($"{act.SourcePeerPath}|{act.RelativePath}");
                         if (auditRecord != null)
                         {
                             auditRecord.FilesSkippedLocked++;
-                            var af = GetOrCreateAuditFile(act.RelativePath, "SkippedLocked", act.FileSize, destFull);
-                            af.Status = "Skipped (Locked by another app)";
+                            string skippedSrc = !string.IsNullOrEmpty(act.SourcePeerPath)
+                                ? Path.GetFullPath(Path.Combine(act.SourcePeerPath, act.RelativePath))
+                                : destFull;
+                            var af = GetOrCreateAuditFile(act.RelativePath, "SkippedLocked", act.FileSize, skippedSrc);
+                            af.Status = "Skipped (Still being copied / locked)";
                             af.ErrorDetail = ioEx.Message;
                         }
                     }
@@ -920,6 +943,29 @@ namespace FilmrauschDITSuite.IO
 
         private static bool IsFileLockException(IOException ex)
             => ex.HResult == Win32SharingViolation || ex.HResult == Win32LockViolation;
+
+        /// <summary>
+        /// Probes whether another process (e.g. Windows Explorer, NLE, camera transfer) currently holds an open handle
+        /// on the file. Requesting FileShare.None fails immediately with a sharing violation even when Explorer
+        /// opens the file with FileShare.Read!
+        /// </summary>
+        public static bool IsFileActivelyBeingWritten(string fullPath)
+        {
+            try
+            {
+                if (!File.Exists(fullPath)) return false;
+                using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.None);
+                return false;
+            }
+            catch (IOException ex) when (IsFileLockException(ex))
+            {
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         private static string BuildPeerBaselineId(SyncProfile profile, string peerPath)
         {

@@ -32,10 +32,13 @@ namespace FilmrauschDITSuite.Hardware
         };
 
         private readonly Dictionary<string, FileSystemWatcher> _watchersByPath = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (long Size, DateTime LastWriteUtc)> _pendingFiles = new(StringComparer.OrdinalIgnoreCase);
         private readonly System.Timers.Timer _debounceTimer;
         private readonly System.Timers.Timer _availabilityPollTimer;
         private readonly object _lock = new();
         private readonly string[] _customIgnorePatterns;
+        private readonly int _debounceMs;
+        private readonly int _settlePollMs;
         private List<string> _configuredPeerPaths;
         private WatchdogTriggerReason _pendingTriggerReason = WatchdogTriggerReason.FileChanged;
         private bool _disposed;
@@ -57,27 +60,21 @@ namespace FilmrauschDITSuite.Hardware
         public event Action<string>? SyncTriggered;
         public event Action<string, WatchdogTriggerReason>? SyncTriggeredWithReason;
 
-        public ProfileWatchdog(string profileId, IEnumerable<string> peerPaths, IEnumerable<string>? customIgnorePatterns = null)
+        public ProfileWatchdog(
+            string profileId,
+            IEnumerable<string> peerPaths,
+            IEnumerable<string>? customIgnorePatterns = null,
+            int debounceMs = 5000,
+            int settlePollMs = 2000)
         {
             ProfileId = profileId;
             _customIgnorePatterns = customIgnorePatterns?.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray() ?? Array.Empty<string>();
+            _debounceMs = Math.Max(200, debounceMs);
+            _settlePollMs = Math.Max(150, settlePollMs);
             _configuredPeerPaths = NormalizePaths(peerPaths);
 
-            _debounceTimer = new System.Timers.Timer(5000) { AutoReset = false };
-            _debounceTimer.Elapsed += (_, _) =>
-            {
-                WatchdogTriggerReason reason;
-                lock (_lock)
-                {
-                    if (_disposed || _isSuppressed || Environment.TickCount64 < _suppressedUntilTick)
-                        return;
-                    reason = _pendingTriggerReason;
-                    _pendingTriggerReason = WatchdogTriggerReason.FileChanged;
-                }
-
-                SyncTriggered?.Invoke(ProfileId);
-                SyncTriggeredWithReason?.Invoke(ProfileId, reason);
-            };
+            _debounceTimer = new System.Timers.Timer(_debounceMs) { AutoReset = false };
+            _debounceTimer.Elapsed += (_, _) => OnDebounceElapsed();
 
             // Initial attach to currently online folders (do not trigger auto-sync on initial arming)
             lock (_lock)
@@ -173,11 +170,152 @@ namespace FilmrauschDITSuite.Hardware
                 if (suppressed)
                 {
                     _debounceTimer.Stop();
+                    _pendingFiles.Clear();
                 }
                 else
                 {
                     _suppressedUntilTick = Environment.TickCount64 + 2500;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Arms a delayed settle-and-retry check (e.g., when a sync skipped files that were still being copied).
+        /// </summary>
+        public void ArmRetryCheck(IEnumerable<string>? pendingPaths = null, int delayMs = 3500)
+        {
+            lock (_lock)
+            {
+                if (_disposed) return;
+                if (pendingPaths != null)
+                {
+                    foreach (var p in pendingPaths)
+                    {
+                        if (!string.IsNullOrWhiteSpace(p) && !_pendingFiles.ContainsKey(p))
+                        {
+                            _pendingFiles[p] = (-1, DateTime.MinValue);
+                        }
+                    }
+                }
+                _pendingTriggerReason = WatchdogTriggerReason.FileChanged;
+                _debounceTimer.Stop();
+                _debounceTimer.Interval = Math.Max(delayMs, _settlePollMs);
+                _debounceTimer.Start();
+            }
+        }
+
+        private void OnDebounceElapsed()
+        {
+            List<KeyValuePair<string, (long Size, DateTime LastWriteUtc)>> snapshot;
+            WatchdogTriggerReason reason;
+
+            lock (_lock)
+            {
+                if (_disposed || _isSuppressed || Environment.TickCount64 < _suppressedUntilTick)
+                    return;
+
+                snapshot = _pendingFiles.ToList();
+                reason = _pendingTriggerReason;
+            }
+
+            // Active-Write & Size-Stability Gate:
+            // Never fire SyncTriggered while ANY recently touched file is still open for writing
+            // (e.g. Windows Explorer / Resolve / Premiere copying a large clip) or still changing size/timestamp!
+            bool stillBusy = false;
+            var updatedSnapshots = new Dictionary<string, (long Size, DateTime LastWriteUtc)>(StringComparer.OrdinalIgnoreCase);
+            var vanishedPaths = new List<string>();
+
+            foreach (var kv in snapshot)
+            {
+                string path = kv.Key;
+                if (!File.Exists(path))
+                {
+                    // File was deleted or moved away (or it was a directory) — no longer blocking
+                    vanishedPaths.Add(path);
+                    continue;
+                }
+
+                if (IsFileActivelyBeingWritten(path))
+                {
+                    stillBusy = true;
+                    continue;
+                }
+
+                try
+                {
+                    var fi = new FileInfo(path);
+                    var current = (fi.Length, fi.LastWriteTimeUtc);
+                    if (kv.Value.Size < 0 || kv.Value.Size != current.Length || kv.Value.LastWriteUtc != current.LastWriteTimeUtc)
+                    {
+                        // Size or timestamp changed since last check (or first observation) -> wait one settle cycle!
+                        updatedSnapshots[path] = current;
+                        stillBusy = true;
+                    }
+                }
+                catch (IOException)
+                {
+                    stillBusy = true;
+                }
+                catch
+                {
+                    // Ignore transient metadata errors on vanished files
+                }
+            }
+
+            lock (_lock)
+            {
+                if (_disposed || _isSuppressed || Environment.TickCount64 < _suppressedUntilTick)
+                    return;
+
+                foreach (var v in vanishedPaths)
+                    _pendingFiles.Remove(v);
+
+                foreach (var u in updatedSnapshots)
+                    _pendingFiles[u.Key] = u.Value;
+
+                if (stillBusy)
+                {
+                    // Re-arm and keep waiting quietly until the copy finishes!
+                    _debounceTimer.Stop();
+                    _debounceTimer.Interval = _settlePollMs;
+                    _debounceTimer.Start();
+                    return;
+                }
+
+                // All pending files are closed and size/mtime-stable!
+                _pendingFiles.Clear();
+                _pendingTriggerReason = WatchdogTriggerReason.FileChanged;
+            }
+
+            SyncTriggered?.Invoke(ProfileId);
+            SyncTriggeredWithReason?.Invoke(ProfileId, reason);
+        }
+
+        /// <summary>
+        /// Probes whether another process (e.g. Windows Explorer, NLE, camera transfer) currently holds an open handle
+        /// on the file. Requesting FileShare.None fails immediately with a sharing violation even when Explorer
+        /// opens the destination with FileShare.Read!
+        /// </summary>
+        public static bool IsFileActivelyBeingWritten(string fullPath)
+        {
+            try
+            {
+                if (!File.Exists(fullPath)) return false;
+                using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.None);
+                return false;
+            }
+            catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020) || ex.HResult == unchecked((int)0x80070021))
+            {
+                return true;
+            }
+            catch (IOException)
+            {
+                // Any other sharing/transient I/O error -> conservatively treat as busy
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -240,8 +378,35 @@ namespace FilmrauschDITSuite.Hardware
             lock (_lock)
             {
                 if (_disposed || _isSuppressed) return;
+
+                // Track touched file path so OnDebounceElapsed can verify exclusive write completion & size stability
+                if (e.ChangeType != WatcherChangeTypes.Deleted && !string.IsNullOrWhiteSpace(e.FullPath))
+                {
+                    if (File.Exists(e.FullPath))
+                    {
+                        try
+                        {
+                            var fi = new FileInfo(e.FullPath);
+                            _pendingFiles[e.FullPath] = (fi.Length, fi.LastWriteTimeUtc);
+                        }
+                        catch
+                        {
+                            _pendingFiles[e.FullPath] = (-1, DateTime.MinValue);
+                        }
+                    }
+                    else
+                    {
+                        // May be a newly created file whose metadata isn't visible yet; mark for probe
+                        _pendingFiles[e.FullPath] = (-1, DateTime.MinValue);
+                    }
+                }
+                else if (e.ChangeType == WatcherChangeTypes.Deleted && !string.IsNullOrWhiteSpace(e.FullPath))
+                {
+                    _pendingFiles.Remove(e.FullPath);
+                }
+
                 _debounceTimer.Stop();
-                _debounceTimer.Interval = 5000;
+                _debounceTimer.Interval = _debounceMs;
                 _debounceTimer.Start();
             }
         }
@@ -250,7 +415,13 @@ namespace FilmrauschDITSuite.Hardware
         {
             string fileName = Path.GetFileName(fullPath);
             if (fileName.EndsWith(".pingpong-temp", StringComparison.OrdinalIgnoreCase) ||
+                fileName.EndsWith(".offload-temp", StringComparison.OrdinalIgnoreCase) ||
+                fileName.EndsWith(".cloud-temp", StringComparison.OrdinalIgnoreCase) ||
                 fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ||
+                fileName.EndsWith(".partial", StringComparison.OrdinalIgnoreCase) ||
+                fileName.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
+                fileName.EndsWith(".crdownload", StringComparison.OrdinalIgnoreCase) ||
+                fileName.EndsWith(".filepart", StringComparison.OrdinalIgnoreCase) ||
                 fileName.EndsWith(".pkf", StringComparison.OrdinalIgnoreCase))
             {
                 return true;

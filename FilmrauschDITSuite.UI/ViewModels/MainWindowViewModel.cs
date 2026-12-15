@@ -1856,6 +1856,21 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                     }
                                 }
                                 else if (job.MultiPeerProfile != null &&
+                                         auditRecord.FilesSkippedLocked > 0)
+                                {
+                                    // One or more files were still being copied/written by Explorer or an NLE.
+                                    // Re-arm Watchdog settle check so they sync automatically the moment the copy completes!
+                                    var skippedPaths = auditRecord.Files
+                                        .Where(f => f.ActionKind == "SkippedLocked" && !string.IsNullOrWhiteSpace(f.SourcePath))
+                                        .Select(f => f.SourcePath)
+                                        .ToList();
+                                    _watchdogManager.ArmRetryCheck(job.MultiPeerProfile.SyncID, skippedPaths, delayMs: 3500);
+                                    int skippedCount = auditRecord.FilesSkippedLocked;
+                                    string profName = job.MultiPeerProfile.Name;
+                                    Dispatcher.UIThread.Post(() =>
+                                        ShowGlobalStatus($"Skipped {skippedCount} in-progress file(s) in '{profName}' — will sync automatically once copy finishes."));
+                                }
+                                else if (job.MultiPeerProfile != null &&
                                          auditRecord.FilesSkippedLocked == 0 &&
                                          job.FollowUpPassNumber < 3)
                                 {

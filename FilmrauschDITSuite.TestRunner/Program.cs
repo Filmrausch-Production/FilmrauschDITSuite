@@ -743,6 +743,79 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine("[5/5] Skipping 6s Watchdog sleep in --ci fast mode (run without --ci to include).");
                 }
 
+                // TEST 14: Active-Write / In-Progress Copy Protection (Watchdog + MultiFolderSyncEngine)
+                Console.WriteLine("[14/14] Testing Active-Write Protection (Never Sync Half-Copied Files)...");
+                string awPeerA = Path.Combine(testRoot, "ActiveWrite_A");
+                string awPeerB = Path.Combine(testRoot, "ActiveWrite_B");
+                Directory.CreateDirectory(awPeerA);
+                Directory.CreateDirectory(awPeerB);
+
+                var awProfile = new SyncProfile
+                {
+                    SyncID = "test_active_write_" + Guid.NewGuid().ToString("N")[..8],
+                    Name = "ActiveWriteTest",
+                    PeerFolders = new List<string> { awPeerA, awPeerB },
+                    VerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)"
+                };
+
+                string awClipA = Path.Combine(awPeerA, "A001_C099_InProgress.mov");
+                string awClipB = Path.Combine(awPeerB, "A001_C099_InProgress.mov");
+
+                bool watchdogFiredPrematurely = false;
+                var watchdogReadyTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (var awWatchdog = new ProfileWatchdog(awProfile.SyncID, awProfile.PeerFolders, null, debounceMs: 300, settlePollMs: 250))
+                {
+                    awWatchdog.SyncTriggered += _ => watchdogReadyTcs.TrySetResult(true);
+
+                    // Simulate Windows Explorer copying a large file (FileAccess.Write + FileShare.Read)
+                    using (var writer = new FileStream(awClipA, FileMode.Create, FileAccess.Write, FileShare.Read))
+                    {
+                        byte[] part1 = new byte[128 * 1024];
+                        RandomNumberGenerator.Fill(part1);
+                        writer.Write(part1, 0, part1.Length);
+                        writer.Flush();
+
+                        Assert(MultiFolderSyncEngine.IsFileActivelyBeingWritten(awClipA),
+                            "IsFileActivelyBeingWritten should detect active Explorer-style write handle.");
+
+                        // Manual Sync Now while file is still being copied MUST skip it and NOT copy a partial file
+                        var awAudit = new TransferRecord { ProfileId = awProfile.SyncID, JobName = awProfile.Name };
+                        await multiEngine.ExecuteSyncPlanAsync(awProfile, null, null, CancellationToken.None, null, awAudit);
+                        Assert(awAudit.FilesSkippedLocked == 1,
+                            $"Expected 1 skipped in-progress file, got {awAudit.FilesSkippedLocked}.");
+                        Assert(!File.Exists(awClipB),
+                            "Half-written file MUST NOT be copied to Peer B while write handle is open!");
+
+                        // Watchdog MUST hold off firing while write handle remains open (wait > 3x debounce)
+                        await Task.Delay(1000);
+                        watchdogFiredPrematurely = watchdogReadyTcs.Task.IsCompleted;
+                        Assert(!watchdogFiredPrematurely,
+                            "ProfileWatchdog fired prematurely while file was still being copied!");
+
+                        // Finish writing the rest of the clip
+                        byte[] part2 = new byte[128 * 1024];
+                        RandomNumberGenerator.Fill(part2);
+                        writer.Write(part2, 0, part2.Length);
+                        writer.Flush();
+                    }
+
+                    // Now that Explorer closed the write handle, Watchdog MUST settle and fire automatically!
+                    var firedTask = await Task.WhenAny(watchdogReadyTcs.Task, Task.Delay(3000));
+                    Assert(firedTask == watchdogReadyTcs.Task,
+                        "ProfileWatchdog did not fire after the write handle closed and file settled!");
+                }
+
+                // Now sync completes cleanly with full verified file
+                var awFinalAudit = new TransferRecord { ProfileId = awProfile.SyncID, JobName = awProfile.Name };
+                bool awFinalOk = await multiEngine.ExecuteSyncPlanAsync(awProfile, null, null, CancellationToken.None, null, awFinalAudit);
+                Assert(awFinalOk && awFinalAudit.FilesSkippedLocked == 0 && awFinalAudit.FilesCopied == 1,
+                    $"Expected clean final sync after copy completed (ok={awFinalOk}, copied={awFinalAudit.FilesCopied}, skipped={awFinalAudit.FilesSkippedLocked}).");
+                Assert(File.Exists(awClipB) && new FileInfo(awClipB).Length == 256 * 1024,
+                    "Complete 256 KB file should now exist on Peer B.");
+                Assert(ComputeFileXxHash64Hex(awClipA) == ComputeFileXxHash64Hex(awClipB),
+                    "Final synced file hash mismatch after active-write completion.");
+                Console.WriteLine("      -> PASS: Watchdog waited for write-handle close + size stability; Sync Engine blocked partial copy & synced cleanly once complete!");
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {
