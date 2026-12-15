@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Hashing;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -183,6 +185,165 @@ namespace FilmrauschDITSuite.IO
                 if (transferFailed && File.Exists(tempPath))
                 {
                     try { File.Delete(tempPath); } catch { /* Best effort cleanup */ }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Simultaneous 1 -> N Copy &amp; Verify:
+        /// Reads each 8 MB chunk from the source ONCE, hashes it in RAM, writes to ALL destination drives
+        /// concurrently (Task.WhenAll), then verifies read-back across ALL destinations in parallel!
+        /// </summary>
+        public async Task<TransferResult> CopyOneToManyAndVerifyAsync(
+            string sourcePath,
+            IReadOnlyList<string> destinationPaths,
+            VerificationMode mode,
+            IProgress<TransferTelemetry>? progress = null,
+            CancellationToken cancellationToken = default,
+            AsyncPauseGate? pauseGate = null)
+        {
+            if (destinationPaths == null || destinationPaths.Count == 0)
+                throw new ArgumentException("At least one destination path is required.", nameof(destinationPaths));
+
+            if (destinationPaths.Count == 1)
+            {
+                return await CopyAndVerifyAsync(sourcePath, destinationPaths[0], mode, progress, cancellationToken, pauseGate);
+            }
+
+            var tempPaths = destinationPaths.Select(d => d + ".pingpong-temp").ToList();
+            bool transferFailed = false;
+
+            try
+            {
+                foreach (var dest in destinationPaths)
+                {
+                    string? parent = Path.GetDirectoryName(dest);
+                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                }
+
+                using var sourceHasher = new StreamingHasher(mode);
+                long totalBytes;
+                byte[] buffer = new byte[BufferSize];
+
+                // 1. Read source ONCE -> hash in RAM -> write to ALL N targets simultaneously!
+                var destStreams = new List<FileStream>(tempPaths.Count);
+                try
+                {
+                    foreach (var tp in tempPaths)
+                    {
+                        destStreams.Add(new FileStream(tp, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.Asynchronous));
+                    }
+
+                    using var sourceStream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    totalBytes = sourceStream.Length;
+                    long bytesTransferred = 0;
+                    int bytesRead;
+
+                    while ((bytesRead = await sourceStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)) > 0)
+                    {
+                        if (pauseGate != null)
+                            await pauseGate.WaitWhilePausedAsync(cancellationToken);
+
+                        var writeTasks = new Task[destStreams.Count];
+                        for (int i = 0; i < destStreams.Count; i++)
+                        {
+                            writeTasks[i] = destStreams[i].WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).AsTask();
+                        }
+
+                        if (mode != VerificationMode.None)
+                        {
+                            sourceHasher.Append(buffer.AsSpan(0, bytesRead));
+                        }
+
+                        await Task.WhenAll(writeTasks);
+                        bytesTransferred += bytesRead;
+                        progress?.Report(new TransferTelemetry(bytesTransferred, totalBytes, TransferStage.Copying));
+                    }
+
+                    await Task.WhenAll(destStreams.Select(s => s.FlushAsync(cancellationToken)));
+                }
+                finally
+                {
+                    foreach (var ds in destStreams)
+                    {
+                        try { await ds.DisposeAsync(); } catch { }
+                    }
+                }
+
+                var (sourceHex, mhlFormat) = sourceHasher.FinalizeHash();
+
+                // 2. Parallel read-back verification across ALL N destination drives
+                if (mode != VerificationMode.None)
+                {
+                    long[] verifiedPerDest = new long[tempPaths.Count];
+
+                    var verifyTasks = tempPaths.Select(async (tp, idx) =>
+                    {
+                        using var destHasher = new StreamingHasher(mode);
+                        byte[] vBuf = new byte[BufferSize];
+                        using var verifyStream = new FileStream(tp, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                        int r;
+                        while ((r = await verifyStream.ReadAsync(vBuf.AsMemory(0, vBuf.Length), cancellationToken)) > 0)
+                        {
+                            if (pauseGate != null)
+                                await pauseGate.WaitWhilePausedAsync(cancellationToken);
+
+                            destHasher.Append(vBuf.AsSpan(0, r));
+                            Interlocked.Add(ref verifiedPerDest[idx], r);
+                            long minVerified = verifiedPerDest.Min();
+                            progress?.Report(new TransferTelemetry(minVerified, totalBytes, TransferStage.Verifying));
+                        }
+
+                        var (destHex, _) = destHasher.FinalizeHash();
+                        return (DestIndex: idx, Hex: destHex);
+                    }).ToList();
+
+                    var results = await Task.WhenAll(verifyTasks);
+                    foreach (var res in results)
+                    {
+                        if (!string.Equals(res.Hex, sourceHex, StringComparison.Ordinal))
+                        {
+                            throw new IOException($"HASH_MISMATCH: Destination #{res.DestIndex + 1} ({destinationPaths[res.DestIndex]}) failed {mode} integrity verification.");
+                        }
+                    }
+                }
+
+                // 3. Atomic finalize & timestamp preservation across ALL N targets
+                DateTime srcWrite = File.GetLastWriteTimeUtc(sourcePath);
+                DateTime srcCreate = File.GetCreationTimeUtc(sourcePath);
+
+                for (int i = 0; i < tempPaths.Count; i++)
+                {
+                    string finalPath = destinationPaths[i];
+                    if (File.Exists(finalPath))
+                    {
+                        var attrs = File.GetAttributes(finalPath);
+                        if ((attrs & FileAttributes.ReadOnly) != 0)
+                            File.SetAttributes(finalPath, attrs & ~FileAttributes.ReadOnly);
+                    }
+                    File.Move(tempPaths[i], finalPath, overwrite: true);
+                    File.SetLastWriteTimeUtc(finalPath, srcWrite);
+                    File.SetCreationTimeUtc(finalPath, srcCreate);
+                }
+
+                return new TransferResult(sourceHex, mhlFormat, totalBytes);
+            }
+            catch
+            {
+                transferFailed = true;
+                throw;
+            }
+            finally
+            {
+                if (transferFailed)
+                {
+                    foreach (var tp in tempPaths)
+                    {
+                        if (File.Exists(tp))
+                        {
+                            try { File.Delete(tp); } catch { /* Best effort cleanup */ }
+                        }
+                    }
                 }
             }
         }

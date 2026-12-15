@@ -531,7 +531,11 @@ namespace FilmrauschDITSuite.IO
 
             try
             {
-                foreach (var act in plan.Actions)
+                // Phase 1: Non-transfer structural actions BEFORE copies (MoveDirectory, CreateDirectory, MoveLocal, DeleteFile)
+                var preTransferActions = plan.Actions.Where(a =>
+                    a.Kind is MultiSyncActionKind.MoveDirectory or MultiSyncActionKind.CreateDirectory or MultiSyncActionKind.MoveLocal or MultiSyncActionKind.DeleteFile);
+
+                foreach (var act in preTransferActions)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (pauseGate != null) await pauseGate.WaitWhilePausedAsync(cancellationToken);
@@ -620,127 +624,10 @@ namespace FilmrauschDITSuite.IO
                                     tombstones.Remove(act.RelativePath);
                                 }
                                 break;
-
-                            case MultiSyncActionKind.DeleteDirectory:
-                                if (Directory.Exists(destFull) && !Directory.EnumerateFileSystemEntries(destFull).Any())
-                                {
-                                    Directory.Delete(destFull, recursive: false);
-                                }
-                                break;
-
-                            case MultiSyncActionKind.CopyNew:
-                            case MultiSyncActionKind.UpdateExisting:
-                            {
-                                string srcFull = Path.GetFullPath(Path.Combine(act.SourcePeerPath, act.RelativePath));
-                                string fileName = Path.GetFileName(srcFull);
-
-                                // Active-Write Guard: NEVER copy a file that is still being written by Explorer/NLE
-                                // or whose size changed since the sync plan was built!
-                                if (IsFileActivelyBeingWritten(srcFull))
-                                {
-                                    throw new IOException(
-                                        $"Source file '{fileName}' is still being written by another process — skipping until transfer finishes.",
-                                        Win32SharingViolation);
-                                }
-                                if (File.Exists(srcFull))
-                                {
-                                    long liveLen = new FileInfo(srcFull).Length;
-                                    if (liveLen != act.FileSize)
-                                    {
-                                        throw new IOException(
-                                            $"Source file '{fileName}' changed size ({act.FileSize} -> {liveLen} bytes) — still being copied.",
-                                            Win32SharingViolation);
-                                    }
-                                }
-
-                                string verb = act.Kind == MultiSyncActionKind.UpdateExisting ? "Updating:" : "Copying:";
-                                Report(0, 0, verb, fileName, force: true);
-
-                                TransferResult? result = null;
-                                for (int attempt = 1; attempt <= maxRetries; attempt++)
-                                {
-                                    try
-                                    {
-                                        Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
-                                        if (File.Exists(destFull))
-                                        {
-                                            var existingAttrs = File.GetAttributes(destFull);
-                                            if ((existingAttrs & FileAttributes.ReadOnly) != 0)
-                                            {
-                                                File.SetAttributes(destFull, existingAttrs & ~FileAttributes.ReadOnly);
-                                            }
-                                        }
-
-                                        var chunkProg = new InlineProgress<TransferTelemetry>(t =>
-                                        {
-                                            if (t.Stage == TransferStage.Copying)
-                                                Report(t.BytesProcessed, t.BytesProcessed, verb, fileName);
-                                            else
-                                                Report(t.TotalBytes, t.TotalBytes + t.BytesProcessed, "Verifying:", fileName);
-                                        });
-
-                                        result = await _transferEngine.CopyAndVerifyAsync(
-                                            srcFull, destFull, vMode, chunkProg, cancellationToken, pauseGate);
-                                        break;
-                                    }
-                                    catch (IOException ex) when (ex.Message.Contains("HASH_MISMATCH", StringComparison.Ordinal))
-                                    {
-                                        if (attempt == maxRetries) throw;
-                                    }
-                                }
-
-                                if (result != null)
-                                {
-                                    tombstones.Remove(act.RelativePath);
-                                    filesCompleted++;
-                                    completedFileBytes += result.BytesTransferred;
-                                    completedIoBytes += vMode == VerificationMode.None
-                                        ? result.BytesTransferred
-                                        : result.BytesTransferred * 2;
-
-                                    if (vMode != VerificationMode.None && !string.IsNullOrEmpty(result.HashHex))
-                                    {
-                                        if (!mhlByTarget.TryGetValue(act.TargetPeerPath, out var list))
-                                        {
-                                            list = new List<MhlEntry>();
-                                            mhlByTarget[act.TargetPeerPath] = list;
-                                        }
-
-                                        var fi = new FileInfo(destFull);
-                                        list.Add(new MhlEntry
-                                        {
-                                            RelativePath = act.RelativePath,
-                                            Size = fi.Length,
-                                            HashAlgorithm = result.MhlHashFormat,
-                                            HashString = result.HashHex,
-                                            LastModifiedUtc = fi.LastWriteTimeUtc.ToString("O"),
-                                            CreationDateUtc = fi.CreationTimeUtc.ToString("O")
-                                        });
-                                    }
-
-                                    if (auditRecord != null)
-                                    {
-                                        string actionLabel = act.Kind == MultiSyncActionKind.UpdateExisting ? "Updated" : "Copied";
-                                        if (act.Kind == MultiSyncActionKind.UpdateExisting) auditRecord.FilesUpdated++;
-                                        else auditRecord.FilesCopied++;
-
-                                        var af = GetOrCreateAuditFile(act.RelativePath, actionLabel, result.BytesTransferred, srcFull);
-                                        af.HashAlgorithm = vMode == VerificationMode.None ? "None" : result.MhlHashFormat;
-                                        af.HashValue = result.HashHex ?? string.Empty;
-                                        af.Status = vMode == VerificationMode.None ? "Copied (Unverified)" : $"Verified ({result.MhlHashFormat})";
-                                        if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
-                                            af.DestinationPaths.Add(destFull);
-                                    }
-
-                                    Report(0, 0, verb, fileName, force: true);
-                                }
-                                break;
-                            }
                         }
                     }
                     catch (IOException ioEx) when (IsFileLockException(ioEx))
                     {
-                        // Edge Case #9: File is currently being written / locked by Explorer/NLE -> skip gracefully and retry once finished!
                         Console.WriteLine($"[Warning] Skipped in-progress/locked file '{act.RelativePath}': {ioEx.Message}");
                         lockedSkipKeys.Add($"{act.TargetPeerPath}|{act.RelativePath}");
                         if (!string.IsNullOrEmpty(act.SourcePeerPath))
@@ -748,13 +635,198 @@ namespace FilmrauschDITSuite.IO
                         if (auditRecord != null)
                         {
                             auditRecord.FilesSkippedLocked++;
-                            string skippedSrc = !string.IsNullOrEmpty(act.SourcePeerPath)
-                                ? Path.GetFullPath(Path.Combine(act.SourcePeerPath, act.RelativePath))
-                                : destFull;
-                            var af = GetOrCreateAuditFile(act.RelativePath, "SkippedLocked", act.FileSize, skippedSrc);
+                            var af = GetOrCreateAuditFile(act.RelativePath, "SkippedLocked", act.FileSize, destFull);
                             af.Status = "Skipped (Still being copied / locked)";
                             af.ErrorDetail = ioEx.Message;
                         }
+                    }
+                }
+
+                // Phase 2: Simultaneous 1 -> N Transfers (grouped by unique source file so each file is read ONCE
+                // and written + verified across ALL target drives in parallel!)
+                var transferGroups = transferActions
+                    .GroupBy(a => $"{Path.GetFullPath(a.SourcePeerPath)}|{a.RelativePath}", StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var group in transferGroups)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (pauseGate != null) await pauseGate.WaitWhilePausedAsync(cancellationToken);
+
+                    var groupActions = group.ToList();
+                    var firstAct = groupActions[0];
+                    string srcFull = Path.GetFullPath(Path.Combine(firstAct.SourcePeerPath, firstAct.RelativePath));
+                    string fileName = Path.GetFileName(srcFull);
+                    var destFullPaths = new List<string>(groupActions.Count);
+
+                    foreach (var act in groupActions)
+                    {
+                        string targetRootNorm = EnsureTrailingSep(Path.GetFullPath(act.TargetPeerPath));
+                        string destFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.RelativePath));
+                        if (!destFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new UnauthorizedAccessException($"Blocked path traversal outside target peer: {act.RelativePath}");
+                        }
+                        destFullPaths.Add(destFull);
+                    }
+
+                    int destCount = destFullPaths.Count;
+                    string multiTag = destCount > 1 ? $" (×{destCount} drives)" : string.Empty;
+                    string verb = groupActions.All(a => a.Kind == MultiSyncActionKind.UpdateExisting)
+                        ? $"Updating{multiTag}:"
+                        : $"Copying{multiTag}:";
+                    string verifyVerb = $"Verifying{multiTag}:";
+
+                    try
+                    {
+                        // Active-Write Guard: NEVER copy a file that is still being written by Explorer/NLE
+                        // or whose size changed since the sync plan was built!
+                        if (IsFileActivelyBeingWritten(srcFull))
+                        {
+                            throw new IOException(
+                                $"Source file '{fileName}' is still being written by another process — skipping until transfer finishes.",
+                                Win32SharingViolation);
+                        }
+                        if (File.Exists(srcFull))
+                        {
+                            long liveLen = new FileInfo(srcFull).Length;
+                            if (liveLen != firstAct.FileSize)
+                            {
+                                throw new IOException(
+                                    $"Source file '{fileName}' changed size ({firstAct.FileSize} -> {liveLen} bytes) — still being copied.",
+                                    Win32SharingViolation);
+                            }
+                        }
+
+                        Report(0, 0, verb, fileName, force: true);
+
+                        TransferResult? result = null;
+                        for (int attempt = 1; attempt <= maxRetries; attempt++)
+                        {
+                            try
+                            {
+                                foreach (var destFull in destFullPaths)
+                                {
+                                    Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
+                                    if (File.Exists(destFull))
+                                    {
+                                        var existingAttrs = File.GetAttributes(destFull);
+                                        if ((existingAttrs & FileAttributes.ReadOnly) != 0)
+                                        {
+                                            File.SetAttributes(destFull, existingAttrs & ~FileAttributes.ReadOnly);
+                                        }
+                                    }
+                                }
+
+                                var chunkProg = new InlineProgress<TransferTelemetry>(t =>
+                                {
+                                    long aggProcessed = t.BytesProcessed * destCount;
+                                    long aggTotal = t.TotalBytes * destCount;
+                                    if (t.Stage == TransferStage.Copying)
+                                        Report(aggProcessed, aggProcessed, verb, fileName);
+                                    else
+                                        Report(aggTotal, aggTotal + aggProcessed, verifyVerb, fileName);
+                                });
+
+                                result = await _transferEngine.CopyOneToManyAndVerifyAsync(
+                                    srcFull, destFullPaths, vMode, chunkProg, cancellationToken, pauseGate);
+                                break;
+                            }
+                            catch (IOException ex) when (ex.Message.Contains("HASH_MISMATCH", StringComparison.Ordinal))
+                            {
+                                if (attempt == maxRetries) throw;
+                            }
+                        }
+
+                        if (result != null)
+                        {
+                            tombstones.Remove(firstAct.RelativePath);
+                            filesCompleted += destCount;
+                            long aggBytes = result.BytesTransferred * destCount;
+                            completedFileBytes += aggBytes;
+                            completedIoBytes += vMode == VerificationMode.None ? aggBytes : aggBytes * 2;
+
+                            for (int i = 0; i < groupActions.Count; i++)
+                            {
+                                var act = groupActions[i];
+                                string destFull = destFullPaths[i];
+
+                                if (vMode != VerificationMode.None && !string.IsNullOrEmpty(result.HashHex))
+                                {
+                                    if (!mhlByTarget.TryGetValue(act.TargetPeerPath, out var list))
+                                    {
+                                        list = new List<MhlEntry>();
+                                        mhlByTarget[act.TargetPeerPath] = list;
+                                    }
+
+                                    var fi = new FileInfo(destFull);
+                                    list.Add(new MhlEntry
+                                    {
+                                        RelativePath = act.RelativePath,
+                                        Size = fi.Length,
+                                        HashAlgorithm = result.MhlHashFormat,
+                                        HashString = result.HashHex,
+                                        LastModifiedUtc = fi.LastWriteTimeUtc.ToString("O"),
+                                        CreationDateUtc = fi.CreationTimeUtc.ToString("O")
+                                    });
+                                }
+
+                                if (auditRecord != null)
+                                {
+                                    string actionLabel = act.Kind == MultiSyncActionKind.UpdateExisting ? "Updated" : "Copied";
+                                    if (act.Kind == MultiSyncActionKind.UpdateExisting) auditRecord.FilesUpdated++;
+                                    else auditRecord.FilesCopied++;
+
+                                    var af = GetOrCreateAuditFile(act.RelativePath, actionLabel, result.BytesTransferred, srcFull);
+                                    af.HashAlgorithm = vMode == VerificationMode.None ? "None" : result.MhlHashFormat;
+                                    af.HashValue = result.HashHex ?? string.Empty;
+                                    af.Status = vMode == VerificationMode.None ? "Copied (Unverified)" : $"Verified ({result.MhlHashFormat})";
+                                    if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
+                                        af.DestinationPaths.Add(destFull);
+                                }
+                            }
+
+                            Report(0, 0, verb, fileName, force: true);
+                        }
+                    }
+                    catch (IOException ioEx) when (IsFileLockException(ioEx))
+                    {
+                        Console.WriteLine($"[Warning] Skipped in-progress/locked file '{firstAct.RelativePath}': {ioEx.Message}");
+                        lockedSkipKeys.Add($"{firstAct.SourcePeerPath}|{firstAct.RelativePath}");
+                        foreach (var act in groupActions)
+                        {
+                            lockedSkipKeys.Add($"{act.TargetPeerPath}|{act.RelativePath}");
+                        }
+                        if (auditRecord != null)
+                        {
+                            auditRecord.FilesSkippedLocked++;
+                            var af = GetOrCreateAuditFile(firstAct.RelativePath, "SkippedLocked", firstAct.FileSize, srcFull);
+                            af.Status = "Skipped (Still being copied / locked)";
+                            af.ErrorDetail = ioEx.Message;
+                        }
+                    }
+                }
+
+                // Phase 3: Directory Deletions (deepest first, after all files inside have been deleted/moved)
+                foreach (var act in plan.Actions.Where(a => a.Kind == MultiSyncActionKind.DeleteDirectory))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string targetRootNorm = EnsureTrailingSep(Path.GetFullPath(act.TargetPeerPath));
+                    string destFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.RelativePath));
+                    if (!destFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new UnauthorizedAccessException($"Blocked path traversal outside target peer: {act.RelativePath}");
+                    }
+                    try
+                    {
+                        if (Directory.Exists(destFull) && !Directory.EnumerateFileSystemEntries(destFull).Any())
+                        {
+                            Directory.Delete(destFull, recursive: false);
+                        }
+                    }
+                    catch (IOException ioEx) when (IsFileLockException(ioEx))
+                    {
+                        lockedSkipKeys.Add($"{act.TargetPeerPath}|{act.RelativePath}");
                     }
                 }
 
