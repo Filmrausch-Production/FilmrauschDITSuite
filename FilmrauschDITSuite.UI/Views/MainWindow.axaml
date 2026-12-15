@@ -241,28 +241,31 @@
                                     Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12" Padding="8,4" CornerRadius="4"/>
 
 							<Button Content="✎" ToolTip.Tip="Edit Project Metadata, Logo, Excludes &amp; Watchdog Policy" Command="{Binding EditActiveProjectCommand}"
+                                    IsVisible="{Binding HasRealActiveProject}"
                                     Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="8,4" CornerRadius="4"/>
 
-							<Border Width="1" Height="18" Background="#2A2A2A" Margin="4,0"/>
+							<StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding HasRealActiveProject}">
+								<Border Width="1" Height="18" Background="#2A2A2A" Margin="4,0"/>
 
-							<!-- Sleek Compact Shoot Day Stepper + Mandatory Date Display -->
-							<TextBlock Text="DAY" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
-							<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="2">
-								<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-									<Button Content="−" ToolTip.Tip="Previous Shoot Day" Command="{Binding DecrementShootDayCommand}"
-                                            Background="Transparent" Foreground="#A1A1AA" FontSize="13" FontWeight="Bold" Padding="7,2" CornerRadius="4"/>
-									<TextBlock Text="{Binding ActiveProject.ShootDayNumber, StringFormat='{}{0:D2}'}"
-                                               FontSize="13" FontWeight="Bold" Foreground="#10B981"
-                                               VerticalAlignment="Center" Padding="6,0" MinWidth="26" TextAlignment="Center"/>
-									<Button Content="+" ToolTip.Tip="Next Shoot Day" Command="{Binding IncrementShootDayCommand}"
-                                            Background="Transparent" Foreground="#DFCA9B" FontSize="13" FontWeight="Bold" Padding="7,2" CornerRadius="4"/>
-								</StackPanel>
-							</Border>
+								<!-- Sleek Compact Shoot Day Stepper + Mandatory Date Display -->
+								<TextBlock Text="DAY" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
+								<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="2">
+									<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+										<Button Content="−" ToolTip.Tip="Previous Shoot Day" Command="{Binding DecrementShootDayCommand}"
+                                                Background="Transparent" Foreground="#A1A1AA" FontSize="13" FontWeight="Bold" Padding="7,2" CornerRadius="4"/>
+										<TextBlock Text="{Binding ActiveProject.ShootDayNumber, StringFormat='{}{0:D2}'}"
+                                                   FontSize="13" FontWeight="Bold" Foreground="#10B981"
+                                                   VerticalAlignment="Center" Padding="6,0" MinWidth="26" TextAlignment="Center"/>
+										<Button Content="+" ToolTip.Tip="Next Shoot Day" Command="{Binding IncrementShootDayCommand}"
+                                                Background="Transparent" Foreground="#DFCA9B" FontSize="13" FontWeight="Bold" Padding="7,2" CornerRadius="4"/>
+									</StackPanel>
+								</Border>
 
-							<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="8,4" VerticalAlignment="Center"
-                                    ToolTip.Tip="Actual calendar date recorded for this shooting day (editable in Project Settings)">
-								<TextBlock Text="{Binding ActiveProject.ActiveShootDayDateDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#9EC3E8"/>
-							</Border>
+								<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="8,4" VerticalAlignment="Center"
+                                        ToolTip.Tip="Actual calendar date recorded for this shooting day (editable in Project Settings)">
+									<TextBlock Text="{Binding ActiveProject.ActiveShootDayDateDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#9EC3E8"/>
+								</Border>
+							</StackPanel>
 						</StackPanel>
 					</Border>
 

@@ -47,8 +47,24 @@ namespace FilmrauschDITSuite.UI.ViewModels
         public event Action? RequestOpenProjectEditor;
 
         // --- PROJECTS & AUTO-INCREMENTING SHOOT DAY ---
+        public const string NoProjectId = "__NO_PROJECT__";
+        private static bool IsNoProject(DitProject? p)
+            => p == null || string.Equals(p.ProjectId, NoProjectId, StringComparison.OrdinalIgnoreCase);
+
+        private static DitProject CreateNoProjectSentinel() => new()
+        {
+            ProjectId = NoProjectId,
+            Name = "No Project",
+            ShootDayNumber = 1,
+            LastShootDateIso = DateTime.Now.ToString("yyyy-MM-dd")
+        };
+
+        private void PersistRealProjects()
+            => _stateManager.SaveProjects(Projects.Where(p => !IsNoProject(p)).ToList());
+
         [ObservableProperty] private ObservableCollection<DitProject> _projects = new();
         [ObservableProperty] private DitProject? _activeProject;
+        [ObservableProperty] private bool _hasRealActiveProject = true;
         [ObservableProperty] private decimal? _activeShootDayNumber = 1;
         [ObservableProperty] private string _operatorName = string.Empty;
 
@@ -613,10 +629,23 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             Projects.Clear();
-            foreach (var p in loadedProjects) Projects.Add(p);
+            Projects.Add(CreateNoProjectSentinel());
+            foreach (var p in loadedProjects)
+            {
+                if (!IsNoProject(p)) Projects.Add(p);
+            }
 
-            var initial = Projects.FirstOrDefault(p => string.Equals(p.ProjectId, settings.ActiveProjectId, StringComparison.OrdinalIgnoreCase))
+            DitProject initial;
+            if (string.Equals(settings.ActiveProjectId, NoProjectId, StringComparison.OrdinalIgnoreCase))
+            {
+                initial = Projects[0];
+            }
+            else
+            {
+                initial = Projects.FirstOrDefault(p => !IsNoProject(p) && string.Equals(p.ProjectId, settings.ActiveProjectId, StringComparison.OrdinalIgnoreCase))
+                          ?? Projects.FirstOrDefault(p => !IsNoProject(p))
                           ?? Projects[0];
+            }
 
             ActiveProject = initial;
         }
@@ -626,7 +655,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (value == null) return;
 
             var oldProject = _previousActiveProject;
-            if (oldProject != null && !string.Equals(oldProject.ProjectId, value.ProjectId, StringComparison.OrdinalIgnoreCase))
+            if (oldProject != null && !IsNoProject(oldProject) && !string.Equals(oldProject.ProjectId, value.ProjectId, StringComparison.OrdinalIgnoreCase))
             {
                 // If the previous project had an unconfirmed date rollover (no offload/sync ran on it), revert cleanly!
                 if (oldProject.HasPendingShootDayRollover)
@@ -638,25 +667,39 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             DismissShootDayRollover();
             _previousActiveProject = value;
-            value.LastOpenedUtc = DateTime.UtcNow;
+            bool isReal = !IsNoProject(value);
+            HasRealActiveProject = isReal;
 
             var settings = _stateManager.LoadSettings();
-            settings.ActiveProjectId = value.ProjectId;
-            settings.ActiveProjectName = value.Name;
-            settings.ActiveShootDay = value.ShootDayDisplay;
+            if (isReal)
+            {
+                value.LastOpenedUtc = DateTime.UtcNow;
+                settings.ActiveProjectId = value.ProjectId;
+                settings.ActiveProjectName = value.Name;
+                settings.ActiveShootDay = value.ShootDayDisplay;
+            }
+            else
+            {
+                settings.ActiveProjectId = NoProjectId;
+                settings.ActiveProjectName = "No Project";
+                settings.ActiveShootDay = string.Empty;
+            }
             _stateManager.SaveSettings(settings);
 
             _suppressShootDaySave = true;
             try
             {
-                ActiveShootDayNumber = value.ShootDayNumber;
+                ActiveShootDayNumber = isReal ? value.ShootDayNumber : 1;
             }
             finally
             {
                 _suppressShootDaySave = false;
             }
 
-            CheckActiveProjectDateRollover();
+            if (isReal)
+            {
+                CheckActiveProjectDateRollover();
+            }
             LoadProjectOffloadConfiguration(value);
             RebuildFilteredProfileLists();
             RebuildOffloadPresetsList();
@@ -667,10 +710,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         partial void OnActiveShootDayNumberChanged(decimal? value)
         {
-            if (_suppressShootDaySave || ActiveProject == null || value == null) return;
+            if (_suppressShootDaySave || IsNoProject(ActiveProject) || value == null) return;
 
             int newDay = Math.Max(1, (int)Math.Round(value.Value));
-            if (ActiveProject.ShootDayNumber != newDay)
+            if (ActiveProject!.ShootDayNumber != newDay)
             {
                 if (!ActiveProject.ShootDayDates.ContainsKey(newDay))
                 {
@@ -678,7 +721,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
                 ActiveProject.ShootDayNumber = newDay;
                 ActiveProject.ConfirmPendingShootDayRollover();
-                _stateManager.SaveProjects(Projects.ToList());
+                PersistRealProjects();
 
                 var settings = _stateManager.LoadSettings();
                 settings.ActiveShootDay = ActiveProject.ShootDayWithDateDisplay;
@@ -690,10 +733,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         private void CheckActiveProjectDateRollover()
         {
-            if (ActiveProject == null) return;
+            if (IsNoProject(ActiveProject)) return;
 
             var today = DateOnly.FromDateTime(DateTime.Now);
-            if (ActiveProject.CheckAndAutoIncrementShootDay(today, out int prevDay, out string prevDate))
+            if (ActiveProject!.CheckAndAutoIncrementShootDay(today, out int prevDay, out string prevDate))
             {
                 _rolloverPreviousDay = prevDay;
 
@@ -716,10 +759,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         private void ConfirmActiveProjectShootDayIfPending()
         {
-            if (ActiveProject != null && ActiveProject.HasPendingShootDayRollover)
+            if (!IsNoProject(ActiveProject) && ActiveProject!.HasPendingShootDayRollover)
             {
                 ActiveProject.ConfirmPendingShootDayRollover();
-                _stateManager.SaveProjects(Projects.ToList());
+                PersistRealProjects();
 
                 var settings = _stateManager.LoadSettings();
                 settings.ActiveShootDay = ActiveProject.ShootDayWithDateDisplay;
@@ -731,14 +774,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private void IncrementShootDay()
         {
-            if (ActiveProject == null) return;
+            if (IsNoProject(ActiveProject)) return;
             ActiveShootDayNumber = Math.Min(999, (ActiveShootDayNumber ?? 1) + 1);
         }
 
         [RelayCommand]
         private void DecrementShootDay()
         {
-            if (ActiveProject == null) return;
+            if (IsNoProject(ActiveProject)) return;
             ActiveShootDayNumber = Math.Max(1, (ActiveShootDayNumber ?? 1) - 1);
         }
 
@@ -770,7 +813,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 try { ActiveShootDayNumber = ActiveProject.ShootDayNumber; }
                 finally { _suppressShootDaySave = false; }
 
-                _stateManager.SaveProjects(Projects.ToList());
+                PersistRealProjects();
                 ReloadTransferHistory();
                 UpdateOffloadPreview();
             }
@@ -849,11 +892,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private void EditActiveProject()
         {
-            if (ActiveProject == null) return;
+            if (IsNoProject(ActiveProject))
+            {
+                ShowGlobalStatus("No Project is selected — choose a project or click '+' to create one.");
+                return;
+            }
 
-            _editingProjectId = ActiveProject.ProjectId;
+            _editingProjectId = ActiveProject!.ProjectId;
             ProjectEditorTitle = $"PROJECT SETTINGS — {ActiveProject.Name}";
-            CanDeleteEditingProject = Projects.Count > 1;
+            CanDeleteEditingProject = Projects.Count(p => !IsNoProject(p)) > 1;
             ClearProjectValidation();
 
             EditProjectName = ActiveProject.Name;
@@ -947,7 +994,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.CustomIgnores = EditProjectCustomIgnores?.Trim() ?? string.Empty;
                     existing.WatchdogPolicy = policy;
 
-                    _stateManager.SaveProjects(Projects.ToList());
+                    PersistRealProjects();
 
                     _suppressShootDaySave = true;
                     try { ActiveShootDayNumber = existing.ShootDayNumber; }
@@ -988,7 +1035,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             created.ApplyShootDayNamesText(EditProjectShootDayNamesText);
 
             Projects.Add(created);
-            _stateManager.SaveProjects(Projects.ToList());
+            PersistRealProjects();
             ActiveProject = created;
             ShowProfilesBanner($"Created and switched to project '{created.Name}'.");
             return true;
@@ -996,10 +1043,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public bool TryDeleteEditingProject()
         {
-            if (string.IsNullOrEmpty(_editingProjectId) || Projects.Count <= 1)
+            if (string.IsNullOrEmpty(_editingProjectId) ||
+                string.Equals(_editingProjectId, NoProjectId, StringComparison.OrdinalIgnoreCase) ||
+                Projects.Count(p => !IsNoProject(p)) <= 1)
                 return false;
 
-            var target = Projects.FirstOrDefault(p => p.ProjectId == _editingProjectId);
+            var target = Projects.FirstOrDefault(p => p.ProjectId == _editingProjectId && !IsNoProject(p));
             if (target == null) return false;
 
             // Safely convert any project-linked SyncProfiles into Global so no sync configuration is lost
@@ -1015,8 +1064,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             Projects.Remove(target);
-            _stateManager.SaveProjects(Projects.ToList());
-            ActiveProject = Projects[0];
+            PersistRealProjects();
+            ActiveProject = Projects.FirstOrDefault(p => !IsNoProject(p)) ?? Projects[0];
             RebuildFilteredProfileLists();
             ShowProfilesBanner($"Deleted project '{target.Name}' (any linked Sync Profiles were moved to Global).");
             return true;
@@ -1384,7 +1433,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         private void RebuildFilteredProfileLists()
         {
-            string? activeId = ActiveProject?.ProjectId;
+            string? activeId = IsNoProject(ActiveProject) ? null : ActiveProject?.ProjectId;
 
             ProjectSyncProfiles.Clear();
             GlobalSyncProfiles.Clear();
@@ -1566,7 +1615,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 if (!string.IsNullOrWhiteSpace(s)) peerSerials[peer] = s;
             }
 
-            string? assignedProjectId = SelectedEditorScopeOption == EditorScopeOptions[1]
+            string? assignedProjectId = (SelectedEditorScopeOption == EditorScopeOptions[1] || IsNoProject(ActiveProject))
                 ? null
                 : ActiveProject?.ProjectId;
 
@@ -2707,7 +2756,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
             }
 
-            _stateManager.SaveProjects(Projects.ToList());
+            if (!IsNoProject(ActiveProject)) PersistRealProjects();
             if (!OffloadKnownCameraNames.Contains(mem.CameraName))
                 OffloadKnownCameraNames.Add(mem.CameraName);
         }
