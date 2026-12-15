@@ -5,6 +5,7 @@ using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
+using FilmrauschDITSuite.IO.Cloud;
 using FilmrauschDITSuite.IO.Offload;
 using FilmrauschDITSuite.IO.Reporting;
 using FilmrauschDITSuite.UI.Services;
@@ -27,8 +28,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly CardFakeFormatter _cardFakeFormatter = new();
         private readonly MultiFolderSyncEngine _multiSyncEngine = new();
         private readonly SimultaneousOffloadEngine _offloadEngine = new();
+        private readonly CloudDeliveryEngine _cloudEngine = new();
         private readonly DailyReportExporter _reportExporter = new();
         private readonly AsyncPauseGate _pauseGate = new();
+        private readonly AsyncPauseGate _cloudPauseGate = new();
+        private System.Threading.CancellationTokenSource? _cloudActiveCts;
+        private readonly object _cloudQueueLock = new();
+        private string? _editingCloudTargetId;
         private readonly System.Timers.Timer _dateRolloverTimer;
 
         private string? _editingProfileId;
@@ -278,6 +284,56 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private OffloadPreset? _selectedOffloadPreset;
         [ObservableProperty] private string _offloadPresetNameInput = string.Empty;
 
+        // --- CLOUD DELIVERY TAB (BANDWIDTH-THROTTLED BACKGROUND UPLOADER) ---
+        private readonly List<CloudDeliveryTarget> _allCloudTargets = new();
+        [ObservableProperty] private ObservableCollection<CloudDeliveryTarget> _cloudTargets = new();
+        [ObservableProperty] private ObservableCollection<CloudUploadItem> _cloudUploadQueue = new();
+        [ObservableProperty] private bool _hasNoCloudTargets = true;
+        [ObservableProperty] private bool _hasNoCloudQueueItems = true;
+        [ObservableProperty] private bool _isCloudTargetEditorOpen = false;
+        [ObservableProperty] private bool _isCloudPaused = false;
+        [ObservableProperty] private string _cloudPauseButtonText = "⏸ Pause Uploads";
+        [ObservableProperty] private string _cloudQueueSummary = "Idle — 0 queued";
+        [ObservableProperty]
+        private List<string> _cloudBandwidthOptions = new()
+        {
+            "Unlimited",
+            "1 MB/s (Slow Set Wi-Fi)",
+            "2 MB/s (LTE / Hotspot)",
+            "5 MB/s (Standard Wi-Fi)",
+            "10 MB/s (Fast Wi-Fi)",
+            "25 MB/s (Ethernet)",
+            "50 MB/s (Fiber)"
+        };
+        [ObservableProperty] private string _selectedCloudBandwidthOption = "Unlimited";
+        private double _cloudMaxSpeedMBps = 0;
+
+        // Inline Cloud Target Editor Properties
+        [ObservableProperty] private string _cloudEditorTitle = "NEW CLOUD DELIVERY TARGET";
+        [ObservableProperty] private string _editCloudTargetName = "Google Drive — Editorial Proxies";
+        [ObservableProperty]
+        private List<string> _cloudProviderOptions = new()
+        {
+            "Mounted Cloud Folder (Google Drive / Dropbox / NAS)",
+            "S3-Compatible (AWS S3 / Cloudflare R2 / Backblaze B2)"
+        };
+        [ObservableProperty] private string _selectedCloudProviderOption = "Mounted Cloud Folder (Google Drive / Dropbox / NAS)";
+        [ObservableProperty] private bool _isEditCloudMountedProvider = true;
+        [ObservableProperty] private bool _isEditCloudS3Provider = false;
+        [ObservableProperty] private string _selectedCloudScopeOption = "Link to Active Project";
+        [ObservableProperty] private string _editCloudDestPath = string.Empty;
+        [ObservableProperty] private string _editCloudS3Endpoint = string.Empty;
+        [ObservableProperty] private string _editCloudS3Bucket = string.Empty;
+        [ObservableProperty] private string _editCloudS3Region = "auto";
+        [ObservableProperty] private string _editCloudS3AccessKey = string.Empty;
+        [ObservableProperty] private string _editCloudS3SecretKey = string.Empty;
+        [ObservableProperty] private string _editCloudS3Prefix = string.Empty;
+        [ObservableProperty] private bool _editCloudIncludeProxies = true;
+        [ObservableProperty] private bool _editCloudIncludeLuts = true;
+        [ObservableProperty] private bool _editCloudIncludeReports = true;
+        [ObservableProperty] private string _cloudValidationError = string.Empty;
+        [ObservableProperty] private bool _hasCloudValidationError = false;
+
         public MainWindowViewModel()
         {
             _pipelineManager = new PipelineManager();
@@ -345,11 +401,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
             RefreshHardwareStatus();
             LoadSavedProfiles();
             LoadSavedOffloadPresets();
+            LoadCloudDeliveryState();
             RemapSavedProfilesToActiveVolumes();
             RebuildFilteredProfileLists();
             ReloadTransferHistory();
             UpdateOffloadPreview();
             Task.Run(ProcessPipelineAsync);
+            Task.Run(ProcessCloudQueueAsync);
         }
 
         // --- PROJECT LOADING, SWITCHING & AUTO-INCREMENTING SHOOT DAY ---
@@ -429,6 +487,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             LoadProjectOffloadConfiguration(value);
             RebuildFilteredProfileLists();
             RebuildOffloadPresetsList();
+            RebuildCloudTargetsList();
             ReloadTransferHistory();
             UpdateOffloadPreview();
         }
@@ -2885,7 +2944,514 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _dateRolloverTimer.Stop();
             _dateRolloverTimer.Dispose();
             _activeTransferCts?.Cancel();
+            _cloudActiveCts?.Cancel();
+            _cloudEngine.Dispose();
             _watchdogManager.Dispose();
+        }
+
+        // --- CLOUD DELIVERY (MILESTONE C) ---
+
+        partial void OnSelectedCloudProviderOptionChanged(string value)
+        {
+            IsEditCloudS3Provider = value != null && value.StartsWith("S3", StringComparison.OrdinalIgnoreCase);
+            IsEditCloudMountedProvider = !IsEditCloudS3Provider;
+        }
+
+        partial void OnSelectedCloudBandwidthOptionChanged(string value)
+        {
+            _cloudMaxSpeedMBps = ParseBandwidthOptionMBps(value);
+            var settings = _stateManager.LoadSettings();
+            settings.CloudBandwidthLimitMBps = _cloudMaxSpeedMBps;
+            _stateManager.SaveSettings(settings);
+        }
+
+        private static double ParseBandwidthOptionMBps(string? opt)
+        {
+            if (string.IsNullOrWhiteSpace(opt) || opt.StartsWith("Unlimited", StringComparison.OrdinalIgnoreCase))
+                return 0;
+            string digits = new string(opt.TakeWhile(ch => char.IsDigit(ch) || ch == '.').ToArray());
+            return double.TryParse(digits, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 0;
+        }
+
+        private void LoadCloudDeliveryState()
+        {
+            var settings = _stateManager.LoadSettings();
+            _cloudMaxSpeedMBps = settings.CloudBandwidthLimitMBps;
+            SelectedCloudBandwidthOption = _cloudMaxSpeedMBps switch
+            {
+                <= 0.05 => CloudBandwidthOptions[0],
+                <= 1.5 => CloudBandwidthOptions[1],
+                <= 3.0 => CloudBandwidthOptions[2],
+                <= 7.0 => CloudBandwidthOptions[3],
+                <= 15.0 => CloudBandwidthOptions[4],
+                <= 35.0 => CloudBandwidthOptions[5],
+                _ => CloudBandwidthOptions[6]
+            };
+
+            _allCloudTargets.Clear();
+            foreach (var t in _stateManager.LoadCloudTargets())
+                _allCloudTargets.Add(t);
+            RebuildCloudTargetsList();
+
+            var savedQueue = _stateManager.LoadCloudQueue();
+            CloudUploadQueue.Clear();
+            foreach (var item in savedQueue)
+            {
+                if (item.Status == CloudUploadStatus.Uploading)
+                    item.Status = CloudUploadStatus.Queued; // Recover cleanly after app restart
+                CloudUploadQueue.Add(item);
+            }
+            UpdateCloudQueueStats();
+        }
+
+        private void RebuildCloudTargetsList()
+        {
+            string? activeId = ActiveProject?.ProjectId;
+            CloudTargets.Clear();
+            foreach (var t in _allCloudTargets)
+            {
+                if (t.IsGlobal || (!string.IsNullOrEmpty(activeId) && string.Equals(t.ProjectId, activeId, StringComparison.OrdinalIgnoreCase)))
+                    CloudTargets.Add(t);
+            }
+            HasNoCloudTargets = CloudTargets.Count == 0;
+        }
+
+        [RelayCommand]
+        private void StartNewCloudTarget()
+        {
+            _editingCloudTargetId = null;
+            CloudEditorTitle = "NEW CLOUD DELIVERY TARGET";
+            EditCloudTargetName = "Google Drive — Editorial Proxies";
+            SelectedCloudProviderOption = CloudProviderOptions[0];
+            SelectedCloudScopeOption = EditorScopeOptions[0];
+            EditCloudDestPath = string.Empty;
+            EditCloudS3Endpoint = string.Empty;
+            EditCloudS3Bucket = string.Empty;
+            EditCloudS3Region = "auto";
+            EditCloudS3AccessKey = string.Empty;
+            EditCloudS3SecretKey = string.Empty;
+            EditCloudS3Prefix = string.Empty;
+            EditCloudIncludeProxies = true;
+            EditCloudIncludeLuts = true;
+            EditCloudIncludeReports = true;
+            CloudValidationError = string.Empty;
+            HasCloudValidationError = false;
+            IsCloudTargetEditorOpen = true;
+        }
+
+        [RelayCommand]
+        private void EditCloudTarget(CloudDeliveryTarget? target)
+        {
+            if (target == null) return;
+            _editingCloudTargetId = target.TargetId;
+            CloudEditorTitle = $"EDIT CLOUD TARGET — {target.Name}";
+            EditCloudTargetName = target.Name;
+            SelectedCloudProviderOption = target.ProviderType == CloudProviderType.S3Compatible ? CloudProviderOptions[1] : CloudProviderOptions[0];
+            SelectedCloudScopeOption = target.IsGlobal ? EditorScopeOptions[1] : EditorScopeOptions[0];
+            EditCloudDestPath = target.DestinationPath;
+            EditCloudS3Endpoint = target.S3EndpointUrl;
+            EditCloudS3Bucket = target.S3BucketName;
+            EditCloudS3Region = target.S3Region;
+            EditCloudS3AccessKey = target.S3AccessKeyId;
+            EditCloudS3SecretKey = target.S3SecretAccessKey;
+            EditCloudS3Prefix = target.S3KeyPrefix;
+            EditCloudIncludeProxies = target.IncludeProxies;
+            EditCloudIncludeLuts = target.IncludeLutsAndSound;
+            EditCloudIncludeReports = target.IncludeDailyReports;
+            CloudValidationError = string.Empty;
+            HasCloudValidationError = false;
+            IsCloudTargetEditorOpen = true;
+        }
+
+        [RelayCommand]
+        private void CancelCloudTargetEditor() => IsCloudTargetEditorOpen = false;
+
+        [RelayCommand]
+        private void SaveCloudTarget()
+        {
+            CloudValidationError = string.Empty;
+            HasCloudValidationError = false;
+
+            string name = EditCloudTargetName?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                CloudValidationError = "Please enter a name for this Cloud Delivery target.";
+                HasCloudValidationError = true;
+                return;
+            }
+
+            var provider = IsEditCloudS3Provider ? CloudProviderType.S3Compatible : CloudProviderType.MountedCloudFolder;
+            if (provider == CloudProviderType.MountedCloudFolder && string.IsNullOrWhiteSpace(EditCloudDestPath))
+            {
+                CloudValidationError = "Please select a mounted cloud folder (e.g., G:\\Editorial_Proxies).";
+                HasCloudValidationError = true;
+                return;
+            }
+            if (provider == CloudProviderType.S3Compatible &&
+                (string.IsNullOrWhiteSpace(EditCloudS3Endpoint) || string.IsNullOrWhiteSpace(EditCloudS3Bucket) ||
+                 string.IsNullOrWhiteSpace(EditCloudS3AccessKey) || string.IsNullOrWhiteSpace(EditCloudS3SecretKey)))
+            {
+                CloudValidationError = "Please enter Endpoint URL, Bucket Name, Access Key ID, and Secret Access Key.";
+                HasCloudValidationError = true;
+                return;
+            }
+
+            string? projectId = SelectedCloudScopeOption == EditorScopeOptions[1] ? null : ActiveProject?.ProjectId;
+
+            if (!string.IsNullOrEmpty(_editingCloudTargetId))
+            {
+                var existing = _allCloudTargets.FirstOrDefault(t => t.TargetId == _editingCloudTargetId);
+                if (existing != null)
+                {
+                    existing.Name = name;
+                    existing.ProjectId = projectId;
+                    existing.ProviderType = provider;
+                    existing.DestinationPath = EditCloudDestPath?.Trim() ?? string.Empty;
+                    existing.S3EndpointUrl = EditCloudS3Endpoint?.Trim() ?? string.Empty;
+                    existing.S3BucketName = EditCloudS3Bucket?.Trim() ?? string.Empty;
+                    existing.S3Region = string.IsNullOrWhiteSpace(EditCloudS3Region) ? "auto" : EditCloudS3Region.Trim();
+                    existing.S3AccessKeyId = EditCloudS3AccessKey?.Trim() ?? string.Empty;
+                    existing.S3SecretAccessKey = EditCloudS3SecretKey?.Trim() ?? string.Empty;
+                    existing.S3KeyPrefix = EditCloudS3Prefix?.Trim() ?? string.Empty;
+                    existing.IncludeProxies = EditCloudIncludeProxies;
+                    existing.IncludeLutsAndSound = EditCloudIncludeLuts;
+                    existing.IncludeDailyReports = EditCloudIncludeReports;
+                }
+            }
+            else
+            {
+                _allCloudTargets.Add(new CloudDeliveryTarget
+                {
+                    Name = name,
+                    ProjectId = projectId,
+                    ProviderType = provider,
+                    DestinationPath = EditCloudDestPath?.Trim() ?? string.Empty,
+                    S3EndpointUrl = EditCloudS3Endpoint?.Trim() ?? string.Empty,
+                    S3BucketName = EditCloudS3Bucket?.Trim() ?? string.Empty,
+                    S3Region = string.IsNullOrWhiteSpace(EditCloudS3Region) ? "auto" : EditCloudS3Region.Trim(),
+                    S3AccessKeyId = EditCloudS3AccessKey?.Trim() ?? string.Empty,
+                    S3SecretAccessKey = EditCloudS3SecretKey?.Trim() ?? string.Empty,
+                    S3KeyPrefix = EditCloudS3Prefix?.Trim() ?? string.Empty,
+                    IncludeProxies = EditCloudIncludeProxies,
+                    IncludeLutsAndSound = EditCloudIncludeLuts,
+                    IncludeDailyReports = EditCloudIncludeReports
+                });
+            }
+
+            _stateManager.SaveCloudTargets(_allCloudTargets);
+            RebuildCloudTargetsList();
+            IsCloudTargetEditorOpen = false;
+            ShowGlobalStatus($"Saved Cloud Delivery target '{name}'.");
+        }
+
+        [RelayCommand]
+        private void DeleteCloudTarget(CloudDeliveryTarget? target)
+        {
+            if (target == null) return;
+            _allCloudTargets.Remove(target);
+            _stateManager.SaveCloudTargets(_allCloudTargets);
+            RebuildCloudTargetsList();
+            ShowGlobalStatus($"Deleted Cloud Delivery target '{target.Name}'.");
+        }
+
+        public async Task EnqueueDroppedPathForCloudAsync(string? rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return;
+            var enabledTargets = CloudTargets.Where(t => t.IsEnabled).ToList();
+            if (enabledTargets.Count == 0)
+            {
+                ShowGlobalStatus("Add and enable at least one Cloud Delivery target before queuing files.");
+                return;
+            }
+
+            var settings = _stateManager.LoadSettings();
+            double threshold = double.TryParse(settings.BitrateThreshold, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double mbps) && mbps > 0 ? mbps : 12.0;
+            string daySub = ActiveProject != null ? $"{ActiveProject.Name}/Day{ActiveProject.ShootDayNumber:D2}" : "Global";
+
+            int added = 0;
+            await Task.Run(() =>
+            {
+                foreach (var target in enabledTargets)
+                {
+                    var files = _cloudEngine.CollectEligibleFiles(rawPath, target, threshold, daySub);
+                    foreach (var (srcFull, relKey, sizeBytes) in files)
+                    {
+                        var item = new CloudUploadItem
+                        {
+                            TargetId = target.TargetId,
+                            TargetName = target.Name,
+                            ProjectId = ActiveProject?.ProjectId ?? string.Empty,
+                            SourceFilePath = srcFull,
+                            RelativeTargetKey = relKey,
+                            FileName = Path.GetFileName(srcFull),
+                            SizeBytes = sizeBytes,
+                            Status = CloudUploadStatus.Queued
+                        };
+                        added++;
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            lock (_cloudQueueLock) { CloudUploadQueue.Insert(0, item); }
+                        });
+                    }
+                }
+            });
+
+            PersistCloudQueue();
+            UpdateCloudQueueStats();
+            ShowGlobalStatus(added > 0
+                ? $"Queued {added} deliverable file(s) for background Cloud Delivery."
+                : "No eligible Proxies, LUTs, Sound, or Report files found (heavy RAW is automatically excluded).");
+        }
+
+        [RelayCommand]
+        private async Task SendActiveDailyPdfToCloudAsync()
+        {
+            var reportTargets = CloudTargets.Where(t => t.IsEnabled && t.IncludeDailyReports).ToList();
+            if (reportTargets.Count == 0)
+            {
+                ShowGlobalStatus("No enabled Cloud Delivery target with 'Daily PDFs' checked. Configure one in the Cloud Delivery tab first.");
+                NavigateTo("Cloud");
+                return;
+            }
+
+            var selected = TransferHistory.Where(r => r.IsSelected).ToList();
+            if (selected.Count == 0)
+            {
+                ShowGlobalStatus("Select at least one transfer run in Reports & History to send as a Daily PDF.");
+                return;
+            }
+
+            IsExportingReport = true;
+            try
+            {
+                string reportsDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "FilmrauschDITSuite", "Reports");
+                Directory.CreateDirectory(reportsDir);
+                string pdfPath = Path.Combine(reportsDir, BuildDefaultReportBaseName() + ".pdf");
+
+                var proj = ActiveProject;
+                var opts = new DailyReportOptions
+                {
+                    ProjectName = proj?.Name ?? selected[0].ProjectName,
+                    ShootDayDisplay = proj?.ShootDayDisplay ?? selected[0].ShootDayLabel,
+                    ShootDateDisplay = proj?.ActiveShootDayDateDisplay ?? selected[0].DateDisplay,
+                    ProductionCompany = proj?.ProductionCompany ?? selected[0].ProductionCompany,
+                    Client = proj?.Client ?? selected[0].Client,
+                    Director = proj?.Director ?? selected[0].Director,
+                    Cinematographer = proj?.Cinematographer ?? selected[0].Cinematographer,
+                    DitOperator = !string.IsNullOrWhiteSpace(proj?.DitOperator) ? proj.DitOperator : OperatorName,
+                    CustomLogoPath = proj?.CustomLogoPath ?? selected[0].CustomLogoPath,
+                    IncludeFileDetails = ReportIncludeFileDetails,
+                    IncludeFourFrameStrips = ReportIncludeFourFrameStrips
+                };
+
+                await Task.Run(() => _reportExporter.ExportDailyPdf(selected, opts, pdfPath));
+
+                string daySub = ActiveProject != null ? $"{ActiveProject.Name}/Day{ActiveProject.ShootDayNumber:D2}/Reports" : "Reports";
+                var fi = new FileInfo(pdfPath);
+                foreach (var target in reportTargets)
+                {
+                    var item = new CloudUploadItem
+                    {
+                        TargetId = target.TargetId,
+                        TargetName = target.Name,
+                        ProjectId = ActiveProject?.ProjectId ?? string.Empty,
+                        SourceFilePath = pdfPath,
+                        RelativeTargetKey = $"{daySub}/{fi.Name}",
+                        FileName = fi.Name,
+                        SizeBytes = fi.Length,
+                        Status = CloudUploadStatus.Queued
+                    };
+                    lock (_cloudQueueLock) { CloudUploadQueue.Insert(0, item); }
+                }
+
+                PersistCloudQueue();
+                UpdateCloudQueueStats();
+                ShowGlobalStatus($"Queued Daily PDF '{fi.Name}' to {reportTargets.Count} Cloud Delivery target(s).");
+            }
+            catch (Exception ex)
+            {
+                ShowGlobalStatus($"Failed to queue Daily PDF for Cloud: {ex.Message}");
+            }
+            finally
+            {
+                IsExportingReport = false;
+            }
+        }
+
+        [RelayCommand]
+        private void ToggleCloudPause()
+        {
+            IsCloudPaused = !IsCloudPaused;
+            if (IsCloudPaused)
+            {
+                _cloudPauseGate.Pause();
+                CloudPauseButtonText = "▶ Resume Uploads";
+            }
+            else
+            {
+                _cloudPauseGate.Resume();
+                CloudPauseButtonText = "⏸ Pause Uploads";
+            }
+        }
+
+        [RelayCommand]
+        private void RetryCloudItem(CloudUploadItem? item)
+        {
+            if (item == null) return;
+            item.ErrorMessage = string.Empty;
+            item.BytesUploaded = 0;
+            item.ProgressPercent = 0;
+            item.Status = CloudUploadStatus.Queued;
+            PersistCloudQueue();
+            UpdateCloudQueueStats();
+        }
+
+        [RelayCommand]
+        private void RetryAllFailedCloud()
+        {
+            foreach (var item in CloudUploadQueue.Where(i => i.CanRetry).ToList())
+            {
+                item.ErrorMessage = string.Empty;
+                item.BytesUploaded = 0;
+                item.ProgressPercent = 0;
+                item.Status = CloudUploadStatus.Queued;
+            }
+            PersistCloudQueue();
+            UpdateCloudQueueStats();
+        }
+
+        [RelayCommand]
+        private void ClearCompletedCloud()
+        {
+            var done = CloudUploadQueue.Where(i => i.Status == CloudUploadStatus.Completed).ToList();
+            lock (_cloudQueueLock)
+            {
+                foreach (var d in done) CloudUploadQueue.Remove(d);
+            }
+            PersistCloudQueue();
+            UpdateCloudQueueStats();
+        }
+
+        [RelayCommand]
+        private void RemoveCloudItem(CloudUploadItem? item)
+        {
+            if (item == null) return;
+            if (item.Status == CloudUploadStatus.Uploading) _cloudActiveCts?.Cancel();
+            lock (_cloudQueueLock) { CloudUploadQueue.Remove(item); }
+            PersistCloudQueue();
+            UpdateCloudQueueStats();
+        }
+
+        private void PersistCloudQueue()
+        {
+            List<CloudUploadItem> snapshot;
+            lock (_cloudQueueLock) { snapshot = CloudUploadQueue.ToList(); }
+            try { _stateManager.SaveCloudQueue(snapshot); } catch { }
+        }
+
+        private void UpdateCloudQueueStats()
+        {
+            HasNoCloudQueueItems = CloudUploadQueue.Count == 0;
+            int queued = CloudUploadQueue.Count(i => i.Status == CloudUploadStatus.Queued);
+            int uploading = CloudUploadQueue.Count(i => i.Status == CloudUploadStatus.Uploading);
+            int completed = CloudUploadQueue.Count(i => i.Status == CloudUploadStatus.Completed);
+            int failed = CloudUploadQueue.Count(i => i.Status == CloudUploadStatus.Failed);
+            CloudQueueSummary = $"{uploading} uploading • {queued} queued • {completed} delivered" + (failed > 0 ? $" • {failed} failed" : string.Empty);
+        }
+
+        private async Task ProcessCloudQueueAsync()
+        {
+            while (true)
+            {
+                CloudUploadItem? next = null;
+                lock (_cloudQueueLock)
+                {
+                    next = CloudUploadQueue.LastOrDefault(i => i.Status == CloudUploadStatus.Queued);
+                }
+
+                if (next == null)
+                {
+                    await Task.Delay(700);
+                    continue;
+                }
+
+                var target = _allCloudTargets.FirstOrDefault(t => t.TargetId == next.TargetId);
+                if (target == null)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        next.Status = CloudUploadStatus.Failed;
+                        next.ErrorMessage = "Cloud target was deleted.";
+                        UpdateCloudQueueStats();
+                    });
+                    PersistCloudQueue();
+                    continue;
+                }
+
+                using var cts = new System.Threading.CancellationTokenSource();
+                _cloudActiveCts = cts;
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    next.Status = CloudUploadStatus.Uploading;
+                    next.ErrorMessage = string.Empty;
+                    UpdateCloudQueueStats();
+                });
+
+                var prog = new Progress<CloudProgressUpdate>(u =>
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        next.BytesUploaded = u.BytesUploaded;
+                        next.ProgressPercent = u.Percentage;
+                        next.SpeedMBps = u.SpeedMBps;
+                    });
+                });
+
+                try
+                {
+                    await _cloudEngine.UploadItemAsync(
+                        next,
+                        target,
+                        () => _cloudMaxSpeedMBps,
+                        prog,
+                        cts.Token,
+                        _cloudPauseGate);
+
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        next.BytesUploaded = next.SizeBytes;
+                        next.ProgressPercent = 100;
+                        next.Status = CloudUploadStatus.Completed;
+                        next.CompletedUtc = DateTime.UtcNow;
+                        UpdateCloudQueueStats();
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        next.Status = CloudUploadStatus.Cancelled;
+                        UpdateCloudQueueStats();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        next.Status = CloudUploadStatus.Failed;
+                        next.ErrorMessage = ex.Message;
+                        UpdateCloudQueueStats();
+                    });
+                }
+                finally
+                {
+                    _cloudActiveCts = null;
+                    PersistCloudQueue();
+                }
+            }
         }
     }
 }

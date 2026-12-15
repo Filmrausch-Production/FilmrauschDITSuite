@@ -10,6 +10,7 @@ using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
+using FilmrauschDITSuite.IO.Cloud;
 using FilmrauschDITSuite.IO.Offload;
 using FilmrauschDITSuite.IO.Reporting;
 
@@ -616,6 +617,65 @@ namespace FilmrauschDITSuite.TestRunner
                     var internalVol = new VolumeEntity { LastKnownLetter = @"D:\", IsEjectable = false };
                     var intRes = ff.FakeFormatCard(@"D:\", "INT", "Test", "A001", internalVol);
                     Assert(!intRes.Success && intRes.Message.Contains("BLOCKED", StringComparison.OrdinalIgnoreCase), "FakeFormat MUST block non-ejectable internal drives!");
+                }
+                Console.WriteLine("PASS");
+
+                // TEST 13: Milestone C — Cloud Delivery Smart Filter, Throttled Mounted Upload & AWS SigV4
+                Console.Write("[13/13] Verifying Cloud Delivery filter, throttled upload & AWS SigV4 signing... ");
+                {
+                    string cloudSrc = Path.Combine(testRoot, "CloudSrc_Day01");
+                    string cloudDest = Path.Combine(testRoot, "CloudMount_GDrive");
+                    Directory.CreateDirectory(Path.Combine(cloudSrc, "Proxy"));
+                    Directory.CreateDirectory(Path.Combine(cloudSrc, "LUTs"));
+                    Directory.CreateDirectory(Path.Combine(cloudSrc, "Reports"));
+                    Directory.CreateDirectory(cloudDest);
+
+                    File.WriteAllText(Path.Combine(cloudSrc, "A001_C001.braw"), "heavy raw must NEVER upload");
+                    WriteRandomFile(Path.Combine(cloudSrc, "Proxy", "A001_C001_proxy.mp4"), 512 * 1024);
+                    File.WriteAllText(Path.Combine(cloudSrc, "LUTs", "ShowLook.cube"), "LUT_3D_SIZE 33");
+                    File.WriteAllText(Path.Combine(cloudSrc, "Reports", "Day01.pdf"), "%PDF-1.4 dummy");
+
+                    var cloudTarget = new CloudDeliveryTarget
+                    {
+                        Name = "Test GDrive",
+                        ProviderType = CloudProviderType.MountedCloudFolder,
+                        DestinationPath = cloudDest,
+                        IncludeProxies = true,
+                        IncludeLutsAndSound = true,
+                        IncludeDailyReports = true
+                    };
+
+                    using var cloudEngine = new CloudDeliveryEngine();
+                    var eligible = cloudEngine.CollectEligibleFiles(cloudSrc, cloudTarget, 12.0, "BMW/Day01");
+                    Assert(eligible.Count == 3, $"Expected 3 eligible cloud files (proxy, lut, pdf), got {eligible.Count}");
+                    Assert(!eligible.Any(e => e.SourceFullPath.EndsWith(".braw", StringComparison.OrdinalIgnoreCase)), "Heavy .braw leaked into Cloud Delivery queue!");
+
+                    foreach (var (srcFull, relKey, sz) in eligible)
+                    {
+                        var item = new CloudUploadItem
+                        {
+                            TargetId = cloudTarget.TargetId,
+                            TargetName = cloudTarget.Name,
+                            SourceFilePath = srcFull,
+                            RelativeTargetKey = relKey,
+                            FileName = Path.GetFileName(srcFull),
+                            SizeBytes = sz
+                        };
+                        await cloudEngine.UploadItemAsync(item, cloudTarget, () => 25.0);
+                        string expectedDest = Path.Combine(cloudDest, relKey.Replace('/', Path.DirectorySeparatorChar));
+                        Assert(File.Exists(expectedDest) && new FileInfo(expectedDest).Length == sz, $"Cloud upload missing or size mismatch: {expectedDest}");
+                    }
+
+                    // Verify AWS SigV4 canonical signing for S3/R2
+                    var sigHeaders = CloudDeliveryEngine.BuildAwsSigV4Headers(
+                        "PUT",
+                        new Uri("https://example.r2.cloudflarestorage.com/dailies/Day01/clip_proxy.mp4"),
+                        "auto",
+                        "AKIAIOSFODNN7EXAMPLE",
+                        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                        new DateTime(2026, 12, 15, 20, 0, 0, DateTimeKind.Utc));
+                    Assert(sigHeaders["x-amz-content-sha256"] == "UNSIGNED-PAYLOAD", "Missing UNSIGNED-PAYLOAD header.");
+                    Assert(sigHeaders["Authorization"].StartsWith("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261215/auto/s3/aws4_request"), "Invalid AWS SigV4 Authorization header!");
                 }
                 Console.WriteLine("PASS");
                 if (!ciMode)

@@ -132,6 +132,13 @@ namespace FilmrauschDITSuite.Core.Engine
         public void SaveOffloadPresets(List<OffloadPreset> presets) => SaveJson("OffloadPresets.json", presets);
         public List<OffloadPreset> LoadOffloadPresets() => LoadJson<List<OffloadPreset>>("OffloadPresets.json") ?? new List<OffloadPreset>();
 
+        // --- CLOUD DELIVERY TARGETS & PERSISTENT UPLOAD QUEUE ---
+        public void SaveCloudTargets(List<CloudDeliveryTarget> targets) => SaveJson("CloudTargets.json", targets);
+        public List<CloudDeliveryTarget> LoadCloudTargets() => LoadJson<List<CloudDeliveryTarget>>("CloudTargets.json") ?? new List<CloudDeliveryTarget>();
+
+        public void SaveCloudQueue(List<CloudUploadItem> items) => SaveJson("CloudQueue.json", items);
+        public List<CloudUploadItem> LoadCloudQueue() => LoadJson<List<CloudUploadItem>>("CloudQueue.json") ?? new List<CloudUploadItem>();
+
         // --- PERSISTENT TRANSFER HISTORY LEDGER (FOR REPORTS & DAILY PDF EXPORTS) ---
         private string GetHistoryDirectory()
         {

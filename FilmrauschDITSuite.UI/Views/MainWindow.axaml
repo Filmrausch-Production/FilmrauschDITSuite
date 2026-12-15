@@ -855,7 +855,11 @@
 									</WrapPanel>
 								</StackPanel>
 
-								<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+								<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+									<Button Content="☁ Send PDF to Cloud" Command="{Binding SendActiveDailyPdfToCloudCommand}"
+                                            IsEnabled="{Binding !IsExportingReport}"
+                                            Background="#0B1926" Foreground="#38BDF8" BorderBrush="#1E3A5F" BorderThickness="1"
+                                            FontWeight="SemiBold" Padding="13,9" CornerRadius="6"/>
 									<Button Content="Export CSV" Click="ExportDailyCsv_Click"
                                             IsEnabled="{Binding !IsExportingReport}"
                                             Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
@@ -1032,14 +1036,241 @@
 						</Grid>
 					</Grid>
 
-					<!-- PAGE 4: CLOUD DELIVERY -->
-					<Grid IsVisible="{Binding IsCloudViewVisible}">
-						<StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="540">
-							<TextBlock Text="CLOUD &amp; EDITORIAL DELIVERY" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B" HorizontalAlignment="Center"/>
-							<TextBlock Text="{Binding ActiveProject.Name, StringFormat='Active Workspace: {0}'}" FontSize="13" FontWeight="SemiBold" Foreground="#9EC3E8" HorizontalAlignment="Center"/>
-							<TextBlock Text="Upcoming milestone: Automated background upload of Proxy clips, camera LUTs, sound reports, and Daily PDF Reports to S3/R2, Frame.io, or Google Drive."
-                                       FontSize="13" Foreground="#71717A" TextAlignment="Center" TextWrapping="Wrap"/>
-						</StackPanel>
+					<!-- PAGE 4: CLOUD DELIVERY (BANDWIDTH-THROTTLED BACKGROUND UPLOADER) -->
+					<Grid IsVisible="{Binding IsCloudViewVisible}" RowDefinitions="Auto, Auto, *">
+						<!-- Top Control & Bandwidth Throttle Bar -->
+						<Border Grid.Row="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,14">
+							<Grid ColumnDefinitions="*, Auto">
+								<StackPanel Grid.Column="0" Spacing="4" Margin="0,0,16,0">
+									<TextBlock Text="CLOUD &amp; EDITORIAL DELIVERY (BACKGROUND QUEUE)" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B"/>
+									<TextBlock Text="{Binding CloudQueueSummary}" FontSize="12" Foreground="#9EC3E8"/>
+								</StackPanel>
+
+								<WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+									<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,12,0">
+										<TextBlock Text="Speed Cap:" FontSize="11" Foreground="#71717A" VerticalAlignment="Center"/>
+										<ComboBox ItemsSource="{Binding CloudBandwidthOptions}" SelectedItem="{Binding SelectedCloudBandwidthOption}"
+                                                  MinWidth="165" FontSize="11.5" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+
+									<Button Content="{Binding CloudPauseButtonText}" Command="{Binding ToggleCloudPauseCommand}"
+                                            Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1"
+                                            FontSize="11.5" Padding="11,7" CornerRadius="5" Margin="0,0,8,0"/>
+
+									<Button Content="+ New Cloud Target" Command="{Binding StartNewCloudTargetCommand}"
+                                            Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
+                                            FontSize="12" Padding="14,7" CornerRadius="5"/>
+								</WrapPanel>
+							</Grid>
+						</Border>
+
+						<!-- Inline Cloud Target Editor (Zero Popup Windows!) -->
+						<Border Grid.Row="1" IsVisible="{Binding IsCloudTargetEditorOpen}" Background="#05080C" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,14">
+							<StackPanel Spacing="12">
+								<Grid ColumnDefinitions="*, Auto">
+									<TextBlock Grid.Column="0" Text="{Binding CloudEditorTitle}" FontSize="14" FontWeight="Bold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
+									<Button Grid.Column="1" Content="✕ Cancel" Command="{Binding CancelCloudTargetEditorCommand}" Background="Transparent" Foreground="#A1A1AA" FontSize="11" Padding="8,3"/>
+								</Grid>
+
+								<Grid ColumnDefinitions="1.3*, 12, 1.5*, 12, *">
+									<StackPanel Grid.Column="0" Spacing="4">
+										<TextBlock Text="Target Name" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBox Text="{Binding EditCloudTargetName}" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="2" Spacing="4">
+										<TextBlock Text="Provider" FontSize="11" Foreground="#9EC3E8"/>
+										<ComboBox ItemsSource="{Binding CloudProviderOptions}" SelectedItem="{Binding SelectedCloudProviderOption}" HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="4" Spacing="4">
+										<TextBlock Text="Scope" FontSize="11" Foreground="#9EC3E8"/>
+										<ComboBox ItemsSource="{Binding EditorScopeOptions}" SelectedItem="{Binding SelectedCloudScopeOption}" HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+								</Grid>
+
+								<!-- Mounted Cloud Folder Settings (Google Drive G:\, H:\, I:\, Dropbox, NAS) -->
+								<StackPanel IsVisible="{Binding IsEditCloudMountedProvider}" Spacing="4">
+									<TextBlock Text="Mounted Cloud Folder Path (e.g., G:\My Drive\Project_Proxies)" FontSize="11" Foreground="#9EC3E8"/>
+									<Grid ColumnDefinitions="*, Auto">
+										<TextBox Grid.Column="0" Text="{Binding EditCloudDestPath}" PlaceholderText="Pick a Google Drive / Dropbox / NAS folder..." Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A" Margin="0,0,8,0"/>
+										<Button Grid.Column="1" Content="Browse..." Click="BrowseCloudTargetFolder_Click" Background="#9EC3E8" Foreground="Black" FontWeight="Bold" Padding="14,6" CornerRadius="4"/>
+									</Grid>
+								</StackPanel>
+
+								<!-- S3-Compatible Settings (AWS S3 / Cloudflare R2 / Backblaze B2 / Wasabi) -->
+								<StackPanel IsVisible="{Binding IsEditCloudS3Provider}" Spacing="8">
+									<Grid ColumnDefinitions="1.6*, 10, *, 10, 0.7*, 10, *">
+										<StackPanel Grid.Column="0" Spacing="3">
+											<TextBlock Text="S3 Endpoint URL" FontSize="10.5" Foreground="#9EC3E8"/>
+											<TextBox Text="{Binding EditCloudS3Endpoint}" PlaceholderText="https://&lt;account&gt;.r2.cloudflarestorage.com" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+										<StackPanel Grid.Column="2" Spacing="3">
+											<TextBlock Text="Bucket Name" FontSize="10.5" Foreground="#9EC3E8"/>
+											<TextBox Text="{Binding EditCloudS3Bucket}" PlaceholderText="filmrausch-dailies" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+										<StackPanel Grid.Column="4" Spacing="3">
+											<TextBlock Text="Region" FontSize="10.5" Foreground="#9EC3E8"/>
+											<TextBox Text="{Binding EditCloudS3Region}" PlaceholderText="auto" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+										<StackPanel Grid.Column="6" Spacing="3">
+											<TextBlock Text="Key Prefix (optional)" FontSize="10.5" Foreground="#71717A"/>
+											<TextBox Text="{Binding EditCloudS3Prefix}" PlaceholderText="dailies/2026" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+									</Grid>
+									<Grid ColumnDefinitions="*, 10, *">
+										<StackPanel Grid.Column="0" Spacing="3">
+											<TextBlock Text="Access Key ID" FontSize="10.5" Foreground="#9EC3E8"/>
+											<TextBox Text="{Binding EditCloudS3AccessKey}" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+										<StackPanel Grid.Column="2" Spacing="3">
+											<TextBlock Text="Secret Access Key" FontSize="10.5" Foreground="#9EC3E8"/>
+											<TextBox Text="{Binding EditCloudS3SecretKey}" PasswordChar="•" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+									</Grid>
+								</StackPanel>
+
+								<!-- Content Filters & Save -->
+								<Grid ColumnDefinitions="*, Auto">
+									<WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+										<CheckBox IsChecked="{Binding EditCloudIncludeProxies}" Content="Proxies (\Proxy\ &amp; Low Bitrate)" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,0"/>
+										<CheckBox IsChecked="{Binding EditCloudIncludeLuts}" Content="LUTs &amp; Sound Reports" Foreground="#9EC3E8" FontSize="12" Margin="0,0,16,0"/>
+										<CheckBox IsChecked="{Binding EditCloudIncludeReports}" Content="Daily PDF Reports" Foreground="#10B981" FontSize="12"/>
+									</WrapPanel>
+									<Button Grid.Column="1" Content="Save Cloud Target" Command="{Binding SaveCloudTargetCommand}"
+                                            Background="#DFCA9B" Foreground="Black" FontWeight="Bold" Padding="18,8" CornerRadius="5"/>
+								</Grid>
+
+								<Border IsVisible="{Binding HasCloudValidationError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,6">
+									<TextBlock Text="{Binding CloudValidationError}" Foreground="#FCA5A5" FontSize="11.5"/>
+								</Border>
+							</StackPanel>
+						</Border>
+
+						<!-- Main 2-Column Cloud Workspace: Left = Targets | Right = Dropzone & Live Queue -->
+						<Grid Grid.Row="2" ColumnDefinitions="0.95*, 14, 1.25*">
+							<!-- Left: Configured Cloud Targets -->
+							<Border Grid.Column="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="14">
+								<Grid RowDefinitions="Auto, *">
+									<TextBlock Grid.Row="0" Text="DELIVERY TARGETS" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2" Margin="0,0,0,10"/>
+
+									<Panel Grid.Row="1">
+										<StackPanel IsVisible="{Binding HasNoCloudTargets}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="300">
+											<TextBlock Text="No Cloud Targets Yet" FontSize="14" FontWeight="SemiBold" Foreground="#E8ECEF" HorizontalAlignment="Center"/>
+											<TextBlock Text="Click '+ New Cloud Target' to connect a Google Drive folder (G:\, H:\, I:\) or an S3 / Cloudflare R2 bucket."
+                                                       FontSize="12" Foreground="#71717A" TextAlignment="Center" TextWrapping="Wrap"/>
+										</StackPanel>
+
+										<ScrollViewer IsVisible="{Binding !HasNoCloudTargets}">
+											<ItemsControl ItemsSource="{Binding CloudTargets}">
+												<ItemsControl.ItemTemplate>
+													<DataTemplate x:DataType="models:CloudDeliveryTarget">
+														<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,8">
+															<StackPanel Spacing="6">
+																<Grid ColumnDefinitions="Auto, *, Auto">
+																	<CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+																	<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+																		<TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Bold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
+																		<Border Background="#05080C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="3" Padding="5,1">
+																			<TextBlock Text="{Binding ProviderBadge}" FontSize="9.5" FontWeight="Bold" Foreground="#9EC3E8"/>
+																		</Border>
+																	</StackPanel>
+																	<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+																		<Button Content="Edit" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EditCloudTargetCommand}" CommandParameter="{Binding}"
+                                                                                Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="8,3" CornerRadius="4"/>
+																		<Button Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).DeleteCloudTargetCommand}" CommandParameter="{Binding}"
+                                                                                Background="Transparent" Foreground="#EF4444" FontSize="11" Padding="6,3"/>
+																	</StackPanel>
+																</Grid>
+
+																<TextBlock Text="{Binding EndpointSummary}" ToolTip.Tip="{Binding EndpointSummary}" FontSize="11" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis"/>
+																<TextBlock Text="{Binding ContentSummary}" FontSize="10.5" Foreground="#10B981"/>
+															</StackPanel>
+														</Border>
+													</DataTemplate>
+												</ItemsControl.ItemTemplate>
+											</ItemsControl>
+										</ScrollViewer>
+									</Panel>
+								</Grid>
+							</Border>
+
+							<!-- Right: Dropzone + Live Throttled Background Upload Queue -->
+							<Border Grid.Column="2" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="14">
+								<Grid RowDefinitions="Auto, Auto, *">
+									<!-- Drop Zone for Proxies, LUTs, Sound & PDFs -->
+									<Border Grid.Row="0" x:Name="CloudUploadDropZone"
+                                            Background="#0A1118" BorderBrush="#38BDF8" BorderThickness="1.5" CornerRadius="8"
+                                            Padding="14" Margin="0,0,0,12"
+                                            DragDrop.AllowDrop="True"
+                                            DragDrop.DragEnter="CloudDropZone_DragEnter"
+                                            DragDrop.DragLeave="CloudDropZone_DragLeave"
+                                            DragDrop.DragOver="PeerDropZone_DragOver"
+                                            DragDrop.Drop="CloudDropZone_Drop">
+										<Grid ColumnDefinitions="*, Auto">
+											<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,10,0">
+												<TextBlock Text="⬇  DROP PROXY FOLDERS, LUTs, SOUND OR PDF REPORTS HERE" FontSize="12" FontWeight="Bold" Foreground="#38BDF8"/>
+												<TextBlock Text="Heavy camera RAW (.braw, .r3d, .ari) is automatically excluded — uploads run in the background without slowing local offloads."
+                                                           FontSize="10.5" Foreground="#71717A" TextWrapping="Wrap"/>
+											</StackPanel>
+											<Button Grid.Column="1" Content="+ Queue Folder..." Click="BrowseCloudUploadFolder_Click"
+                                                    Background="#38BDF8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,7" CornerRadius="5" VerticalAlignment="Center"/>
+										</Grid>
+									</Border>
+
+									<!-- Queue Action Strip -->
+									<Grid Grid.Row="1" ColumnDefinitions="*, Auto" Margin="0,0,0,8">
+										<TextBlock Grid.Column="0" Text="BACKGROUND UPLOAD QUEUE" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2" VerticalAlignment="Center"/>
+										<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+											<Button Content="↻ Retry Failed" Command="{Binding RetryAllFailedCloudCommand}" Background="Transparent" Foreground="#F59E0B" FontSize="11" Padding="6,2"/>
+											<Button Content="Clear Delivered" Command="{Binding ClearCompletedCloudCommand}" Background="Transparent" Foreground="#71717A" FontSize="11" Padding="6,2"/>
+										</StackPanel>
+									</Grid>
+
+									<!-- Live Queue Items -->
+									<Panel Grid.Row="2">
+										<TextBlock IsVisible="{Binding HasNoCloudQueueItems}" Text="Cloud queue is empty. Drop a folder above or click '☁ Send PDF to Cloud' in Reports &amp; History."
+                                                   FontSize="12" Foreground="#71717A" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+
+										<ScrollViewer IsVisible="{Binding !HasNoCloudQueueItems}">
+											<ItemsControl ItemsSource="{Binding CloudUploadQueue}">
+												<ItemsControl.ItemTemplate>
+													<DataTemplate x:DataType="models:CloudUploadItem">
+														<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
+															<StackPanel Spacing="4">
+																<Grid ColumnDefinitions="*, Auto">
+																	<TextBlock Grid.Column="0" Text="{Binding FileName}" ToolTip.Tip="{Binding RelativeTargetKey}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+																	<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+																		<TextBlock Text="{Binding StatusLabel}" FontSize="10" FontWeight="Bold" Foreground="{Binding StatusColor}" VerticalAlignment="Center"/>
+																		<Button Content="↻" ToolTip.Tip="Retry upload" IsVisible="{Binding CanRetry}"
+                                                                                Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).RetryCloudItemCommand}" CommandParameter="{Binding}"
+                                                                                Background="Transparent" Foreground="#F59E0B" FontSize="11" Padding="4,1"/>
+																		<Button Content="✕" ToolTip.Tip="Remove from queue"
+                                                                                Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).RemoveCloudItemCommand}" CommandParameter="{Binding}"
+                                                                                Background="Transparent" Foreground="#EF4444" FontSize="11" Padding="4,1"/>
+																	</StackPanel>
+																</Grid>
+
+																<ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" Height="4" Foreground="#38BDF8" Background="#05080C" CornerRadius="2"/>
+
+																<Grid ColumnDefinitions="*, Auto">
+																	<TextBlock Grid.Column="0" Text="{Binding TargetName}" FontSize="10.5" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis"/>
+																	<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+																		<TextBlock Text="{Binding SizeText}" FontSize="10.5" Foreground="#A1A1AA"/>
+																		<TextBlock Text="{Binding SpeedText}" FontSize="10.5" Foreground="#71717A"/>
+																	</StackPanel>
+																</Grid>
+
+																<TextBlock Text="{Binding ErrorMessage}" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                           FontSize="10.5" Foreground="#EF4444" TextWrapping="Wrap"/>
+															</StackPanel>
+														</Border>
+													</DataTemplate>
+												</ItemsControl.ItemTemplate>
+											</ItemsControl>
+										</ScrollViewer>
+									</Panel>
+								</Grid>
+							</Border>
+						</Grid>
 					</Grid>
 					</Panel>
 				</Grid>
