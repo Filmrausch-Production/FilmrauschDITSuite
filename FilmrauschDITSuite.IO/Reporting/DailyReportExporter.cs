@@ -85,7 +85,7 @@ namespace FilmrauschDITSuite.IO.Reporting
                                 }
                             }
 
-                            if (_mediaProbe.IsFfmpegAvailable && f.DurationSeconds > 0.1)
+                            if (_mediaProbe.IsFfmpegAvailable)
                             {
                                 string key = $"{rec.RecordId}|{f.RelativePath}";
                                 string pngPath = Path.Combine(tempStripDir, $"strip_{extracted:D4}.png");

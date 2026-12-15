@@ -9,7 +9,8 @@ namespace FilmrauschDITSuite.Core.Models
     public enum CloudProviderType
     {
         MountedCloudFolder, // Google Drive for Desktop (G:\, H:\, I:\), Dropbox, OneDrive, NAS
-        S3Compatible        // AWS S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO
+        S3Compatible,       // AWS S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO
+        RcloneDirectCloud   // Direct Google Drive / Dropbox / OneDrive via rclone + pasted folder link!
     }
 
     public enum CloudUploadStatus
@@ -35,6 +36,10 @@ namespace FilmrauschDITSuite.Core.Models
         private string _s3AccessKeyId = string.Empty;
         private string _s3SecretAccessKey = string.Empty;
         private string _s3KeyPrefix = string.Empty;
+        private string _rcloneRemoteName = string.Empty;
+        private string _rcloneCloudKind = "drive"; // "drive" | "dropbox" | "onedrive" | "webdav"
+        private string _rcloneFolderLink = string.Empty;
+        private string _rcloneRemoteSubPath = string.Empty;
         private bool _includeProxies = true;
         private bool _includeLutsAndSound = true;
         private bool _includeDailyReports = true;
@@ -85,6 +90,24 @@ namespace FilmrauschDITSuite.Core.Models
         public string S3SecretAccessKey { get => _s3SecretAccessKey; set => SetField(ref _s3SecretAccessKey, value ?? string.Empty); }
         public string S3KeyPrefix { get => _s3KeyPrefix; set => SetField(ref _s3KeyPrefix, value ?? string.Empty); }
 
+        // Direct Cloud via rclone (Google Drive / Dropbox / OneDrive + pasted folder URL)
+        public string RcloneRemoteName
+        {
+            get => _rcloneRemoteName;
+            set { if (SetField(ref _rcloneRemoteName, value ?? string.Empty)) OnPropertyChanged(nameof(EndpointSummary)); }
+        }
+        public string RcloneCloudKind { get => _rcloneCloudKind; set => SetField(ref _rcloneCloudKind, string.IsNullOrWhiteSpace(value) ? "drive" : value.Trim()); }
+        public string RcloneFolderLink
+        {
+            get => _rcloneFolderLink;
+            set { if (SetField(ref _rcloneFolderLink, value ?? string.Empty)) OnPropertyChanged(nameof(EndpointSummary)); }
+        }
+        public string RcloneRemoteSubPath
+        {
+            get => _rcloneRemoteSubPath;
+            set { if (SetField(ref _rcloneRemoteSubPath, value ?? string.Empty)) OnPropertyChanged(nameof(EndpointSummary)); }
+        }
+
         // Content Filters
         public bool IncludeProxies { get => _includeProxies; set { if (SetField(ref _includeProxies, value)) OnPropertyChanged(nameof(ContentSummary)); } }
         public bool IncludeLutsAndSound { get => _includeLutsAndSound; set { if (SetField(ref _includeLutsAndSound, value)) OnPropertyChanged(nameof(ContentSummary)); } }
@@ -94,12 +117,28 @@ namespace FilmrauschDITSuite.Core.Models
         [JsonIgnore] public bool IsGlobal => string.IsNullOrWhiteSpace(ProjectId);
 
         [JsonIgnore]
-        public string ProviderBadge => ProviderType == CloudProviderType.S3Compatible ? "S3 / R2" : "MOUNTED CLOUD";
+        public string ProviderBadge => ProviderType switch
+        {
+            CloudProviderType.S3Compatible => "S3 / R2",
+            CloudProviderType.RcloneDirectCloud => RcloneCloudKind.ToLowerInvariant() switch
+            {
+                "drive" => "GOOGLE DRIVE",
+                "dropbox" => "DROPBOX",
+                "onedrive" => "ONEDRIVE",
+                _ => "DIRECT CLOUD"
+            },
+            _ => "MOUNTED CLOUD"
+        };
 
         [JsonIgnore]
-        public string EndpointSummary => ProviderType == CloudProviderType.S3Compatible
-            ? $"s3://{S3BucketName}{(string.IsNullOrWhiteSpace(S3KeyPrefix) ? "" : "/" + S3KeyPrefix.Trim('/'))}"
-            : DestinationPath;
+        public string EndpointSummary => ProviderType switch
+        {
+            CloudProviderType.S3Compatible => $"s3://{S3BucketName}{(string.IsNullOrWhiteSpace(S3KeyPrefix) ? "" : "/" + S3KeyPrefix.Trim('/'))}",
+            CloudProviderType.RcloneDirectCloud => !string.IsNullOrWhiteSpace(RcloneFolderLink)
+                ? $"{RcloneRemoteName}: → {RcloneFolderLink}"
+                : $"{RcloneRemoteName}:{RcloneRemoteSubPath}",
+            _ => DestinationPath
+        };
 
         [JsonIgnore]
         public string ContentSummary

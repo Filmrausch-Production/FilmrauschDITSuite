@@ -65,8 +65,10 @@ namespace FilmrauschDITSuite.IO.Media
                 using var proc = Process.Start(psi);
                 if (proc == null) return null;
 
+                // Drain stderr asynchronously so verbose QuickTime/ProRes metadata never deadlocks the pipe
+                proc.BeginErrorReadLine();
                 string json = proc.StandardOutput.ReadToEnd();
-                if (!proc.WaitForExit(4000) || proc.ExitCode != 0 || string.IsNullOrWhiteSpace(json))
+                if (!proc.WaitForExit(10000) || proc.ExitCode != 0 || string.IsNullOrWhiteSpace(json))
                 {
                     try { proc.Kill(); } catch { }
                     return null;
@@ -161,10 +163,12 @@ namespace FilmrauschDITSuite.IO.Media
         /// <summary>
         /// Extracts a 4-frame horizontal filmstrip PNG (sampled at 10%, 35%, 65%, 90% of clip duration)
         /// matching ShotPut Pro's contact-sheet PDF style.
+        /// Explicitly converts 10-bit/12-bit ProRes (yuv422p10le / yuva444p10le / DNxHR) to 8-bit rgb24 PNG
+        /// and drains stderr asynchronously so verbose QuickTime metadata never deadlocks ffmpeg.
         /// </summary>
         public bool TryExtractFourFrameStrip(string videoPath, double durationSeconds, string outputPngPath)
         {
-            if (string.IsNullOrEmpty(_ffmpegPath) || !File.Exists(videoPath) || durationSeconds <= 0.1)
+            if (string.IsNullOrEmpty(_ffmpegPath) || !File.Exists(videoPath))
                 return false;
 
             string tempDir = Path.Combine(Path.GetTempPath(), $"fr_strip_{Guid.NewGuid():N}");
@@ -172,13 +176,14 @@ namespace FilmrauschDITSuite.IO.Media
 
             try
             {
+                double safeDuration = durationSeconds > 0.05 ? durationSeconds : 0.0;
                 double[] fractions = { 0.10, 0.35, 0.65, 0.90 };
                 var framePaths = new string[4];
 
                 for (int i = 0; i < 4; i++)
                 {
-                    double ts = Math.Max(0, durationSeconds * fractions[i]);
-                    framePaths[i] = Path.Combine(tempDir, $"f{i}.jpg");
+                    double ts = safeDuration > 0.2 ? Math.Max(0, safeDuration * fractions[i]) : 0.0;
+                    framePaths[i] = Path.Combine(tempDir, $"f{i}.png");
 
                     var psi = new ProcessStartInfo
                     {
@@ -188,18 +193,36 @@ namespace FilmrauschDITSuite.IO.Media
                         CreateNoWindow = true
                     };
                     psi.ArgumentList.Add("-y");
-                    psi.ArgumentList.Add("-ss");
-                    psi.ArgumentList.Add(ts.ToString("F2", CultureInfo.InvariantCulture));
+                    psi.ArgumentList.Add("-nostdin");
+                    psi.ArgumentList.Add("-v");
+                    psi.ArgumentList.Add("error");
+                    if (ts > 0.01)
+                    {
+                        psi.ArgumentList.Add("-ss");
+                        psi.ArgumentList.Add(ts.ToString("F2", CultureInfo.InvariantCulture));
+                    }
                     psi.ArgumentList.Add("-i");
                     psi.ArgumentList.Add(videoPath);
+                    psi.ArgumentList.Add("-map");
+                    psi.ArgumentList.Add("0:v:0");
+                    psi.ArgumentList.Add("-an");
+                    psi.ArgumentList.Add("-sn");
+                    psi.ArgumentList.Add("-dn");
                     psi.ArgumentList.Add("-frames:v");
                     psi.ArgumentList.Add("1");
                     psi.ArgumentList.Add("-vf");
-                    psi.ArgumentList.Add("scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black");
+                    psi.ArgumentList.Add("scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,format=rgb24");
                     psi.ArgumentList.Add(framePaths[i]);
 
                     using var proc = Process.Start(psi);
-                    if (proc == null || !proc.WaitForExit(6000) || !File.Exists(framePaths[i]))
+                    if (proc == null) return false;
+                    proc.BeginErrorReadLine();
+                    if (!proc.WaitForExit(15000))
+                    {
+                        try { proc.Kill(); } catch { }
+                        return false;
+                    }
+                    if (!File.Exists(framePaths[i]) || new FileInfo(framePaths[i]).Length == 0)
                         return false;
                 }
 
@@ -213,17 +236,27 @@ namespace FilmrauschDITSuite.IO.Media
                     CreateNoWindow = true
                 };
                 stitchPsi.ArgumentList.Add("-y");
+                stitchPsi.ArgumentList.Add("-nostdin");
+                stitchPsi.ArgumentList.Add("-v");
+                stitchPsi.ArgumentList.Add("error");
                 foreach (var fp in framePaths)
                 {
                     stitchPsi.ArgumentList.Add("-i");
                     stitchPsi.ArgumentList.Add(fp);
                 }
                 stitchPsi.ArgumentList.Add("-filter_complex");
-                stitchPsi.ArgumentList.Add("hstack=inputs=4");
+                stitchPsi.ArgumentList.Add("hstack=inputs=4,format=rgb24");
                 stitchPsi.ArgumentList.Add(outputPngPath);
 
                 using var stitchProc = Process.Start(stitchPsi);
-                return stitchProc != null && stitchProc.WaitForExit(6000) && File.Exists(outputPngPath);
+                if (stitchProc == null) return false;
+                stitchProc.BeginErrorReadLine();
+                if (!stitchProc.WaitForExit(10000))
+                {
+                    try { stitchProc.Kill(); } catch { }
+                    return false;
+                }
+                return File.Exists(outputPngPath) && new FileInfo(outputPngPath).Length > 0;
             }
             catch
             {

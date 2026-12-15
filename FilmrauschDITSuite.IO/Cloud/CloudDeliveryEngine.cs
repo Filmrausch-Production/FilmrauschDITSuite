@@ -32,6 +32,7 @@ namespace FilmrauschDITSuite.IO.Cloud
         private const int ChunkSize = 256 * 1024; // 256 KB for smooth live bandwidth throttling
         private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromHours(6) };
         private readonly MediaProbeService _mediaProbe = new();
+        private readonly RcloneService _rclone = new();
 
         private static readonly HashSet<string> _lutAndSoundExts = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -192,6 +193,11 @@ namespace FilmrauschDITSuite.IO.Cloud
             if (target.ProviderType == CloudProviderType.MountedCloudFolder)
             {
                 await UploadToMountedFolderAsync(item, target, getMaxSpeedMBps, progress, ct, pauseGate);
+            }
+            else if (target.ProviderType == CloudProviderType.RcloneDirectCloud)
+            {
+                if (pauseGate != null) await pauseGate.WaitWhilePausedAsync(ct);
+                await _rclone.UploadFileAsync(item, target, getMaxSpeedMBps(), progress, ct);
             }
             else
             {

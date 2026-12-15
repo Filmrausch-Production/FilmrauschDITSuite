@@ -1087,6 +1087,54 @@
 									</StackPanel>
 								</Grid>
 
+								<!-- Direct Cloud via rclone (Google Drive / Dropbox / OneDrive + Paste Folder Link!) -->
+								<StackPanel IsVisible="{Binding IsEditCloudRcloneProvider}" Spacing="10">
+									<!-- One-Time rclone Install Banner if not yet installed -->
+									<Border IsVisible="{Binding !IsRcloneInstalled}" Background="#1E1708" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="5" Padding="10,8">
+										<Grid ColumnDefinitions="*, Auto">
+											<TextBlock Grid.Column="0" Text="rclone engine is not installed yet — click 'Install rclone' (one-time WinGet install) to enable direct Google Drive / Dropbox / OneDrive uploads."
+                                                       FontSize="11" Foreground="#FBBF24" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+											<Button Grid.Column="1" Content="⬇ Install rclone" Command="{Binding InstallRcloneCommand}" IsEnabled="{Binding !IsInstallingRclone}"
+                                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,6" CornerRadius="4"/>
+										</Grid>
+									</Border>
+
+									<!-- Account Connection Row -->
+									<Grid ColumnDefinitions="*, 10, *, 10, *, 10, Auto">
+										<StackPanel Grid.Column="0" Spacing="3">
+											<TextBlock Text="Connected Account" FontSize="10.5" Foreground="#9EC3E8"/>
+											<ComboBox ItemsSource="{Binding ConnectedRcloneRemotes}" SelectedItem="{Binding EditCloudRcloneRemote}"
+                                                      PlaceholderText="Connect account →" HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+										<StackPanel Grid.Column="2" Spacing="3">
+											<TextBlock Text="Cloud Service" FontSize="10.5" Foreground="#9EC3E8"/>
+											<ComboBox ItemsSource="{Binding RcloneCloudKindOptions}" SelectedItem="{Binding SelectedRcloneCloudKindOption}"
+                                                      HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+										<StackPanel Grid.Column="4" Spacing="3">
+											<TextBlock Text="New Account Label" FontSize="10.5" Foreground="#71717A"/>
+											<TextBox Text="{Binding EditCloudNewRemoteName}" PlaceholderText="filmrausch_gdrive" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+										<Button Grid.Column="6" Content="🔗 Connect Account (Browser)" Command="{Binding ConnectRcloneAccountCommand}"
+                                                IsEnabled="{Binding !IsConnectingRclone}" VerticalAlignment="Bottom"
+                                                Background="#38BDF8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,8" CornerRadius="4"/>
+									</Grid>
+
+									<!-- Paste Cloud Folder URL + Optional Sub-Folder -->
+									<Grid ColumnDefinitions="1.8*, 10, *">
+										<StackPanel Grid.Column="0" Spacing="3">
+											<TextBlock Text="Paste Cloud Folder Link (Google Drive / Dropbox / OneDrive URL)" FontSize="10.5" Foreground="#9EC3E8"/>
+											<TextBox Text="{Binding EditCloudRcloneFolderLink}" PlaceholderText="https://drive.google.com/drive/folders/1AbCdEf..." Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+											<TextBlock Text="{Binding EditCloudParsedLinkHint}" IsVisible="{Binding EditCloudParsedLinkHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                       FontSize="10" Foreground="#10B981"/>
+										</StackPanel>
+										<StackPanel Grid.Column="2" Spacing="3">
+											<TextBlock Text="Optional Sub-Folder Inside Target" FontSize="10.5" Foreground="#71717A"/>
+											<TextBox Text="{Binding EditCloudRcloneSubPath}" PlaceholderText="e.g., Dailies/Proxies" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+									</Grid>
+								</StackPanel>
+
 								<!-- Mounted Cloud Folder Settings (Google Drive G:\, H:\, I:\, Dropbox, NAS) -->
 								<StackPanel IsVisible="{Binding IsEditCloudMountedProvider}" Spacing="4">
 									<TextBlock Text="Mounted Cloud Folder Path (e.g., G:\My Drive\Project_Proxies)" FontSize="11" Foreground="#9EC3E8"/>

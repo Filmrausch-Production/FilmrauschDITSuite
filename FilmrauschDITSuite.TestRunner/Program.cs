@@ -676,6 +676,44 @@ namespace FilmrauschDITSuite.TestRunner
                         new DateTime(2026, 12, 15, 20, 0, 0, DateTimeKind.Utc));
                     Assert(sigHeaders["x-amz-content-sha256"] == "UNSIGNED-PAYLOAD", "Missing UNSIGNED-PAYLOAD header.");
                     Assert(sigHeaders["Authorization"].StartsWith("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261215/auto/s3/aws4_request"), "Invalid AWS SigV4 Authorization header!");
+
+                    // Verify RcloneService Google Drive & Dropbox folder link parser
+                    var gdParsed = RcloneService.ParseCloudFolderLink("https://drive.google.com/drive/u/0/folders/1AbC_Def-123456?usp=sharing");
+                    Assert(gdParsed.DetectedProviderKind == "drive" && gdParsed.GoogleDriveFolderId == "1AbC_Def-123456", "Google Drive link parser failed!");
+                    var dbParsed = RcloneService.ParseCloudFolderLink("https://www.dropbox.com/home/Client%20Dailies/Day01");
+                    Assert(dbParsed.DetectedProviderKind == "dropbox" && dbParsed.RemoteSubPath == "Client Dailies/Day01", "Dropbox link parser failed!");
+
+                    // Verify REAL 10-bit ProRes 422 HQ (.mov) metadata probe + 4-frame contact strip extraction!
+                    var probe = new FilmrauschDITSuite.IO.Media.MediaProbeService();
+                    if (probe.IsFfmpegAvailable && probe.IsFfprobeAvailable)
+                    {
+                        string proresPath = Path.Combine(testRoot, "A001_ProRes422HQ_10bit.mov");
+                        string stripPng = Path.Combine(testRoot, "A001_ProRes_strip.png");
+                        var genPsi = new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = "ffmpeg",
+                            RedirectStandardError = true,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        };
+                        genPsi.ArgumentList.Add("-y");
+                        genPsi.ArgumentList.Add("-f"); genPsi.ArgumentList.Add("lavfi");
+                        genPsi.ArgumentList.Add("-i"); genPsi.ArgumentList.Add("testsrc=duration=2:size=640x360:rate=24");
+                        genPsi.ArgumentList.Add("-c:v"); genPsi.ArgumentList.Add("prores_ks");
+                        genPsi.ArgumentList.Add("-profile:v"); genPsi.ArgumentList.Add("3");
+                        genPsi.ArgumentList.Add("-pix_fmt"); genPsi.ArgumentList.Add("yuv422p10le");
+                        genPsi.ArgumentList.Add(proresPath);
+                        using (var gp = System.Diagnostics.Process.Start(genPsi)!)
+                        {
+                            gp.BeginErrorReadLine();
+                            Assert(gp.WaitForExit(15000) && gp.ExitCode == 0 && File.Exists(proresPath), "Failed to synthesize 10-bit ProRes test clip.");
+                        }
+
+                        var meta = probe.ProbeVideoMetadata(proresPath);
+                        Assert(meta != null && meta.Codec.Contains("prores", StringComparison.OrdinalIgnoreCase) && meta.DurationSeconds >= 1.5, "ffprobe failed to read 10-bit ProRes metadata!");
+                        Assert(probe.TryExtractFourFrameStrip(proresPath, meta!.DurationSeconds, stripPng), "TryExtractFourFrameStrip FAILED on 10-bit ProRes 422 HQ!");
+                        Assert(File.Exists(stripPng) && new FileInfo(stripPng).Length > 2000, "Generated ProRes 4-frame contact strip PNG is missing or empty!");
+                    }
                 }
                 Console.WriteLine("PASS");
                 if (!ciMode)

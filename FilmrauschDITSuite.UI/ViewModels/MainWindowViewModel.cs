@@ -29,6 +29,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly MultiFolderSyncEngine _multiSyncEngine = new();
         private readonly SimultaneousOffloadEngine _offloadEngine = new();
         private readonly CloudDeliveryEngine _cloudEngine = new();
+        private readonly RcloneService _rcloneService = new();
         private readonly DailyReportExporter _reportExporter = new();
         private readonly AsyncPauseGate _pauseGate = new();
         private readonly AsyncPauseGate _cloudPauseGate = new();
@@ -314,12 +315,25 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty]
         private List<string> _cloudProviderOptions = new()
         {
-            "Mounted Cloud Folder (Google Drive / Dropbox / NAS)",
+            "Direct Cloud (Google Drive / Dropbox / OneDrive — Paste Link)",
+            "Mounted Cloud Folder (G:\\, Dropbox, OneDrive, NAS)",
             "S3-Compatible (AWS S3 / Cloudflare R2 / Backblaze B2)"
         };
-        [ObservableProperty] private string _selectedCloudProviderOption = "Mounted Cloud Folder (Google Drive / Dropbox / NAS)";
-        [ObservableProperty] private bool _isEditCloudMountedProvider = true;
+        [ObservableProperty] private string _selectedCloudProviderOption = "Direct Cloud (Google Drive / Dropbox / OneDrive — Paste Link)";
+        [ObservableProperty] private bool _isEditCloudRcloneProvider = true;
+        [ObservableProperty] private bool _isEditCloudMountedProvider = false;
         [ObservableProperty] private bool _isEditCloudS3Provider = false;
+        [ObservableProperty] private bool _isRcloneInstalled = false;
+        [ObservableProperty] private bool _isInstallingRclone = false;
+        [ObservableProperty] private bool _isConnectingRclone = false;
+        [ObservableProperty] private ObservableCollection<string> _connectedRcloneRemotes = new();
+        [ObservableProperty] private string _editCloudRcloneRemote = string.Empty;
+        [ObservableProperty] private string _editCloudNewRemoteName = "filmrausch_gdrive";
+        [ObservableProperty] private List<string> _rcloneCloudKindOptions = new() { "Google Drive", "Dropbox", "OneDrive" };
+        [ObservableProperty] private string _selectedRcloneCloudKindOption = "Google Drive";
+        [ObservableProperty] private string _editCloudRcloneFolderLink = string.Empty;
+        [ObservableProperty] private string _editCloudRcloneSubPath = string.Empty;
+        [ObservableProperty] private string _editCloudParsedLinkHint = string.Empty;
         [ObservableProperty] private string _selectedCloudScopeOption = "Link to Active Project";
         [ObservableProperty] private string _editCloudDestPath = string.Empty;
         [ObservableProperty] private string _editCloudS3Endpoint = string.Empty;
@@ -2953,8 +2967,96 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         partial void OnSelectedCloudProviderOptionChanged(string value)
         {
+            IsEditCloudRcloneProvider = value != null && value.StartsWith("Direct Cloud", StringComparison.OrdinalIgnoreCase);
             IsEditCloudS3Provider = value != null && value.StartsWith("S3", StringComparison.OrdinalIgnoreCase);
-            IsEditCloudMountedProvider = !IsEditCloudS3Provider;
+            IsEditCloudMountedProvider = !IsEditCloudRcloneProvider && !IsEditCloudS3Provider;
+        }
+
+        partial void OnEditCloudRcloneFolderLinkChanged(string value)
+        {
+            var parsed = RcloneService.ParseCloudFolderLink(value);
+            if (!string.IsNullOrEmpty(parsed.GoogleDriveFolderId))
+            {
+                SelectedRcloneCloudKindOption = "Google Drive";
+                EditCloudParsedLinkHint = $"✓ Detected Google Drive Folder ID: {parsed.GoogleDriveFolderId}";
+            }
+            else if (parsed.DetectedProviderKind == "dropbox")
+            {
+                SelectedRcloneCloudKindOption = "Dropbox";
+                EditCloudParsedLinkHint = $"✓ Detected Dropbox path: /{parsed.RemoteSubPath}";
+            }
+            else if (parsed.DetectedProviderKind == "onedrive")
+            {
+                SelectedRcloneCloudKindOption = "OneDrive";
+                EditCloudParsedLinkHint = "✓ Detected OneDrive link (specify optional sub-folder below)";
+            }
+            else
+            {
+                EditCloudParsedLinkHint = string.Empty;
+            }
+        }
+
+        private void RefreshRcloneStatus()
+        {
+            _rcloneService.RefreshAvailability();
+            IsRcloneInstalled = _rcloneService.IsAvailable;
+            ConnectedRcloneRemotes.Clear();
+            foreach (var r in _rcloneService.ListConnectedRemotes())
+                ConnectedRcloneRemotes.Add(r);
+            if (string.IsNullOrWhiteSpace(EditCloudRcloneRemote) && ConnectedRcloneRemotes.Count > 0)
+                EditCloudRcloneRemote = ConnectedRcloneRemotes[0];
+        }
+
+        [RelayCommand]
+        private async Task InstallRcloneAsync()
+        {
+            if (IsInstallingRclone) return;
+            IsInstallingRclone = true;
+            ShowGlobalStatus("Installing rclone via WinGet (one-time setup)...");
+            try
+            {
+                var (ok, msg) = await _rcloneService.InstallRcloneViaWingetAsync();
+                RefreshRcloneStatus();
+                ShowGlobalStatus(msg);
+            }
+            finally
+            {
+                IsInstallingRclone = false;
+            }
+        }
+
+        [RelayCommand]
+        private async Task ConnectRcloneAccountAsync()
+        {
+            if (IsConnectingRclone) return;
+            RefreshRcloneStatus();
+            if (!IsRcloneInstalled)
+            {
+                ShowGlobalStatus("Install rclone first (click 'Install rclone' button).");
+                return;
+            }
+
+            IsConnectingRclone = true;
+            string kind = SelectedRcloneCloudKindOption switch
+            {
+                "Dropbox" => "dropbox",
+                "OneDrive" => "onedrive",
+                _ => "drive"
+            };
+            string remoteName = string.IsNullOrWhiteSpace(EditCloudNewRemoteName) ? $"filmrausch_{kind}" : EditCloudNewRemoteName.Trim();
+            ShowGlobalStatus($"Opening browser for {SelectedRcloneCloudKindOption} OAuth login ('{remoteName}')...");
+            try
+            {
+                var (ok, msg) = await _rcloneService.ConnectAccountInteractiveAsync(remoteName, kind);
+                RefreshRcloneStatus();
+                if (ok && ConnectedRcloneRemotes.Contains(remoteName))
+                    EditCloudRcloneRemote = remoteName;
+                ShowGlobalStatus(msg);
+            }
+            finally
+            {
+                IsConnectingRclone = false;
+            }
         }
 
         partial void OnSelectedCloudBandwidthOptionChanged(string value)
@@ -2992,6 +3094,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             foreach (var t in _stateManager.LoadCloudTargets())
                 _allCloudTargets.Add(t);
             RebuildCloudTargetsList();
+            RefreshRcloneStatus();
 
             var savedQueue = _stateManager.LoadCloudQueue();
             CloudUploadQueue.Clear();
@@ -3024,6 +3127,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditCloudTargetName = "Google Drive — Editorial Proxies";
             SelectedCloudProviderOption = CloudProviderOptions[0];
             SelectedCloudScopeOption = EditorScopeOptions[0];
+            RefreshRcloneStatus();
+            EditCloudRcloneFolderLink = string.Empty;
+            EditCloudRcloneSubPath = string.Empty;
+            EditCloudParsedLinkHint = string.Empty;
             EditCloudDestPath = string.Empty;
             EditCloudS3Endpoint = string.Empty;
             EditCloudS3Bucket = string.Empty;
@@ -3046,8 +3153,23 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _editingCloudTargetId = target.TargetId;
             CloudEditorTitle = $"EDIT CLOUD TARGET — {target.Name}";
             EditCloudTargetName = target.Name;
-            SelectedCloudProviderOption = target.ProviderType == CloudProviderType.S3Compatible ? CloudProviderOptions[1] : CloudProviderOptions[0];
+            SelectedCloudProviderOption = target.ProviderType switch
+            {
+                CloudProviderType.RcloneDirectCloud => CloudProviderOptions[0],
+                CloudProviderType.S3Compatible => CloudProviderOptions[2],
+                _ => CloudProviderOptions[1]
+            };
             SelectedCloudScopeOption = target.IsGlobal ? EditorScopeOptions[1] : EditorScopeOptions[0];
+            RefreshRcloneStatus();
+            EditCloudRcloneRemote = target.RcloneRemoteName;
+            SelectedRcloneCloudKindOption = target.RcloneCloudKind switch
+            {
+                "dropbox" => "Dropbox",
+                "onedrive" => "OneDrive",
+                _ => "Google Drive"
+            };
+            EditCloudRcloneFolderLink = target.RcloneFolderLink;
+            EditCloudRcloneSubPath = target.RcloneRemoteSubPath;
             EditCloudDestPath = target.DestinationPath;
             EditCloudS3Endpoint = target.S3EndpointUrl;
             EditCloudS3Bucket = target.S3BucketName;
@@ -3080,7 +3202,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 return;
             }
 
-            var provider = IsEditCloudS3Provider ? CloudProviderType.S3Compatible : CloudProviderType.MountedCloudFolder;
+            var provider = IsEditCloudRcloneProvider
+                ? CloudProviderType.RcloneDirectCloud
+                : (IsEditCloudS3Provider ? CloudProviderType.S3Compatible : CloudProviderType.MountedCloudFolder);
+
+            if (provider == CloudProviderType.RcloneDirectCloud && string.IsNullOrWhiteSpace(EditCloudRcloneRemote))
+            {
+                CloudValidationError = "Connect or select a cloud account (e.g., Google Drive / Dropbox / OneDrive) first.";
+                HasCloudValidationError = true;
+                return;
+            }
             if (provider == CloudProviderType.MountedCloudFolder && string.IsNullOrWhiteSpace(EditCloudDestPath))
             {
                 CloudValidationError = "Please select a mounted cloud folder (e.g., G:\\Editorial_Proxies).";
@@ -3096,6 +3227,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 return;
             }
 
+            string rcloneKind = SelectedRcloneCloudKindOption switch
+            {
+                "Dropbox" => "dropbox",
+                "OneDrive" => "onedrive",
+                _ => "drive"
+            };
+
             string? projectId = SelectedCloudScopeOption == EditorScopeOptions[1] ? null : ActiveProject?.ProjectId;
 
             if (!string.IsNullOrEmpty(_editingCloudTargetId))
@@ -3106,6 +3244,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.Name = name;
                     existing.ProjectId = projectId;
                     existing.ProviderType = provider;
+                    existing.RcloneRemoteName = EditCloudRcloneRemote?.Trim() ?? string.Empty;
+                    existing.RcloneCloudKind = rcloneKind;
+                    existing.RcloneFolderLink = EditCloudRcloneFolderLink?.Trim() ?? string.Empty;
+                    existing.RcloneRemoteSubPath = EditCloudRcloneSubPath?.Trim() ?? string.Empty;
                     existing.DestinationPath = EditCloudDestPath?.Trim() ?? string.Empty;
                     existing.S3EndpointUrl = EditCloudS3Endpoint?.Trim() ?? string.Empty;
                     existing.S3BucketName = EditCloudS3Bucket?.Trim() ?? string.Empty;
@@ -3125,6 +3267,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     Name = name,
                     ProjectId = projectId,
                     ProviderType = provider,
+                    RcloneRemoteName = EditCloudRcloneRemote?.Trim() ?? string.Empty,
+                    RcloneCloudKind = rcloneKind,
+                    RcloneFolderLink = EditCloudRcloneFolderLink?.Trim() ?? string.Empty,
+                    RcloneRemoteSubPath = EditCloudRcloneSubPath?.Trim() ?? string.Empty,
                     DestinationPath = EditCloudDestPath?.Trim() ?? string.Empty,
                     S3EndpointUrl = EditCloudS3Endpoint?.Trim() ?? string.Empty,
                     S3BucketName = EditCloudS3Bucket?.Trim() ?? string.Empty,
