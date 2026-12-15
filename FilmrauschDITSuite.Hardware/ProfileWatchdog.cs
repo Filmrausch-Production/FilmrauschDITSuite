@@ -18,6 +18,7 @@ namespace FilmrauschDITSuite.Hardware
         {
             ".pingpong-sync-id",
             ".filmrausch-sync-id",
+            ".filmrausch-sync-undo",
             "ascmhl",
             "CacheClip",
             "Media Cache",

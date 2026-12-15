@@ -828,6 +828,84 @@ namespace FilmrauschDITSuite.TestRunner
                     "Final synced file hash mismatch after active-write completion.");
                 Console.WriteLine("      -> PASS: Watchdog waited for write-handle close + size stability; Sync Engine blocked partial copy & synced cleanly once complete!");
 
+                // TEST 15: Delete-First Execution Order + Transactional Abort & Undo (Temporary Staging)
+                Console.WriteLine("[15/15] Testing Delete-First Order & Aborted Sync Undo (Temp Staged Deletions)...");
+                string uPeerA = Path.Combine(testRoot, "UndoSync_A");
+                string uPeerB = Path.Combine(testRoot, "UndoSync_B");
+                Directory.CreateDirectory(uPeerA);
+                Directory.CreateDirectory(uPeerB);
+
+                var uProfile = new SyncProfile
+                {
+                    SyncID = "test_undo_" + Guid.NewGuid().ToString("N")[..8],
+                    Name = "UndoTestProfile",
+                    PeerFolders = new List<string> { uPeerA, uPeerB },
+                    VerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)"
+                };
+
+                // Initial baseline sync with keep_me_to_delete.txt & update_me.txt
+                File.WriteAllText(Path.Combine(uPeerA, "to_delete.txt"), "IMPORTANT_DELETED_PAYLOAD");
+                File.WriteAllText(Path.Combine(uPeerA, "to_update.txt"), "OLD_VERSION_CONTENT");
+                Assert(await multiEngine.ExecuteSyncPlanAsync(uProfile, null), "Initial Undo baseline sync failed.");
+                Assert(!Directory.Exists(Path.Combine(uPeerB, SyncUndoJournal.UndoFolderName)),
+                    "Staging folder should be purged automatically after a clean completed sync!");
+
+                // Now on Peer A: delete to_delete.txt, update to_update.txt, and add a 16 MB file so we can abort mid-copy!
+                File.Delete(Path.Combine(uPeerA, "to_delete.txt"));
+                await Task.Delay(50);
+                File.WriteAllText(Path.Combine(uPeerA, "to_update.txt"), "NEW_VERSION_CONTENT_LONGER");
+                File.SetLastWriteTimeUtc(Path.Combine(uPeerA, "to_update.txt"), DateTime.UtcNow.AddSeconds(10));
+                WriteRandomFile(Path.Combine(uPeerA, "big_new_clip.bin"), 16 * 1024 * 1024);
+
+                var uPlan = multiEngine.BuildSyncPlan(uProfile);
+                Assert(uPlan.Actions.Count >= 3 && uPlan.Actions[0].Kind == MultiSyncActionKind.DeleteFile,
+                    $"Expected DeleteFile FIRST in plan, got {uPlan.Actions.FirstOrDefault()?.Kind}.");
+
+                // Abort the sync right when Copying starts (after DeleteFile has already staged to_delete.txt!)
+                using var abortCts = new CancellationTokenSource();
+                var undoJournal = new SyncUndoJournal(uProfile.SyncID, uProfile.Name);
+                var abortProg = new SimpleProgress<JobProgress>(p =>
+                {
+                    if (p.CurrentAction.StartsWith("Copying", StringComparison.OrdinalIgnoreCase) &&
+                        p.CurrentFileName.Equals("big_new_clip.bin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        abortCts.Cancel();
+                    }
+                });
+
+                bool wasCancelled = false;
+                try
+                {
+                    await multiEngine.ExecuteSyncPlanAsync(uProfile, uPlan, abortProg, abortCts.Token, null, null, undoJournal);
+                }
+                catch (OperationCanceledException)
+                {
+                    wasCancelled = true;
+                }
+
+                Assert(wasCancelled, "Expected OperationCanceledException when aborting sync.");
+                Assert(undoJournal.HasChanges && undoJournal.DeletedFilesCount == 1,
+                    $"Expected undo journal to contain staged deletion (hasChanges={undoJournal.HasChanges}, del={undoJournal.DeletedFilesCount}).");
+                Assert(!File.Exists(Path.Combine(uPeerB, "to_delete.txt")),
+                    "to_delete.txt should have been moved to staging before abort.");
+                Assert(Directory.Exists(Path.Combine(uPeerB, SyncUndoJournal.UndoFolderName)),
+                    "Staging folder MUST remain intact on abort until user chooses Undo or Keep!");
+
+                // User clicks UNDO -> deleted file & overwritten file restored, temp staging cleaned up!
+                var (revertedCount, undoErrors) = undoJournal.UndoAll();
+                Assert(undoErrors == 0 && revertedCount >= 1, $"UndoAll failed: reverted={revertedCount}, errors={undoErrors}.");
+                Assert(File.Exists(Path.Combine(uPeerB, "to_delete.txt")) &&
+                       File.ReadAllText(Path.Combine(uPeerB, "to_delete.txt")) == "IMPORTANT_DELETED_PAYLOAD",
+                    "Deleted file was NOT restored intact by UndoAll!");
+                Assert(File.Exists(Path.Combine(uPeerB, "to_update.txt")) &&
+                       File.ReadAllText(Path.Combine(uPeerB, "to_update.txt")) == "OLD_VERSION_CONTENT",
+                    "Overwritten file was NOT restored to previous version by UndoAll!");
+                Assert(!File.Exists(Path.Combine(uPeerB, "big_new_clip.bin")),
+                    "Aborted new clip should not exist on Peer B after Undo.");
+                Assert(!Directory.Exists(Path.Combine(uPeerB, SyncUndoJournal.UndoFolderName)),
+                    "Staging folder should be completely removed after UndoAll.");
+                Console.WriteLine("      -> PASS: Delete-First order verified; aborted sync staged deletions & UndoAll restored every file cleanly!");
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

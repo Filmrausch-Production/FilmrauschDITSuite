@@ -378,12 +378,12 @@ namespace FilmrauschDITSuite.IO
             var orderedActions = actions
                 .OrderBy(a => a.Kind switch
                 {
-                    MultiSyncActionKind.MoveDirectory => 0,
+                    MultiSyncActionKind.DeleteFile => 0,
                     MultiSyncActionKind.CreateDirectory => 1,
-                    MultiSyncActionKind.MoveLocal => 2,
-                    MultiSyncActionKind.DeleteFile => 3,
-                    MultiSyncActionKind.CopyNew => 4,
-                    MultiSyncActionKind.UpdateExisting => 5,
+                    MultiSyncActionKind.CopyNew => 2,
+                    MultiSyncActionKind.UpdateExisting => 3,
+                    MultiSyncActionKind.MoveDirectory => 4,
+                    MultiSyncActionKind.MoveLocal => 5,
                     MultiSyncActionKind.DeleteDirectory => 6,
                     _ => 7
                 })
@@ -406,8 +406,10 @@ namespace FilmrauschDITSuite.IO
             IProgress<JobProgress>? progress = null,
             CancellationToken cancellationToken = default,
             AsyncPauseGate? pauseGate = null,
-            TransferRecord? auditRecord = null)
+            TransferRecord? auditRecord = null,
+            SyncUndoJournal? undoJournal = null)
         {
+            var journal = undoJournal ?? new SyncUndoJournal(profile.SyncID, profile.Name);
             var plan = precomputedPlan ?? BuildSyncPlan(profile);
             if (auditRecord != null)
             {
@@ -531,11 +533,9 @@ namespace FilmrauschDITSuite.IO
 
             try
             {
-                // Phase 1: Non-transfer structural actions BEFORE copies (MoveDirectory, CreateDirectory, MoveLocal, DeleteFile)
-                var preTransferActions = plan.Actions.Where(a =>
-                    a.Kind is MultiSyncActionKind.MoveDirectory or MultiSyncActionKind.CreateDirectory or MultiSyncActionKind.MoveLocal or MultiSyncActionKind.DeleteFile);
-
-                foreach (var act in preTransferActions)
+                // Phase 1: DELETIONS FIRST — stage deleted files into hidden .filmrausch-sync-undo\<runId>\
+                // on the same drive (instant O(1) move, 0 extra space) so an aborted sync can be fully undone!
+                foreach (var act in plan.Actions.Where(a => a.Kind == MultiSyncActionKind.DeleteFile))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (pauseGate != null) await pauseGate.WaitWhilePausedAsync(cancellationToken);
@@ -549,89 +549,32 @@ namespace FilmrauschDITSuite.IO
 
                     try
                     {
-                        switch (act.Kind)
+                        if (File.Exists(destFull))
                         {
-                            case MultiSyncActionKind.MoveDirectory:
+                            Report(0, 0, "Deleting:", act.RelativePath, force: true);
+                            journal.StageFile(act.TargetPeerPath, act.RelativePath, destFull, isOverwrite: false);
+                            if (auditRecord != null)
                             {
-                                string oldDirFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.OldRelativePath));
-                                if (oldDirFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase) &&
-                                    Directory.Exists(oldDirFull) && !Directory.Exists(destFull))
-                                {
-                                    Report(0, 0, "Moving folder:", act.RelativePath, force: true);
-                                    Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
-                                    Directory.Move(oldDirFull, destFull);
-                                    if (auditRecord != null)
-                                    {
-                                        auditRecord.FilesMoved++;
-                                        var af = GetOrCreateAuditFile(act.RelativePath, "Moved", 0, oldDirFull);
-                                        af.Status = "Folder Moved";
-                                        if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
-                                            af.DestinationPaths.Add(destFull);
-                                    }
-                                }
-                                break;
+                                auditRecord.FilesDeleted++;
+                                var af = GetOrCreateAuditFile(act.RelativePath, "Deleted", act.FileSize, destFull);
+                                af.Status = "Deleted";
+                                if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
+                                    af.DestinationPaths.Add(destFull);
                             }
-
-                            case MultiSyncActionKind.CreateDirectory:
-                                Directory.CreateDirectory(destFull);
-                                break;
-
-                            case MultiSyncActionKind.MoveLocal:
-                            {
-                                string oldFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.OldRelativePath));
-                                if (oldFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase) && File.Exists(oldFull))
-                                {
-                                    Report(0, 0, "Moving:", act.RelativePath, force: true);
-                                    Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
-                                    File.Move(oldFull, destFull, overwrite: true);
-                                    if (auditRecord != null)
-                                    {
-                                        auditRecord.FilesMoved++;
-                                        var af = GetOrCreateAuditFile(act.RelativePath, "Moved", act.FileSize, oldFull);
-                                        af.Status = "Moved";
-                                        if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
-                                            af.DestinationPaths.Add(destFull);
-                                    }
-                                }
-                                break;
-                            }
-
-                            case MultiSyncActionKind.DeleteFile:
-                                if (File.Exists(destFull))
-                                {
-                                    Report(0, 0, "Deleting:", act.RelativePath, force: true);
-                                    var attrs = File.GetAttributes(destFull);
-                                    if ((attrs & FileAttributes.ReadOnly) != 0)
-                                    {
-                                        File.SetAttributes(destFull, attrs & ~FileAttributes.ReadOnly);
-                                    }
-                                    File.Delete(destFull);
-                                    if (auditRecord != null)
-                                    {
-                                        auditRecord.FilesDeleted++;
-                                        var af = GetOrCreateAuditFile(act.RelativePath, "Deleted", act.FileSize, destFull);
-                                        af.Status = "Deleted";
-                                        if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
-                                            af.DestinationPaths.Add(destFull);
-                                    }
-                                }
-                                if (plan.OfflinePeers.Count > 0)
-                                {
-                                    tombstones[act.RelativePath] = DateTime.UtcNow;
-                                }
-                                else
-                                {
-                                    tombstones.Remove(act.RelativePath);
-                                }
-                                break;
+                        }
+                        if (plan.OfflinePeers.Count > 0)
+                        {
+                            tombstones[act.RelativePath] = DateTime.UtcNow;
+                        }
+                        else
+                        {
+                            tombstones.Remove(act.RelativePath);
                         }
                     }
                     catch (IOException ioEx) when (IsFileLockException(ioEx))
                     {
-                        Console.WriteLine($"[Warning] Skipped in-progress/locked file '{act.RelativePath}': {ioEx.Message}");
+                        Console.WriteLine($"[Warning] Skipped locked file during delete '{act.RelativePath}': {ioEx.Message}");
                         lockedSkipKeys.Add($"{act.TargetPeerPath}|{act.RelativePath}");
-                        if (!string.IsNullOrEmpty(act.SourcePeerPath))
-                            lockedSkipKeys.Add($"{act.SourcePeerPath}|{act.RelativePath}");
                         if (auditRecord != null)
                         {
                             auditRecord.FilesSkippedLocked++;
@@ -642,7 +585,24 @@ namespace FilmrauschDITSuite.IO
                     }
                 }
 
-                // Phase 2: Simultaneous 1 -> N Transfers (grouped by unique source file so each file is read ONCE
+                // Phase 2A: Ensure new directories exist before copying
+                foreach (var act in plan.Actions.Where(a => a.Kind == MultiSyncActionKind.CreateDirectory))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string targetRootNorm = EnsureTrailingSep(Path.GetFullPath(act.TargetPeerPath));
+                    string destFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.RelativePath));
+                    if (!destFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new UnauthorizedAccessException($"Blocked path traversal outside target peer: {act.RelativePath}");
+                    }
+                    if (!Directory.Exists(destFull))
+                    {
+                        Directory.CreateDirectory(destFull);
+                        journal.RecordCreatedDirectory(destFull);
+                    }
+                }
+
+                // Phase 2B: Simultaneous 1 -> N Transfers (grouped by unique source file so each file is read ONCE
                 // and written + verified across ALL target drives in parallel!)
                 var transferGroups = transferActions
                     .GroupBy(a => $"{Path.GetFullPath(a.SourcePeerPath)}|{a.RelativePath}", StringComparer.OrdinalIgnoreCase)
@@ -700,24 +660,24 @@ namespace FilmrauschDITSuite.IO
 
                         Report(0, 0, verb, fileName, force: true);
 
+                        // Stage any existing destination files BEFORE overwriting so abort + Undo restores them intact!
+                        var wasPreExisting = new bool[groupActions.Count];
+                        for (int i = 0; i < groupActions.Count; i++)
+                        {
+                            string destFull = destFullPaths[i];
+                            Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
+                            if (File.Exists(destFull))
+                            {
+                                wasPreExisting[i] = true;
+                                journal.StageFile(groupActions[i].TargetPeerPath, groupActions[i].RelativePath, destFull, isOverwrite: true);
+                            }
+                        }
+
                         TransferResult? result = null;
                         for (int attempt = 1; attempt <= maxRetries; attempt++)
                         {
                             try
                             {
-                                foreach (var destFull in destFullPaths)
-                                {
-                                    Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
-                                    if (File.Exists(destFull))
-                                    {
-                                        var existingAttrs = File.GetAttributes(destFull);
-                                        if ((existingAttrs & FileAttributes.ReadOnly) != 0)
-                                        {
-                                            File.SetAttributes(destFull, existingAttrs & ~FileAttributes.ReadOnly);
-                                        }
-                                    }
-                                }
-
                                 var chunkProg = new InlineProgress<TransferTelemetry>(t =>
                                 {
                                     long aggProcessed = t.BytesProcessed * destCount;
@@ -750,6 +710,10 @@ namespace FilmrauschDITSuite.IO
                             {
                                 var act = groupActions[i];
                                 string destFull = destFullPaths[i];
+                                if (!wasPreExisting[i])
+                                {
+                                    journal.RecordCreatedFile(destFull);
+                                }
 
                                 if (vMode != VerificationMode.None && !string.IsNullOrEmpty(result.HashHex))
                                 {
@@ -807,7 +771,83 @@ namespace FilmrauschDITSuite.IO
                     }
                 }
 
-                // Phase 3: Directory Deletions (deepest first, after all files inside have been deleted/moved)
+                // Phase 3: Renames & Moves (MoveDirectory, MoveLocal) — AFTER deletions and copies!
+                var moveActions = plan.Actions.Where(a =>
+                    a.Kind is MultiSyncActionKind.MoveDirectory or MultiSyncActionKind.MoveLocal);
+
+                foreach (var act in moveActions)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (pauseGate != null) await pauseGate.WaitWhilePausedAsync(cancellationToken);
+
+                    string targetRootNorm = EnsureTrailingSep(Path.GetFullPath(act.TargetPeerPath));
+                    string destFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.RelativePath));
+                    if (!destFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new UnauthorizedAccessException($"Blocked path traversal outside target peer: {act.RelativePath}");
+                    }
+
+                    try
+                    {
+                        if (act.Kind == MultiSyncActionKind.MoveDirectory)
+                        {
+                            string oldDirFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.OldRelativePath));
+                            if (oldDirFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase) &&
+                                Directory.Exists(oldDirFull) && !Directory.Exists(destFull))
+                            {
+                                Report(0, 0, "Moving folder:", act.RelativePath, force: true);
+                                Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
+                                Directory.Move(oldDirFull, destFull);
+                                journal.RecordMovedDirectory(oldDirFull, destFull);
+                                if (auditRecord != null)
+                                {
+                                    auditRecord.FilesMoved++;
+                                    var af = GetOrCreateAuditFile(act.RelativePath, "Moved", 0, oldDirFull);
+                                    af.Status = "Folder Moved";
+                                    if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
+                                        af.DestinationPaths.Add(destFull);
+                                }
+                            }
+                        }
+                        else if (act.Kind == MultiSyncActionKind.MoveLocal)
+                        {
+                            string oldFull = Path.GetFullPath(Path.Combine(act.TargetPeerPath, act.OldRelativePath));
+                            if (oldFull.StartsWith(targetRootNorm, StringComparison.OrdinalIgnoreCase) && File.Exists(oldFull))
+                            {
+                                Report(0, 0, "Moving:", act.RelativePath, force: true);
+                                Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
+                                if (File.Exists(destFull))
+                                {
+                                    journal.StageFile(act.TargetPeerPath, act.RelativePath, destFull, isOverwrite: true);
+                                }
+                                File.Move(oldFull, destFull, overwrite: true);
+                                journal.RecordMovedFile(oldFull, destFull);
+                                if (auditRecord != null)
+                                {
+                                    auditRecord.FilesMoved++;
+                                    var af = GetOrCreateAuditFile(act.RelativePath, "Moved", act.FileSize, oldFull);
+                                    af.Status = "Moved";
+                                    if (!af.DestinationPaths.Contains(destFull, StringComparer.OrdinalIgnoreCase))
+                                        af.DestinationPaths.Add(destFull);
+                                }
+                            }
+                        }
+                    }
+                    catch (IOException ioEx) when (IsFileLockException(ioEx))
+                    {
+                        Console.WriteLine($"[Warning] Skipped locked file during move '{act.RelativePath}': {ioEx.Message}");
+                        lockedSkipKeys.Add($"{act.TargetPeerPath}|{act.RelativePath}");
+                        if (auditRecord != null)
+                        {
+                            auditRecord.FilesSkippedLocked++;
+                            var af = GetOrCreateAuditFile(act.RelativePath, "SkippedLocked", act.FileSize, destFull);
+                            af.Status = "Skipped (Still being copied / locked)";
+                            af.ErrorDetail = ioEx.Message;
+                        }
+                    }
+                }
+
+                // Phase 4: Empty Directory Deletions (deepest first, after all files inside have been deleted/moved)
                 foreach (var act in plan.Actions.Where(a => a.Kind == MultiSyncActionKind.DeleteDirectory))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -822,6 +862,7 @@ namespace FilmrauschDITSuite.IO
                         if (Directory.Exists(destFull) && !Directory.EnumerateFileSystemEntries(destFull).Any())
                         {
                             Directory.Delete(destFull, recursive: false);
+                            journal.RecordDeletedDirectory(destFull);
                         }
                     }
                     catch (IOException ioEx) when (IsFileLockException(ioEx))
@@ -850,6 +891,9 @@ namespace FilmrauschDITSuite.IO
                 _stateManager.SaveDeletionTombstones(profile.SyncID, cleanedTombstones);
 
                 SaveUpdatedBaselines(profile, plan.OnlinePeers, lockedSkipKeys);
+
+                // Sync completed cleanly -> permanently purge the temporary .filmrausch-sync-undo staging folders!
+                journal.CleanupStaging();
 
                 if (auditRecord != null)
                 {

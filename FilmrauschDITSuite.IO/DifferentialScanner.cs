@@ -85,6 +85,7 @@ namespace FilmrauschDITSuite.IO
         {
             ".pingpong-sync-id",
             ".filmrausch-sync-id",
+            ".filmrausch-sync-undo",
             "ascmhl",
             "$RECYCLE.BIN",
             "System Volume Information",

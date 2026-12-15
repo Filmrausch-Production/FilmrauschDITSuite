@@ -72,6 +72,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _hasShootDayRolloverNotice = false;
         private int? _rolloverPreviousDay;
 
+        // --- ABORTED SYNC UNDO PROMPT STATE ---
+        [ObservableProperty] private bool _hasAbortedSyncUndoPrompt = false;
+        [ObservableProperty] private string _abortedSyncPromptTitle = string.Empty;
+        [ObservableProperty] private string _abortedSyncPromptDetails = string.Empty;
+        [ObservableProperty] private bool _isUndoingAbortedSync = false;
+        private SyncUndoJournal? _pendingAbortedSyncJournal;
+
         // --- PROJECT EDITOR MODAL PROPERTIES ---
         [ObservableProperty] private string _projectEditorTitle = "NEW PRODUCTION PROJECT";
         [ObservableProperty] private string _editProjectName = string.Empty;
@@ -1962,6 +1969,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         StartedUtc = DateTime.UtcNow
                     };
 
+                    SyncUndoJournal? syncUndoJournal = null;
                     try
                     {
                         if (job.OffloadRequest != null)
@@ -1977,13 +1985,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         }
                         else if (job.MultiPeerProfile != null)
                         {
+                            syncUndoJournal = new SyncUndoJournal(job.MultiPeerProfile.SyncID, job.MultiPeerProfile.Name);
                             bool ok = await _multiSyncEngine.ExecuteSyncPlanAsync(
                                 job.MultiPeerProfile,
                                 job.PrecomputedPlan,
                                 progress,
                                 cts.Token,
                                 _pauseGate,
-                                auditRecord);
+                                auditRecord,
+                                syncUndoJournal);
                             job.Status = ok ? SyncJobStatus.Completed : SyncJobStatus.Failed;
                             if (!ok) auditRecord.Status = "Failed";
                         }
@@ -2001,6 +2011,32 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         auditRecord.Status = "Cancelled";
                         auditRecord.CompletedUtc = DateTime.UtcNow;
                         auditRecord.DurationSeconds = Math.Max(0, (auditRecord.CompletedUtc - auditRecord.StartedUtc).TotalSeconds);
+
+                        if (syncUndoJournal != null)
+                        {
+                            if (syncUndoJournal.HasChanges)
+                            {
+                                var capturedJournal = syncUndoJournal;
+                                Dispatcher.UIThread.Post(() =>
+                                {
+                                    // Clean up any older unacted journal before replacing
+                                    if (_pendingAbortedSyncJournal != null && _pendingAbortedSyncJournal != capturedJournal)
+                                    {
+                                        var old = _pendingAbortedSyncJournal;
+                                        _ = Task.Run(old.CleanupStaging);
+                                    }
+                                    _pendingAbortedSyncJournal = capturedJournal;
+                                    AbortedSyncPromptTitle = $"SYNC ABORTED — '{capturedJournal.ProfileName}'";
+                                    AbortedSyncPromptDetails = $"{capturedJournal.SummaryText}. Undo all changes and restore staged deleted files?";
+                                    HasAbortedSyncUndoPrompt = true;
+                                    ShowGlobalStatus($"Sync aborted for '{capturedJournal.ProfileName}' — choose Undo or Keep Partial Changes above.");
+                                });
+                            }
+                            else
+                            {
+                                syncUndoJournal.CleanupStaging();
+                            }
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -2178,6 +2214,46 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     await Task.Delay(500);
                 }
             }
+        }
+
+        [RelayCommand]
+        private async Task UndoAbortedSyncAsync()
+        {
+            var journal = _pendingAbortedSyncJournal;
+            if (journal == null || IsUndoingAbortedSync) return;
+
+            IsUndoingAbortedSync = true;
+            _watchdogManager.SetSyncSuppression(journal.ProfileId, true);
+            ShowGlobalStatus($"Undoing aborted sync '{journal.ProfileName}' & restoring staged files...");
+
+            try
+            {
+                var (reverted, errors) = await Task.Run(journal.UndoAll);
+                _pendingAbortedSyncJournal = null;
+                HasAbortedSyncUndoPrompt = false;
+                foreach (var p in _allSyncProfiles) p.RefreshComputedStatuses();
+                ShowGlobalStatus(errors == 0
+                    ? $"Aborted sync '{journal.ProfileName}' undone — restored/reverted {reverted} item(s)."
+                    : $"Aborted sync '{journal.ProfileName}' partially undone ({reverted} reverted, {errors} error(s)).");
+            }
+            finally
+            {
+                _watchdogManager.SetSyncSuppression(journal.ProfileId, false);
+                IsUndoingAbortedSync = false;
+            }
+        }
+
+        [RelayCommand]
+        private async Task KeepAbortedSyncChangesAsync()
+        {
+            var journal = _pendingAbortedSyncJournal;
+            if (journal == null || IsUndoingAbortedSync) return;
+
+            _pendingAbortedSyncJournal = null;
+            HasAbortedSyncUndoPrompt = false;
+            await Task.Run(journal.CleanupStaging);
+            foreach (var p in _allSyncProfiles) p.RefreshComputedStatuses();
+            ShowGlobalStatus($"Kept partial changes from '{journal.ProfileName}' and cleaned up temporary backup files.");
         }
 
         [RelayCommand]
