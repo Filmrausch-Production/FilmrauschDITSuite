@@ -45,6 +45,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public event Action? RequestOpenSettings;
         public event Action? RequestOpenProjectEditor;
+        public event Action? RequestForceExitApplication;
+        public event Action? RequestHideToTray;
 
         // --- PROJECTS & AUTO-INCREMENTING SHOOT DAY ---
         public const string NoProjectId = "__NO_PROJECT__";
@@ -71,6 +73,54 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _shootDayRolloverNotice = string.Empty;
         [ObservableProperty] private bool _hasShootDayRolloverNotice = false;
         private int? _rolloverPreviousDay;
+
+        // --- MID-TRANSFER EXIT PROTECTION OVERLAY ---
+        [ObservableProperty] private bool _hasExitConfirmOverlay = false;
+        [ObservableProperty] private string _exitConfirmDetails = string.Empty;
+
+        public bool HasAnyRunningOrQueuedWork
+            => HasActiveTransfer || CurrentJob != null || PipelineQueue.Count > 0 || _cloudActiveCts != null;
+
+        public void PromptExitDuringTransfer()
+        {
+            var activeParts = new List<string>();
+            if (CurrentJob != null)
+                activeParts.Add($"Active job: '{CurrentJob.Name}' ({CurrentJobProgress:F0}%)");
+            if (PipelineQueue.Count > 0)
+                activeParts.Add($"{PipelineQueue.Count} queued job(s) waiting");
+            if (_cloudActiveCts != null)
+                activeParts.Add("Cloud upload currently running");
+
+            string detail = activeParts.Count > 0
+                ? string.Join("  •  ", activeParts)
+                : "A transfer is currently running.";
+
+            ExitConfirmDetails = $"{detail}.\nClosing Filmrausch DIT Suite right now will abort the active transfer and may leave files incomplete.";
+            HasExitConfirmOverlay = true;
+        }
+
+        [RelayCommand]
+        private void CancelExitPrompt()
+        {
+            HasExitConfirmOverlay = false;
+        }
+
+        [RelayCommand]
+        private void MinimizeToTrayInsteadOfExit()
+        {
+            HasExitConfirmOverlay = false;
+            RequestHideToTray?.Invoke();
+        }
+
+        [RelayCommand]
+        private async Task ConfirmAbortAndExitAsync()
+        {
+            HasExitConfirmOverlay = false;
+            try { _activeTransferCts?.Cancel(); } catch { }
+            try { _cloudActiveCts?.Cancel(); } catch { }
+            await Task.Delay(300);
+            RequestForceExitApplication?.Invoke();
+        }
 
         // --- ABORTED SYNC UNDO PROMPT STATE ---
         [ObservableProperty] private bool _hasAbortedSyncUndoPrompt = false;

@@ -43,6 +43,27 @@ public partial class App : Application
                 }
             };
 
+            vm.RequestHideToTray += () =>
+            {
+                if (_mainWindow != null)
+                {
+                    _mainWindow.Hide();
+                    _mainWindow.NotifyMinimizedToTray("Active transfer continues safely in the background.");
+                }
+            };
+
+            vm.RequestForceExitApplication += () =>
+            {
+                if (_mainWindow != null)
+                {
+                    _mainWindow.AllowExplicitClose = true;
+                    _trayIcon?.Dispose();
+                    _trayIcon = null;
+                    _mainWindow.Close();
+                }
+                desktop.Shutdown();
+            };
+
             SetupTrayIcon(desktop, _mainWindow);
 
             // When a second launch attempt occurs, bring this existing instance to the front!
@@ -92,6 +113,13 @@ public partial class App : Application
             var exitItem = new NativeMenuItem("Exit Completely");
             exitItem.Click += (_, _) =>
             {
+                if (mainWindow.DataContext is MainWindowViewModel vm && vm.HasAnyRunningOrQueuedWork)
+                {
+                    RestoreMainWindow(mainWindow);
+                    vm.PromptExitDuringTransfer();
+                    return;
+                }
+
                 mainWindow.AllowExplicitClose = true;
                 _trayIcon?.Dispose();
                 _trayIcon = null;

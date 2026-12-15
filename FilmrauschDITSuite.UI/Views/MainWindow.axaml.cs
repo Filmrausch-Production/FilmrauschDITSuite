@@ -623,13 +623,30 @@ namespace FilmrauschDITSuite.UI.Views
         {
             if (AllowExplicitClose) return;
 
-            if (DataContext is MainWindowViewModel vm && vm.ShouldMinimizeToTrayOnClose())
+            if (DataContext is MainWindowViewModel vm)
             {
-                e.Cancel = true;
-                Hide();
-                NotifyMinimizedToTray("Filmrausch DIT Suite is running in the background. Active Watchdog syncs continue automatically.");
+                if (vm.ShouldMinimizeToTrayOnClose())
+                {
+                    e.Cancel = true;
+                    Hide();
+                    string trayMsg = vm.HasAnyRunningOrQueuedWork
+                        ? "Active transfer continues safely in the background. Click the tray icon anytime to monitor progress."
+                        : "Filmrausch DIT Suite is running in the background. Active Watchdog syncs continue automatically.";
+                    NotifyMinimizedToTray(trayMsg);
+                    return;
+                }
+
+                // Minimize-to-Tray is disabled -> closing would terminate the app!
+                // NEVER allow silent shutdown while a transfer, offload, sync, or cloud upload is running!
+                if (vm.HasAnyRunningOrQueuedWork)
+                {
+                    e.Cancel = true;
+                    vm.PromptExitDuringTransfer();
+                    return;
+                }
             }
-            else if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+
+            if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
             {
                 desktop.Shutdown();
             }
