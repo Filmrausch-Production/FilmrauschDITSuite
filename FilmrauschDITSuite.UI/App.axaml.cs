@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.UI.ViewModels;
 using FilmrauschDITSuite.UI.Views;
@@ -43,6 +44,15 @@ public partial class App : Application
             };
 
             SetupTrayIcon(desktop, _mainWindow);
+
+            // When a second launch attempt occurs, bring this existing instance to the front!
+            Program.StartActivationListener(() => Dispatcher.UIThread.Post(() =>
+            {
+                if (_mainWindow != null)
+                {
+                    RestoreMainWindow(_mainWindow);
+                }
+            }));
 
             if (startInBackground)
             {
@@ -115,5 +125,8 @@ public partial class App : Application
         if (!mainWindow.IsVisible) mainWindow.Show();
         if (mainWindow.WindowState == WindowState.Minimized) mainWindow.WindowState = WindowState.Normal;
         mainWindow.Activate();
+        // Brief Topmost pulse ensures Windows brings the restored tray window reliably to the foreground
+        mainWindow.Topmost = true;
+        mainWindow.Topmost = false;
     }
 }

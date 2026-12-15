@@ -1,16 +1,113 @@
 ﻿using Avalonia;
 using System;
+using System.Linq;
+using System.Threading;
 
 namespace FilmrauschDITSuite.UI;
 
 sealed class Program
 {
+    private const string SingleInstanceMutexName = @"Local\FilmrauschDITSuite_SingleInstance_Mutex_v1";
+    private const string ActivateEventName = @"Local\FilmrauschDITSuite_ActivateWindow_Event_v1";
+
+    private static EventWaitHandle? _activateEvent;
+    private static CancellationTokenSource? _listenerCts;
+
     // Initialization code. Don't use any Avalonia, third-party APIs or any
     // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
     // yet and stuff might break.
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp()
-        .StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        using var singleInstanceMutex = new Mutex(initiallyOwned: true, name: SingleInstanceMutexName, out bool createdNew);
+        if (!createdNew)
+        {
+            // Another instance is already running (possibly minimized to the System Tray).
+            // Signal it to restore & focus its window (unless this duplicate launch is --background), then exit!
+            bool isBackgroundLaunch = args.Any(a =>
+                string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
+
+            if (!isBackgroundLaunch && OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    using var existingEvent = EventWaitHandle.OpenExisting(ActivateEventName);
+                    existingEvent.Set();
+                }
+                catch
+                {
+                    // Existing instance may still be initializing or shutting down
+                }
+            }
+            return;
+        }
+
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+            }
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        finally
+        {
+            StopActivationListener();
+            _activateEvent?.Dispose();
+            _activateEvent = null;
+            try { singleInstanceMutex.ReleaseMutex(); } catch { }
+        }
+    }
+
+    public static void StartActivationListener(Action onActivateRequested)
+    {
+        if (_activateEvent == null) return;
+        StopActivationListener();
+
+        var cts = new CancellationTokenSource();
+        _listenerCts = cts;
+        var waitHandles = new WaitHandle[] { _activateEvent, cts.Token.WaitHandle };
+
+        var thread = new Thread(() =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                try
+                {
+                    int signaled = WaitHandle.WaitAny(waitHandles);
+                    if (signaled == 0)
+                    {
+                        onActivateRequested();
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+                catch
+                {
+                    break;
+                }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "FilmrauschSingleInstanceListener"
+        };
+        thread.Start();
+    }
+
+    public static void StopActivationListener()
+    {
+        try
+        {
+            _listenerCts?.Cancel();
+            _listenerCts?.Dispose();
+        }
+        catch { }
+        _listenerCts = null;
+    }
 
     // Avalonia configuration, don't remove; also used by visual designer.
     public static AppBuilder BuildAvaloniaApp()
