@@ -916,6 +916,59 @@ namespace FilmrauschDITSuite.TestRunner
                     "Staging folder should be completely removed after UndoAll.");
                 Console.WriteLine("      -> PASS: Delete-First order verified; aborted sync staged deletions & UndoAll restored every file cleanly!");
 
+                // TEST 16: Documentary Per-File Selection, Multi-Context Folder Routing & Per-Folder 0-Based Regex Counter
+                Console.WriteLine("[16/16] Testing Per-File Offload Selection, Context Folders & Per-Folder 0-Based Counters...");
+                {
+                    string docCard = Path.Combine(testRoot, "DocCard_A001");
+                    string docD1 = Path.Combine(testRoot, "DocRAID_A");
+                    string docD2 = Path.Combine(testRoot, "DocRAID_B");
+                    Directory.CreateDirectory(docCard);
+                    Directory.CreateDirectory(docD1);
+                    Directory.CreateDirectory(docD2);
+
+                    File.WriteAllText(Path.Combine(docCard, "A001_C001.braw"), "interview_clip_1");
+                    File.WriteAllText(Path.Combine(docCard, "A001_C002.braw"), "interview_clip_2");
+                    File.WriteAllText(Path.Combine(docCard, "A001_C003.braw"), "broll_clip_1");
+                    File.WriteAllText(Path.Combine(docCard, "A001_C004.braw"), "broll_clip_2");
+                    File.WriteAllText(Path.Combine(docCard, "A001_C005_SKIP.braw"), "unchecked_mistake_clip");
+
+                    var docReq = new OffloadRequest
+                    {
+                        SourcePath = docCard,
+                        DestinationRoots = new List<string> { docD1, docD2 },
+                        FolderTokenTemplate = "{Project}/Day{ShootDay}",
+                        ProjectName = "DocuFeature",
+                        ShootDayNumber = 3,
+                        VerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)",
+                        SelectedRelativePaths = new List<string> { "A001_C001.braw", "A001_C002.braw", "A001_C003.braw", "A001_C004.braw" },
+                        PerFileContextFolders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            ["A001_C001.braw"] = "Interview_Max",
+                            ["A001_C002.braw"] = "Interview_Max",
+                            ["A001_C003.braw"] = "B-Roll_Factory",
+                            ["A001_C004.braw"] = "B-Roll_Factory"
+                        },
+                        RenameRules = new List<RegexRenameRule>
+                        {
+                            new() { Pattern = "^.*$", Replacement = "{context}_{nnn}", UseRegex = true, ApplyToFiles = true, ApplyToFolders = false }
+                        }
+                    };
+
+                    var docEngine = new SimultaneousOffloadEngine();
+                    Assert(await docEngine.ExecuteOffloadAsync(docReq), "Documentary multi-context offload failed.");
+
+                    foreach (var dRoot in new[] { docD1, docD2 })
+                    {
+                        string baseDir = Path.Combine(dRoot, "DocuFeature", "Day03");
+                        Assert(File.Exists(Path.Combine(baseDir, "Interview_Max", "Interview_Max_000.braw")), "Missing Interview_Max_000.braw");
+                        Assert(File.Exists(Path.Combine(baseDir, "Interview_Max", "Interview_Max_001.braw")), "Missing Interview_Max_001.braw");
+                        Assert(File.Exists(Path.Combine(baseDir, "B-Roll_Factory", "B-Roll_Factory_000.braw")), "Per-folder counter did NOT reset to 000 for B-Roll_Factory!");
+                        Assert(File.Exists(Path.Combine(baseDir, "B-Roll_Factory", "B-Roll_Factory_001.braw")), "Missing B-Roll_Factory_001.braw");
+                        Assert(!Directory.EnumerateFiles(baseDir, "*SKIP*", SearchOption.AllDirectories).Any(), "Unchecked file A001_C005_SKIP.braw should NOT have been offloaded!");
+                    }
+                    Console.WriteLine("      -> PASS: Selected 4/5 files routed to separate context folders with per-folder 000 counters verified on both drives!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

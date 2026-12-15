@@ -59,7 +59,7 @@ namespace FilmrauschDITSuite.IO
             }
 
             string sourceFull = Path.GetFullPath(request.SourcePath.Trim());
-            var sourceFiles = EnumerateSourceFiles(sourceFull);
+            var sourceFiles = FilterSelectedFiles(EnumerateSourceFiles(sourceFull), request.SelectedRelativePaths);
             long totalBytes = sourceFiles.Sum(f => f.Size);
 
             if (sourceFiles.Count == 0)
@@ -68,14 +68,22 @@ namespace FilmrauschDITSuite.IO
                 {
                     CanProceed = false,
                     ResolvedRelativeSubPath = relSub,
-                    ErrorMessage = "Source folder contains no files to offload."
+                    ErrorMessage = request.SelectedRelativePaths.Count > 0
+                        ? "No selected files match the source folder."
+                        : "Source folder contains no files to offload."
                 };
             }
 
-            // Validate chained Regex file & folder rename rules + detect collisions before starting!
-            if (request.RenameRules != null && request.RenameRules.Any(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)))
+            // Validate chained Regex file & folder rename rules + per-folder counters + context routing collisions!
+            bool hasRenameRules = request.RenameRules != null && request.RenameRules.Any(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern));
+            bool hasContextRouting = request.PerFileContextFolders != null && request.PerFileContextFolders.Values.Any(v => !string.IsNullOrWhiteSpace(v));
+            if (hasRenameRules || hasContextRouting)
             {
-                var renameVal = RegexRenameEngine.ValidateAndPreview(sourceFiles.Select(f => f.RelativePath), request.RenameRules, maxPreviewItems: 1);
+                var renameVal = RegexRenameEngine.ValidateAndPreview(
+                    sourceFiles.Select(f => f.RelativePath),
+                    request.RenameRules,
+                    maxPreviewItems: 1,
+                    request.PerFileContextFolders);
                 if (!renameVal.IsValid)
                 {
                     return new OffloadPreFlightResult
@@ -172,7 +180,12 @@ namespace FilmrauschDITSuite.IO
             }
 
             string sourceFull = Path.GetFullPath(request.SourcePath.Trim());
-            var sourceFiles = EnumerateSourceFiles(sourceFull);
+            var sourceFiles = FilterSelectedFiles(EnumerateSourceFiles(sourceFull), request.SelectedRelativePaths);
+            var (targetPathBySource, _) = RegexRenameEngine.ResolveBatchTargets(
+                sourceFiles.Select(f => f.RelativePath),
+                request.RenameRules,
+                request.PerFileContextFolders,
+                maxPreviewItems: 0);
             var targetFolders = preflight.Destinations.Select(d => d.ResolvedTargetFolder).ToList();
 
             if (auditRecord != null)
@@ -254,7 +267,9 @@ namespace FilmrauschDITSuite.IO
                     if (pauseGate != null) await pauseGate.WaitWhilePausedAsync(cancellationToken);
 
                     string fileName = Path.GetFileName(src.FullPath);
-                    string targetRelPath = RegexRenameEngine.ApplyToRelativePath(src.RelativePath, request.RenameRules);
+                    string targetRelPath = targetPathBySource.TryGetValue(src.RelativePath, out var mappedTarget)
+                        ? mappedTarget
+                        : RegexRenameEngine.ApplyToRelativePath(src.RelativePath, request.RenameRules);
                     string targetFileName = Path.GetFileName(targetRelPath);
                     var destFinalPaths = targetFolders
                         .Select(t => Path.GetFullPath(Path.Combine(t, targetRelPath)))
@@ -595,6 +610,32 @@ namespace FilmrauschDITSuite.IO
         }
 
         private sealed record SourceFileItem(string FullPath, string RelativePath, long Size, DateTime LastWriteUtc);
+
+        public static List<OffloadSelectableFile> ScanSelectableFiles(string sourceRoot)
+        {
+            if (string.IsNullOrWhiteSpace(sourceRoot) || !Directory.Exists(sourceRoot))
+                return new List<OffloadSelectableFile>();
+
+            return EnumerateSourceFiles(Path.GetFullPath(sourceRoot.Trim()))
+                .Select(f => new OffloadSelectableFile
+                {
+                    FullPath = f.FullPath,
+                    RelativePath = f.RelativePath,
+                    FileName = Path.GetFileName(f.RelativePath),
+                    SizeBytes = f.Size,
+                    IsSelected = true
+                })
+                .ToList();
+        }
+
+        private static List<SourceFileItem> FilterSelectedFiles(List<SourceFileItem> allFiles, List<string>? selectedRelativePaths)
+        {
+            if (selectedRelativePaths == null || selectedRelativePaths.Count == 0)
+                return allFiles;
+
+            var allowed = new HashSet<string>(selectedRelativePaths, StringComparer.OrdinalIgnoreCase);
+            return allFiles.Where(f => allowed.Contains(f.RelativePath)).ToList();
+        }
 
         private static List<SourceFileItem> EnumerateSourceFiles(string sourceRoot)
         {

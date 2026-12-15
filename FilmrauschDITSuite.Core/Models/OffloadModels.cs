@@ -1,12 +1,75 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace FilmrauschDITSuite.Core.Models
 {
+    public sealed class OffloadSelectableFile : INotifyPropertyChanged
+    {
+        private bool _isSelected = true;
+        private string _contextFolder = string.Empty;
+        private string _previewTargetPath = string.Empty;
+
+        public string FullPath { get; init; } = string.Empty;
+        public string RelativePath { get; init; } = string.Empty;
+        public string FileName { get; init; } = string.Empty;
+        public long SizeBytes { get; init; }
+        public string SizeDisplay => TransferFileRecord.FormatBytes(SizeBytes);
+
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected != value)
+                {
+                    _isSelected = value;
+                    OnPropertyChanged();
+                    SelectionOrContextChanged?.Invoke();
+                }
+            }
+        }
+
+        public string ContextFolder
+        {
+            get => _contextFolder;
+            set
+            {
+                string next = value ?? string.Empty;
+                if (_contextFolder != next)
+                {
+                    _contextFolder = next;
+                    OnPropertyChanged();
+                    SelectionOrContextChanged?.Invoke();
+                }
+            }
+        }
+
+        public string PreviewTargetPath
+        {
+            get => _previewTargetPath;
+            set
+            {
+                if (_previewTargetPath != value)
+                {
+                    _previewTargetPath = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        public event Action? SelectionOrContextChanged;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private void OnPropertyChanged([CallerMemberName] string? name = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
     public class RegexRenameRule
     {
         public string RuleId { get; set; } = Guid.NewGuid().ToString("N");
@@ -73,6 +136,12 @@ namespace FilmrauschDITSuite.Core.Models
         public bool SkipExistingVerified { get; set; } = true;
         public int HashRetries { get; set; } = 3;
         public List<RegexRenameRule> RenameRules { get; set; } = new();
+
+        // Optional per-file selection & documentary context subfolder routing:
+        // - Empty SelectedRelativePaths => offload ALL files on card
+        // - PerFileContextFolders maps source RelativePath -> destination subfolder (e.g. "Interview_Max", "B-Roll\Factory")
+        public List<string> SelectedRelativePaths { get; set; } = new();
+        public Dictionary<string, string> PerFileContextFolders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         // Project context for token resolution & history logging
         public string ProjectId { get; set; } = string.Empty;

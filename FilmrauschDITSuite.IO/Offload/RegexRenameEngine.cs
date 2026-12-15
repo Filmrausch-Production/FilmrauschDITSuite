@@ -30,14 +30,17 @@ namespace FilmrauschDITSuite.IO.Offload
     {
         private static readonly char[] InvalidChars = Path.GetInvalidFileNameChars();
 
-        public static string ApplyToRelativePath(string relativePath, IReadOnlyList<RegexRenameRule>? rules)
+        public static string ApplyToRelativePath(
+            string relativePath,
+            IReadOnlyList<RegexRenameRule>? rules,
+            int folderCounter = 0,
+            string? contextFolder = null)
         {
-            if (string.IsNullOrWhiteSpace(relativePath) || rules == null || rules.Count == 0)
+            if (string.IsNullOrWhiteSpace(relativePath))
                 return relativePath;
 
-            var activeRules = rules.Where(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)).ToList();
-            if (activeRules.Count == 0)
-                return relativePath;
+            var activeRules = rules?.Where(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)).ToList()
+                              ?? new List<RegexRenameRule>();
 
             var segments = relativePath
                 .Replace('/', Path.DirectorySeparatorChar)
@@ -45,6 +48,11 @@ namespace FilmrauschDITSuite.IO.Offload
                 .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
 
             if (segments.Length == 0) return relativePath;
+
+            string cleanContext = NormalizeContextSubPath(contextFolder);
+            string contextLeaf = !string.IsNullOrEmpty(cleanContext)
+                ? Path.GetFileName(cleanContext)
+                : (segments.Length > 1 ? segments[^2] : string.Empty);
 
             var outSegments = new string[segments.Length];
 
@@ -55,7 +63,7 @@ namespace FilmrauschDITSuite.IO.Offload
                 foreach (var rule in activeRules)
                 {
                     if (!rule.ApplyToFolders) continue;
-                    seg = ApplySingleRule(seg, rule);
+                    seg = ApplySingleRule(seg, rule, folderCounter, contextLeaf);
                 }
                 outSegments[i] = SanitizeSegment(seg, segments[i]);
             }
@@ -68,26 +76,35 @@ namespace FilmrauschDITSuite.IO.Offload
 
                 if (rule.IncludeExtension)
                 {
-                    fileSeg = ApplySingleRule(fileSeg, rule);
+                    fileSeg = ApplySingleRule(fileSeg, rule, folderCounter, contextLeaf);
                 }
                 else
                 {
                     string ext = Path.GetExtension(fileSeg);
                     string stem = Path.GetFileNameWithoutExtension(fileSeg);
-                    stem = ApplySingleRule(stem, rule);
+                    stem = ApplySingleRule(stem, rule, folderCounter, contextLeaf);
                     fileSeg = stem + ext;
                 }
             }
             outSegments[^1] = SanitizeSegment(fileSeg, segments[^1]);
 
-            return Path.Combine(outSegments);
+            string renamedRel = Path.Combine(outSegments);
+            return string.IsNullOrEmpty(cleanContext)
+                ? renamedRel
+                : Path.Combine(cleanContext, renamedRel);
         }
 
-        public static RenameValidationResult ValidateAndPreview(
+        /// <summary>
+        /// Resolves destination relative paths for an entire batch of files with per-folder counters
+        /// that ALWAYS reset to 0 for every distinct destination folder, plus collision detection!
+        /// </summary>
+        public static (Dictionary<string, string> TargetBySource, RenameValidationResult Validation) ResolveBatchTargets(
             IEnumerable<string> sourceRelativePaths,
             IReadOnlyList<RegexRenameRule>? rules,
+            IReadOnlyDictionary<string, string>? perFileContextFolders = null,
             int maxPreviewItems = 40)
         {
+            var targetBySource = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var ruleList = rules?.Where(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)).ToList()
                            ?? new List<RegexRenameRule>();
 
@@ -101,31 +118,53 @@ namespace FilmrauschDITSuite.IO.Offload
                 }
                 catch (ArgumentException ex)
                 {
-                    return new RenameValidationResult
+                    return (targetBySource, new RenameValidationResult
                     {
                         IsValid = false,
                         ErrorMessage = $"Invalid Regex pattern '{rule.Pattern}': {ex.Message}"
-                    };
+                    });
                 }
             }
 
-            // 2. Apply rules & detect filename collisions
+            // 2. Apply rules with a per-folder counter that resets to 0 for every distinct destination folder!
+            var counterByFolder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var seenTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var previews = new List<RenamePreviewItem>();
 
             foreach (var srcRel in sourceRelativePaths)
             {
-                string renamed = ApplyToRelativePath(srcRel, ruleList);
+                string? ctx = null;
+                if (perFileContextFolders != null && perFileContextFolders.TryGetValue(srcRel, out var mappedCtx))
+                {
+                    ctx = mappedCtx;
+                }
+
+                // Determine the destination folder key first (without filename counter) so counter resets per folder!
+                string probePath = ApplyToRelativePath(srcRel, ruleList, folderCounter: 0, contextFolder: ctx);
+                string folderKey = Path.GetDirectoryName(probePath) ?? string.Empty;
+
+                if (!counterByFolder.TryGetValue(folderKey, out int folderIdx))
+                {
+                    folderIdx = 0;
+                }
+                counterByFolder[folderKey] = folderIdx + 1;
+
+                string renamed = folderIdx == 0
+                    ? probePath
+                    : ApplyToRelativePath(srcRel, ruleList, folderCounter: folderIdx, contextFolder: ctx);
+
                 if (seenTargets.TryGetValue(renamed, out string? otherSrc))
                 {
-                    return new RenameValidationResult
+                    return (targetBySource, new RenameValidationResult
                     {
                         IsValid = false,
-                        ErrorMessage = $"Rename collision: both '{otherSrc}' and '{srcRel}' rename to '{renamed}'. Adjust your regex rules!",
+                        ErrorMessage = $"Rename collision: both '{otherSrc}' and '{srcRel}' rename to '{renamed}'. Adjust your regex rules or add a {{nnn}} counter!",
                         Previews = previews
-                    };
+                    });
                 }
+
                 seenTargets[renamed] = srcRel;
+                targetBySource[srcRel] = renamed;
 
                 if (previews.Count < maxPreviewItems)
                 {
@@ -137,19 +176,29 @@ namespace FilmrauschDITSuite.IO.Offload
                 }
             }
 
-            return new RenameValidationResult
+            return (targetBySource, new RenameValidationResult
             {
                 IsValid = true,
                 Previews = previews
-            };
+            });
         }
 
-        private static string ApplySingleRule(string input, RegexRenameRule rule)
+        public static RenameValidationResult ValidateAndPreview(
+            IEnumerable<string> sourceRelativePaths,
+            IReadOnlyList<RegexRenameRule>? rules,
+            int maxPreviewItems = 40,
+            IReadOnlyDictionary<string, string>? perFileContextFolders = null)
+        {
+            var (_, validation) = ResolveBatchTargets(sourceRelativePaths, rules, perFileContextFolders, maxPreviewItems);
+            return validation;
+        }
+
+        private static string ApplySingleRule(string input, RegexRenameRule rule, int folderCounter, string contextLeaf)
         {
             if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(rule.Pattern))
                 return input;
 
-            string replacement = rule.Replacement ?? string.Empty;
+            string replacement = ExpandCounterAndContextTokens(rule.Replacement ?? string.Empty, folderCounter, contextLeaf);
 
             if (rule.UseRegex)
             {
@@ -159,6 +208,38 @@ namespace FilmrauschDITSuite.IO.Offload
 
             return input.Replace(rule.Pattern, replacement,
                 rule.IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+
+        private static string ExpandCounterAndContextTokens(string replacement, int folderCounter, string contextLeaf)
+        {
+            if (string.IsNullOrEmpty(replacement) || !replacement.Contains('{'))
+                return replacement;
+
+            string r = replacement;
+            r = Regex.Replace(r, @"\{nnnn\}", folderCounter.ToString("D4"), RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{nnn\}", folderCounter.ToString("D3"), RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{nn\}", folderCounter.ToString("D2"), RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{n\}", folderCounter.ToString(), RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{nnnn1\}", (folderCounter + 1).ToString("D4"), RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{nnn1\}", (folderCounter + 1).ToString("D3"), RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{nn1\}", (folderCounter + 1).ToString("D2"), RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{n1\}", (folderCounter + 1).ToString(), RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{context\}", contextLeaf, RegexOptions.IgnoreCase);
+            r = Regex.Replace(r, @"\{folder\}", contextLeaf, RegexOptions.IgnoreCase);
+            return r;
+        }
+
+        public static string NormalizeContextSubPath(string? contextFolder)
+        {
+            if (string.IsNullOrWhiteSpace(contextFolder)) return string.Empty;
+            var segs = contextFolder
+                .Replace('/', Path.DirectorySeparatorChar)
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => SanitizeSegment(s, string.Empty))
+                .Where(s => !string.IsNullOrEmpty(s))
+                .ToArray();
+            return segs.Length > 0 ? Path.Combine(segs) : string.Empty;
         }
 
         private static string SanitizeSegment(string candidate, string fallback)

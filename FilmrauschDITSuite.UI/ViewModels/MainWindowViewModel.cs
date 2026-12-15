@@ -357,6 +357,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _offloadSkipExistingVerified = true;
         [ObservableProperty] private ObservableCollection<RegexRenameRule> _offloadRenameRules = new();
         [ObservableProperty] private ObservableCollection<RenamePreviewItem> _offloadRenamePreviews = new();
+        [ObservableProperty] private ObservableCollection<OffloadSelectableFile> _offloadSelectableFiles = new();
+        [ObservableProperty] private ObservableCollection<OffloadSelectableFile> _filteredOffloadSelectableFiles = new();
+        [ObservableProperty] private bool _isOffloadFilePickerOpen = false;
+        [ObservableProperty] private string _offloadFileFilterText = string.Empty;
+        [ObservableProperty] private string _offloadBatchContextFolder = string.Empty;
+        [ObservableProperty] private string _offloadFileSelectionButtonText = "☰ Select Files & Context Folders";
+        private bool _suppressFileSelectionRefresh;
         [ObservableProperty] private string _offloadSourceSummary = "Drop a camera card or folder to scan";
         [ObservableProperty] private string _offloadPreFlightError = string.Empty;
         [ObservableProperty] private bool _hasOffloadPreFlightError = false;
@@ -3081,12 +3088,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     finally { _suppressCameraLookup = false; }
                 }
 
-                // 2. Auto-detect Camera Brand/Model, Read-Only state, AND check if card is already backed up!
+                // 2. Auto-detect Camera Brand/Model, Read-Only state, scan selectable files & check if card is already backed up!
                 var destSnapshot = OffloadDestinationRoots.ToList();
                 _ = Task.Run(() =>
                 {
                     var det = CameraCardDetector.DetectCard(full);
                     var bkp = CameraCardDetector.CheckIfCardAlreadyBackedUp(full, destSnapshot);
+                    var scannedFiles = SimultaneousOffloadEngine.ScanSelectableFiles(full);
                     Dispatcher.UIThread.Post(() =>
                     {
                         OffloadDetectedCameraText = det.DisplayLabel;
@@ -3106,6 +3114,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         HasOffloadBackupCheck = !string.IsNullOrWhiteSpace(bkp.SummaryMessage);
                         _lastBackupCheckState = bkp.State;
                         IsBackupPromptOpen = false;
+
+                        OffloadSelectableFiles.Clear();
+                        foreach (var sf in scannedFiles)
+                        {
+                            sf.SelectionOrContextChanged += OnOffloadFileSelectionOrContextChanged;
+                            OffloadSelectableFiles.Add(sf);
+                        }
+                        OffloadFileFilterText = string.Empty;
+                        RebuildFilteredOffloadFiles();
+                        RefreshOffloadFilePreviews();
                     });
                 });
 
@@ -3130,6 +3148,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
             HasOffloadBackupCheck = false;
             OffloadBackupCheckMessage = string.Empty;
             OffloadRenamePreviews.Clear();
+            OffloadSelectableFiles.Clear();
+            FilteredOffloadSelectableFiles.Clear();
+            IsOffloadFilePickerOpen = false;
+            OffloadFileFilterText = string.Empty;
+            OffloadBatchContextFolder = string.Empty;
+            OffloadFileSelectionButtonText = "☰ Select Files & Context Folders";
             OffloadSourceSummary = "Drop a camera card or folder to scan";
             CanStartOffload = false;
             UpdateOffloadPreview();
@@ -3176,6 +3200,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
             var settings = _stateManager.LoadSettings();
             int retries = int.TryParse(settings.HashRetries, out int r) && r > 0 ? r : 3;
 
+            var selectedFiles = OffloadSelectableFiles.Where(f => f.IsSelected).ToList();
+            bool isPartialSelection = OffloadSelectableFiles.Count > 0 && selectedFiles.Count < OffloadSelectableFiles.Count;
+            var contextMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var sf in selectedFiles)
+            {
+                if (!string.IsNullOrWhiteSpace(sf.ContextFolder))
+                {
+                    contextMap[sf.RelativePath] = sf.ContextFolder.Trim();
+                }
+            }
+
             return new OffloadRequest
             {
                 CustomOffloadName = OffloadCustomName?.Trim() ?? string.Empty,
@@ -3188,12 +3223,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 RollLabel = string.IsNullOrWhiteSpace(OffloadRollLabel) ? "A001" : OffloadRollLabel.Trim(),
                 VerificationMode = OffloadVerificationMode,
                 AutoEjectSource = OffloadAutoEjectSource,
-                FakeFormatBeforeEject = OffloadFakeFormatBeforeEject,
+                // Safety gate: never Parashoot Fake-Format a camera card if only a subset of files was selected!
+                FakeFormatBeforeEject = OffloadFakeFormatBeforeEject && !isPartialSelection,
                 RequireTwoTargetsForFakeFormat = OffloadRequireTwoTargetsForFakeFormat,
                 DoubleVerifySource = OffloadDoubleVerifySource,
                 SkipExistingVerified = OffloadSkipExistingVerified,
                 HashRetries = retries,
                 RenameRules = OffloadRenameRules.ToList(),
+                SelectedRelativePaths = isPartialSelection ? selectedFiles.Select(f => f.RelativePath).ToList() : new List<string>(),
+                PerFileContextFolders = contextMap,
                 ProjectId = ActiveProject?.ProjectId ?? string.Empty,
                 ProjectName = ActiveProject?.Name ?? "Untitled Production",
                 ShootDayNumber = ActiveProject?.ShootDayNumber ?? 1,
@@ -3202,6 +3240,133 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ShootDateIso = ActiveProject?.ActiveShootDayDateIso ?? DateTime.Now.ToString("yyyy-MM-dd"),
                 OperatorName = !string.IsNullOrWhiteSpace(ActiveProject?.DitOperator) ? ActiveProject.DitOperator : OperatorName
             };
+        }
+
+        partial void OnOffloadFileFilterTextChanged(string value) => RebuildFilteredOffloadFiles();
+
+        private void RebuildFilteredOffloadFiles()
+        {
+            FilteredOffloadSelectableFiles.Clear();
+            string q = OffloadFileFilterText?.Trim() ?? string.Empty;
+            foreach (var sf in OffloadSelectableFiles)
+            {
+                if (string.IsNullOrEmpty(q) ||
+                    sf.RelativePath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    sf.ContextFolder.Contains(q, StringComparison.OrdinalIgnoreCase))
+                {
+                    FilteredOffloadSelectableFiles.Add(sf);
+                }
+            }
+        }
+
+        private void OnOffloadFileSelectionOrContextChanged()
+        {
+            if (_suppressFileSelectionRefresh) return;
+            RefreshOffloadFilePreviews();
+            _ = RunOffloadPreFlightAsync();
+        }
+
+        private void RefreshOffloadFilePreviews()
+        {
+            int total = OffloadSelectableFiles.Count;
+            var selected = OffloadSelectableFiles.Where(f => f.IsSelected).ToList();
+            var contextMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var sf in selected)
+            {
+                if (!string.IsNullOrWhiteSpace(sf.ContextFolder))
+                    contextMap[sf.RelativePath] = sf.ContextFolder.Trim();
+            }
+
+            var (targetBySource, _) = RegexRenameEngine.ResolveBatchTargets(
+                selected.Select(f => f.RelativePath),
+                OffloadRenameRules.ToList(),
+                contextMap,
+                maxPreviewItems: 0);
+
+            foreach (var sf in OffloadSelectableFiles)
+            {
+                sf.PreviewTargetPath = sf.IsSelected && targetBySource.TryGetValue(sf.RelativePath, out var target)
+                    ? target
+                    : "(skipped)";
+            }
+
+            int distinctContexts = contextMap.Values
+                .Select(RegexRenameEngine.NormalizeContextSubPath)
+                .Where(s => !string.IsNullOrEmpty(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+
+            OffloadFileSelectionButtonText = total == 0
+                ? "☰ Select Files & Context Folders"
+                : distinctContexts > 0
+                    ? $"☰ Files & Contexts ({selected.Count}/{total} • {distinctContexts} folder(s))"
+                    : $"☰ Select Files & Contexts ({selected.Count}/{total})";
+        }
+
+        [RelayCommand]
+        private void ToggleOffloadFilePicker()
+        {
+            IsOffloadFilePickerOpen = !IsOffloadFilePickerOpen;
+            if (IsOffloadFilePickerOpen) RefreshOffloadFilePreviews();
+        }
+
+        [RelayCommand]
+        private void SelectAllOffloadFiles()
+        {
+            _suppressFileSelectionRefresh = true;
+            try
+            {
+                foreach (var sf in FilteredOffloadSelectableFiles) sf.IsSelected = true;
+            }
+            finally { _suppressFileSelectionRefresh = false; }
+            RefreshOffloadFilePreviews();
+            _ = RunOffloadPreFlightAsync();
+        }
+
+        [RelayCommand]
+        private void SelectNoOffloadFiles()
+        {
+            _suppressFileSelectionRefresh = true;
+            try
+            {
+                foreach (var sf in FilteredOffloadSelectableFiles) sf.IsSelected = false;
+            }
+            finally { _suppressFileSelectionRefresh = false; }
+            RefreshOffloadFilePreviews();
+            _ = RunOffloadPreFlightAsync();
+        }
+
+        [RelayCommand]
+        private void AssignBatchContextToSelectedFiles()
+        {
+            string ctx = OffloadBatchContextFolder?.Trim() ?? string.Empty;
+            _suppressFileSelectionRefresh = true;
+            try
+            {
+                foreach (var sf in FilteredOffloadSelectableFiles.Where(f => f.IsSelected))
+                {
+                    sf.ContextFolder = ctx;
+                }
+            }
+            finally { _suppressFileSelectionRefresh = false; }
+            RefreshOffloadFilePreviews();
+            _ = RunOffloadPreFlightAsync();
+        }
+
+        [RelayCommand]
+        private void ClearBatchContextOnSelectedFiles()
+        {
+            _suppressFileSelectionRefresh = true;
+            try
+            {
+                foreach (var sf in FilteredOffloadSelectableFiles.Where(f => f.IsSelected))
+                {
+                    sf.ContextFolder = string.Empty;
+                }
+            }
+            finally { _suppressFileSelectionRefresh = false; }
+            RefreshOffloadFilePreviews();
+            _ = RunOffloadPreFlightAsync();
         }
 
         private void UpdateOffloadPreview()
@@ -3248,16 +3413,20 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 HasOffloadPreFlightError = !string.IsNullOrWhiteSpace(result.ErrorMessage) && (HasOffloadSource || OffloadDestinationRoots.Count > 0);
                 CanStartOffload = result.CanProceed;
 
-                // Refresh live Regex Rename Before -> After preview when source is online
+                // Refresh live Regex Rename Before -> After preview (with per-folder counters & context routing!)
+                RefreshOffloadFilePreviews();
                 OffloadRenamePreviews.Clear();
-                if (HasOffloadSource && Directory.Exists(OffloadSourcePath) && OffloadRenameRules.Any(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)))
+                if (HasOffloadSource && Directory.Exists(OffloadSourcePath) &&
+                    (OffloadRenameRules.Any(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)) || req.PerFileContextFolders.Count > 0))
                 {
-                    var sampleRel = await Task.Run(() =>
-                        Directory.EnumerateFiles(OffloadSourcePath, "*", SearchOption.AllDirectories)
-                            .Take(25)
-                            .Select(f => Path.GetRelativePath(OffloadSourcePath, f))
-                            .ToList());
-                    var prev = RegexRenameEngine.ValidateAndPreview(sampleRel, OffloadRenameRules.ToList(), 15);
+                    var sampleRel = OffloadSelectableFiles.Count > 0
+                        ? OffloadSelectableFiles.Where(f => f.IsSelected).Take(25).Select(f => f.RelativePath).ToList()
+                        : await Task.Run(() =>
+                            Directory.EnumerateFiles(OffloadSourcePath, "*", SearchOption.AllDirectories)
+                                .Take(25)
+                                .Select(f => Path.GetRelativePath(OffloadSourcePath, f))
+                                .ToList());
+                    var prev = RegexRenameEngine.ValidateAndPreview(sampleRel, OffloadRenameRules.ToList(), 15, req.PerFileContextFolders);
                     foreach (var item in prev.Previews) OffloadRenamePreviews.Add(item);
                 }
             }
