@@ -791,12 +791,17 @@
 						<Border IsVisible="{Binding IsDryRunPreviewOpen}" Background="#05080C" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="8" Padding="24">
 							<Grid RowDefinitions="Auto, Auto, *, Auto">
 								<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,12">
-									<StackPanel Grid.Column="0" Spacing="3">
-										<TextBlock Text="{Binding ActiveDryRunPlan.ProfileName, StringFormat='DRY-RUN DELTA PREVIEW — {0}'}" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
-										<TextBlock Text="No files have been modified yet. Review every planned copy, update, move, and deletion below." FontSize="12" Foreground="#71717A"/>
+									<StackPanel Grid.Column="0" Spacing="4">
+										<StackPanel Orientation="Horizontal" Spacing="10">
+											<Border IsVisible="{Binding HasDryRunQueueBadge}" Background="#292214" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="4" Padding="8,2" VerticalAlignment="Center">
+												<TextBlock Text="{Binding DryRunQueueBadge}" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B"/>
+											</Border>
+											<TextBlock Text="{Binding ActiveDryRunPlan.ProfileName, StringFormat='DRY-RUN DELTA PREVIEW — {0}'}" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
+										</StackPanel>
+										<TextBlock Text="{Binding DryRunSubtitle}" FontSize="12" Foreground="#71717A" TextWrapping="Wrap"/>
 									</StackPanel>
-									<Button Grid.Column="1" Content="← Back to Profiles" Command="{Binding CloseDryRunPreviewCommand}"
-                                            Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,8" CornerRadius="6"/>
+									<Button Grid.Column="1" Content="← Back to Profiles" Command="{Binding SkipAllPendingDryRunsCommand}"
+                                            Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,8" CornerRadius="6" VerticalAlignment="Top"/>
 								</Grid>
 
 								<Border Grid.Row="1" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,0,14">
@@ -825,11 +830,15 @@
 									</ScrollViewer>
 								</Border>
 
-								<Grid Grid.Row="3" ColumnDefinitions="*, Auto, Auto" Margin="0,16,0,0">
-									<Button Grid.Column="1" Content="Close Preview" Command="{Binding CloseDryRunPreviewCommand}"
+								<Grid Grid.Row="3" ColumnDefinitions="Auto, *, Auto, Auto" Margin="0,16,0,0">
+									<Button Grid.Column="0" Content="Skip All Remaining" Command="{Binding SkipAllPendingDryRunsCommand}"
+                                            IsVisible="{Binding HasMoreDryRunConfirmations}"
+                                            Height="40" Padding="16,0" CornerRadius="6"
+                                            Background="Transparent" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" VerticalContentAlignment="Center"/>
+									<Button Grid.Column="2" Content="{Binding DryRunCancelButtonText}" Command="{Binding CloseDryRunPreviewCommand}"
                                             Height="40" Padding="22,0" Margin="0,0,12,0" CornerRadius="6"
                                             Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" VerticalContentAlignment="Center"/>
-									<Button Grid.Column="2" Content="▶ Execute Sync Plan Now" Command="{Binding ExecuteApprovedDryRunCommand}"
+									<Button Grid.Column="3" Content="▶ Execute Sync Plan Now" Command="{Binding ExecuteApprovedDryRunCommand}"
                                             IsEnabled="{Binding ActiveDryRunPlan.CanExecute}"
                                             Height="40" Padding="24,0" CornerRadius="6"
                                             Background="#DFCA9B" Foreground="Black" FontWeight="Bold" VerticalContentAlignment="Center"/>

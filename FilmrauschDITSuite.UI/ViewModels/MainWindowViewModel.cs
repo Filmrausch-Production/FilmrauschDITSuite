@@ -134,10 +134,20 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _profilesStatusMessage = string.Empty;
         [ObservableProperty] private bool _hasProfilesStatusMessage = false;
 
-        // --- DRY-RUN PREVIEW STATE ---
+        // --- DRY-RUN PREVIEW & STARTUP CONFIRMATION QUEUE STATE ---
         [ObservableProperty] private MultiSyncPlan? _activeDryRunPlan;
         [ObservableProperty] private SyncProfile? _activeDryRunProfile;
         [ObservableProperty] private bool _isAnalyzingDryRun = false;
+        [ObservableProperty] private string _dryRunSubtitle = "No files have been modified yet. Review every planned copy, update, move, and deletion below.";
+        [ObservableProperty] private string _dryRunCancelButtonText = "Close Preview";
+        [ObservableProperty] private string _dryRunQueueBadge = string.Empty;
+        [ObservableProperty] private bool _hasDryRunQueueBadge = false;
+        [ObservableProperty] private bool _hasMoreDryRunConfirmations = false;
+        private readonly Queue<(SyncProfile Profile, MultiSyncPlan Plan, string ContextLabel)> _pendingDryRunConfirmations = new();
+        private int _dryRunBatchTotal;
+        private int _dryRunBatchCurrent;
+
+        public event Action<string>? BackgroundNotificationRequested;
 
         // --- INLINE PROFILE EDITOR PROPERTIES ---
         [ObservableProperty] private string _profileBuilderTitle = "NEW MULTI-FOLDER SYNC PROFILE";
@@ -384,11 +394,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                         if (plan.CanExecute)
                         {
-                            ActiveDryRunProfile = profile;
-                            ActiveDryRunPlan = plan;
-                            NavigateTo("Profiles");
-                            ShowProfilesSubView("DryRun");
-                            ShowProfilesBanner($"Offline folder connected for '{profile.Name}' — review changes below and confirm to start sync.");
+                            QueueDryRunConfirmation(profile, plan, "OFFLINE FOLDER CONNECTED");
                         }
                         else if (string.IsNullOrEmpty(plan.ErrorMessage))
                         {
@@ -422,6 +428,135 @@ namespace FilmrauschDITSuite.UI.ViewModels
             UpdateOffloadPreview();
             Task.Run(ProcessPipelineAsync);
             Task.Run(ProcessCloudQueueAsync);
+            _ = Task.Run(RunStartupSyncCheckAsync);
+        }
+
+        private async Task RunStartupSyncCheckAsync()
+        {
+            // Brief yield so the main window finishes rendering before scanning drives
+            await Task.Delay(750);
+
+            List<SyncProfile> profilesToCheck;
+            profilesToCheck = _allSyncProfiles.ToList();
+            if (profilesToCheck.Count == 0) return;
+
+            Dispatcher.UIThread.Post(() =>
+                ShowGlobalStatus($"Startup sync check: scanning {profilesToCheck.Count} Sync Profile(s)..."));
+
+            var pending = new List<(SyncProfile Profile, MultiSyncPlan Plan)>();
+            int checkedOnline = 0;
+
+            foreach (var profile in profilesToCheck)
+            {
+                try
+                {
+                    profile.EnsurePeersMigrated();
+                    int onlineCount = profile.PeerFolders.Count(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p));
+                    if (onlineCount < 2) continue;
+
+                    checkedOnline++;
+                    var plan = _multiSyncEngine.BuildSyncPlan(profile);
+                    if (plan.CanExecute)
+                    {
+                        pending.Add((profile, plan));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[StartupCheck] Error scanning '{profile.Name}': {ex.Message}");
+                }
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                foreach (var p in profilesToCheck) p.RefreshComputedStatuses();
+
+                if (pending.Count == 0)
+                {
+                    if (checkedOnline > 0)
+                    {
+                        ShowGlobalStatus($"Startup sync check complete — all {checkedOnline} online Sync Profile(s) are up to date.");
+                    }
+                    return;
+                }
+
+                foreach (var item in pending)
+                {
+                    QueueDryRunConfirmation(item.Profile, item.Plan, "STARTUP SYNC CHECK");
+                }
+
+                string msg = $"Startup sync check: {pending.Count} Sync Profile(s) have pending changes — review and confirm each sync.";
+                ShowGlobalStatus(msg);
+                BackgroundNotificationRequested?.Invoke(msg);
+            });
+        }
+
+        private void QueueDryRunConfirmation(SyncProfile profile, MultiSyncPlan plan, string contextLabel)
+        {
+            if (IsDryRunPreviewOpen && ActiveDryRunProfile != null)
+            {
+                // Avoid queuing duplicate confirmation for the exact same profile
+                if (string.Equals(ActiveDryRunProfile.SyncID, profile.SyncID, StringComparison.OrdinalIgnoreCase) ||
+                    _pendingDryRunConfirmations.Any(x => string.Equals(x.Profile.SyncID, profile.SyncID, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return;
+                }
+
+                _pendingDryRunConfirmations.Enqueue((profile, plan, contextLabel));
+                _dryRunBatchTotal = Math.Max(_dryRunBatchTotal, 1) + 1;
+                UpdateDryRunQueueChrome(contextLabel);
+                return;
+            }
+
+            _dryRunBatchTotal = 1;
+            _dryRunBatchCurrent = 1;
+            ShowQueuedDryRunItem(profile, plan, contextLabel);
+        }
+
+        private void ShowQueuedDryRunItem(SyncProfile profile, MultiSyncPlan plan, string contextLabel)
+        {
+            ActiveDryRunProfile = profile;
+            ActiveDryRunPlan = plan;
+            UpdateDryRunQueueChrome(contextLabel);
+            NavigateTo("Profiles");
+            ShowProfilesSubView("DryRun");
+            ShowProfilesBanner($"{contextLabel}: review changes for '{profile.Name}' and choose whether to run or skip.");
+        }
+
+        private void UpdateDryRunQueueChrome(string contextLabel)
+        {
+            bool isBatch = !string.IsNullOrEmpty(contextLabel);
+            HasDryRunQueueBadge = isBatch;
+            DryRunQueueBadge = isBatch
+                ? (_dryRunBatchTotal > 1 ? $"{contextLabel}  •  {_dryRunBatchCurrent} OF {_dryRunBatchTotal}" : contextLabel)
+                : string.Empty;
+            DryRunSubtitle = isBatch
+                ? "Should this sync run? Review the planned copies, updates, moves, and deletions below, then choose Run or Skip."
+                : "No files have been modified yet. Review every planned copy, update, move, and deletion below.";
+            DryRunCancelButtonText = isBatch ? "Skip This Sync" : "Close Preview";
+            HasMoreDryRunConfirmations = _pendingDryRunConfirmations.Count > 0;
+        }
+
+        private void AdvanceDryRunQueueOrClose()
+        {
+            if (_pendingDryRunConfirmations.Count > 0)
+            {
+                var next = _pendingDryRunConfirmations.Dequeue();
+                _dryRunBatchCurrent++;
+                ShowQueuedDryRunItem(next.Profile, next.Plan, next.ContextLabel);
+                return;
+            }
+
+            _dryRunBatchTotal = 0;
+            _dryRunBatchCurrent = 0;
+            ActiveDryRunPlan = null;
+            ActiveDryRunProfile = null;
+            HasDryRunQueueBadge = false;
+            DryRunQueueBadge = string.Empty;
+            HasMoreDryRunConfirmations = false;
+            DryRunCancelButtonText = "Close Preview";
+            DryRunSubtitle = "No files have been modified yet. Review every planned copy, update, move, and deletion below.";
+            ShowProfilesSubView("List");
         }
 
         // --- PROJECT LOADING, SWITCHING & AUTO-INCREMENTING SHOOT DAY ---
@@ -1497,8 +1632,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
             try
             {
                 var plan = await Task.Run(() => _multiSyncEngine.BuildSyncPlan(profile));
+                _pendingDryRunConfirmations.Clear();
+                _dryRunBatchTotal = 0;
+                _dryRunBatchCurrent = 0;
                 ActiveDryRunProfile = profile;
                 ActiveDryRunPlan = plan;
+                UpdateDryRunQueueChrome(string.Empty);
                 ShowProfilesSubView("DryRun");
                 ShowProfilesBanner($"Dry-run ready for '{profile.Name}'.");
             }
@@ -1511,9 +1650,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private void CloseDryRunPreview()
         {
-            ActiveDryRunPlan = null;
-            ActiveDryRunProfile = null;
-            ShowProfilesSubView("List");
+            AdvanceDryRunQueueOrClose();
+        }
+
+        [RelayCommand]
+        private void SkipAllPendingDryRuns()
+        {
+            _pendingDryRunConfirmations.Clear();
+            AdvanceDryRunQueueOrClose();
+            ShowGlobalStatus("Skipped all remaining startup sync prompts.");
         }
 
         [RelayCommand]
@@ -1523,7 +1668,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 return;
 
             EnqueueMultiFolderSync(ActiveDryRunProfile, ActiveDryRunPlan);
-            CloseDryRunPreview();
+            AdvanceDryRunQueueOrClose();
         }
 
         [RelayCommand]

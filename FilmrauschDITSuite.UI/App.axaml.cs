@@ -34,6 +34,14 @@ public partial class App : Application
             var vm = new MainWindowViewModel();
             _mainWindow = new MainWindow { DataContext = vm };
 
+            vm.BackgroundNotificationRequested += msg =>
+            {
+                if (_mainWindow != null && !_mainWindow.IsVisible)
+                {
+                    _mainWindow.NotifyMinimizedToTray(msg);
+                }
+            };
+
             SetupTrayIcon(desktop, _mainWindow);
 
             if (startInBackground)
