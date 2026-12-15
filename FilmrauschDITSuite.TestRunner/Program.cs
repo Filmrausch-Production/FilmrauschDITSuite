@@ -383,6 +383,18 @@ namespace FilmrauschDITSuite.TestRunner
                     Assert(await edgeEngine.ExecuteSyncPlanAsync(edgeProfile, tombstonePlan), "Tombstone execution failed.");
                     Assert(!File.Exists(Path.Combine(pC, "zombie_check.txt")) && !File.Exists(Path.Combine(pA, "zombie_check.txt")), "Zombie file resurrected instead of being deleted!");
 
+                    // Re-copying a previously deleted file onto an online peer (even with an OLD preserved camera timestamp!)
+                    // MUST sync as a new file to all other peers and NOT be deleted by the tombstone!
+                    string reCopiedPath = Path.Combine(pA, "zombie_check.txt");
+                    File.WriteAllText(reCopiedPath, "re-copied with old timestamp");
+                    File.SetLastWriteTimeUtc(reCopiedPath, DateTime.UtcNow.AddDays(-5));
+                    var reCopyPlan = edgeEngine.BuildSyncPlan(edgeProfile);
+                    Assert(reCopyPlan.CopyCount == 2 && reCopyPlan.DeleteCount == 0,
+                        $"Re-copied file was wrongly treated as tombstone! Expected 2 copies & 0 deletes, got {reCopyPlan.CopyCount} copy / {reCopyPlan.DeleteCount} del.");
+                    Assert(await edgeEngine.ExecuteSyncPlanAsync(edgeProfile, reCopyPlan), "Re-copy sync failed.");
+                    Assert(File.Exists(Path.Combine(pB, "zombie_check.txt")) && File.Exists(Path.Combine(pC, "zombie_check.txt")),
+                        "Re-copied file should have synced to Peers B and C.");
+
                     // Dual-Edit Conflict: edit conflict_edit.drp on BOTH Peer A and Peer B with different timestamps
                     File.WriteAllText(Path.Combine(pA, "conflict_edit.drp"), "edited on A");
                     File.SetLastWriteTimeUtc(Path.Combine(pA, "conflict_edit.drp"), DateTime.UtcNow.AddSeconds(10));

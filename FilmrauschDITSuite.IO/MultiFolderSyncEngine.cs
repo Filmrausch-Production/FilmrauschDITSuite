@@ -180,17 +180,22 @@ namespace FilmrauschDITSuite.IO
                                 bf.Type == "File")
                     .ToList();
 
-                // Check Offline-Shuttle Deletion Tombstone: was this path previously deleted in an earlier sync while a peer was offline?
+                // Check Offline-Shuttle Deletion Tombstone:
+                // ONLY treat a file as a stale pre-deletion copy if every peer holding it STILL has that exact unchanged
+                // file in its own saved baseline (proving that peer was offline when the deletion happened!).
+                // If a peer's baseline does NOT contain the file, the user intentionally re-copied it after deletion
+                // (even with an older preserved camera timestamp) -> sync it as a new file instead of deleting it!
                 bool hasTombstone = tombstones.TryGetValue(relPath, out DateTime tombstonedAtUtc);
                 if (deletedOn.Count == 0 && hasTombstone)
                 {
-                    var newerThanTombstone = presentOn
-                        .Where(p => ParseUtc(liveStates[p][relPath].LastModifiedUtc) > tombstonedAtUtc.AddSeconds(TimestampToleranceSeconds))
-                        .ToList();
+                    bool allPresentAreStaleOfflineCopies = presentOn.All(p =>
+                        baselines[p].TryGetValue(relPath, out var baseEntry) &&
+                        baseEntry.Type == "File" &&
+                        SameBaselineSignature(liveStates[p][relPath], baseEntry));
 
-                    if (newerThanTombstone.Count == 0)
+                    if (allPresentAreStaleOfflineCopies)
                     {
-                        // Offline shuttle reconnected holding an old pre-deletion copy -> delete instead of resurrecting!
+                        // Offline shuttle reconnected holding an unchanged pre-deletion copy -> delete instead of resurrecting!
                         foreach (var targetPeer in presentOn)
                         {
                             if (handledPaths.Contains($"{targetPeer}|{relPath}") || IsCoveredByDirectoryMove(targetPeer, relPath, relPath, handledDirPrefixes))
@@ -606,7 +611,14 @@ namespace FilmrauschDITSuite.IO
                                             af.DestinationPaths.Add(destFull);
                                     }
                                 }
-                                tombstones[act.RelativePath] = DateTime.UtcNow;
+                                if (plan.OfflinePeers.Count > 0)
+                                {
+                                    tombstones[act.RelativePath] = DateTime.UtcNow;
+                                }
+                                else
+                                {
+                                    tombstones.Remove(act.RelativePath);
+                                }
                                 break;
 
                             case MultiSyncActionKind.DeleteDirectory:
