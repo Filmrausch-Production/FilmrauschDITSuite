@@ -542,7 +542,17 @@ namespace FilmrauschDITSuite.TestRunner
                     var offEngine = new SimultaneousOffloadEngine();
                     var pre = offEngine.RunPreFlight(offReq);
                     Assert(pre.CanProceed && pre.SourceFileCount == 1 && pre.Destinations.Count == 3, $"Pre-flight failed: {pre.ErrorMessage}");
-                    Assert(pre.ResolvedRelativeSubPath == Path.Combine("Filmrausch Commercial", "Day02", "CamA_A001"), $"Unexpected resolved token path: {pre.ResolvedRelativeSubPath}");
+                    Assert(pre.ResolvedRelativeSubPath == Path.Combine("Filmrausch Commercial", "02", "CamA_A001"), $"Unexpected resolved token path: {pre.ResolvedRelativeSubPath}");
+
+                    // Verify flexible date-part placeholders ({dd}, {mm}, {yy}, {yyyy}, {day}, {month}, {year}) + custom prefix with {shootDay}
+                    string customDateResolved = OffloadTokenResolver.ResolveRelativePath(new OffloadRequest
+                    {
+                        FolderTokenTemplate = "{yy}{mm}{dd}_Tag{shootDay}/{dd}.{mm}.{yyyy}_{day}-{month}-{year}",
+                        ShootDayNumber = 4,
+                        ShootDateIso = "2026-12-16"
+                    });
+                    Assert(customDateResolved == Path.Combine("261216_Tag04", "16.12.2026_16-12-2026"),
+                        $"Unexpected date-part placeholder resolution: {customDateResolved}");
 
                     var offAudit = new TransferRecord { JobName = "Offload CamA_A001 (1->3)" };
                     bool offOk = await offEngine.ExecuteOffloadAsync(offReq, null, default, null, offAudit);

@@ -24,7 +24,7 @@ namespace FilmrauschDITSuite.Core.Models
     {
         public string CameraName { get; set; } = "CamA";
         public string CameraModel { get; set; } = string.Empty;
-        public string FolderTokenTemplate { get; set; } = "{Project}/{ShootDay}/{Cam}_{Roll}";
+        public string FolderTokenTemplate { get; set; } = "{Project}/Day{ShootDay}/{Cam}_{Roll}";
         public string LastRollLabel { get; set; } = "A001";
         public List<string> KnownCardSerials { get; set; } = new();
         public List<RegexRenameRule> RenameRules { get; set; } = new();
@@ -38,7 +38,7 @@ namespace FilmrauschDITSuite.Core.Models
         public string? ProjectId { get; set; }
         public List<string> DestinationRoots { get; set; } = new();
         public Dictionary<string, string> DestinationVolumeSerials { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-        public string FolderTokenTemplate { get; set; } = "{Project}/{ShootDay}/{Cam}_{Roll}";
+        public string FolderTokenTemplate { get; set; } = "{Project}/Day{ShootDay}/{Cam}_{Roll}";
         public string DefaultCamera { get; set; } = "CamA";
         public string VerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
         public bool AutoEjectSource { get; set; } = false;
@@ -61,7 +61,7 @@ namespace FilmrauschDITSuite.Core.Models
         public List<string> DestinationRoots { get; set; } = new();
         public Dictionary<string, string> DestinationVolumeSerials { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public string FolderTokenTemplate { get; set; } = "{Project}/{ShootDay}/{Cam}_{Roll}";
+        public string FolderTokenTemplate { get; set; } = "{Project}/Day{ShootDay}/{Cam}_{Roll}";
         public string CameraLabel { get; set; } = "CamA";
         public string CameraModel { get; set; } = string.Empty;
         public string RollLabel { get; set; } = "A001";
@@ -136,17 +136,30 @@ namespace FilmrauschDITSuite.Core.Models
                 : request.FolderTokenTemplate.Trim();
 
             string cardName = ExtractCardName(request.SourcePath);
-            string shootDayCompact = $"Day{Math.Max(1, request.ShootDayNumber):D2}";
-            string dateCompact = string.IsNullOrWhiteSpace(request.ShootDateIso)
-                ? DateTime.Now.ToString("yyyy-MM-dd")
-                : request.ShootDateIso.Trim();
+            string shootDayNum = Math.Max(1, request.ShootDayNumber).ToString("D2");
+            DateTime shootDate = DateTime.Now;
+            if (!string.IsNullOrWhiteSpace(request.ShootDateIso) &&
+                DateTime.TryParseExact(request.ShootDateIso.Trim(), "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var parsedDate))
+            {
+                shootDate = parsedDate;
+            }
+            string dateCompact = shootDate.ToString("yyyy-MM-dd");
 
             var tokens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["{Project}"] = SanitizeSegment(request.ProjectName, "Project"),
-                ["{ShootDay}"] = SanitizeSegment(shootDayCompact, "Day01"),
-                ["{ShootDayName}"] = SanitizeSegment(request.ShootDayName, shootDayCompact),
+                ["{ShootDay}"] = SanitizeSegment(shootDayNum, "01"),
+                ["{ShootDayName}"] = SanitizeSegment(request.ShootDayName, shootDayNum),
                 ["{Date}"] = SanitizeSegment(dateCompact, DateTime.Now.ToString("yyyy-MM-dd")),
+                ["{yyyy}"] = shootDate.ToString("yyyy"),
+                ["{year}"] = shootDate.ToString("yyyy"),
+                ["{yy}"] = shootDate.ToString("yy"),
+                ["{mm}"] = shootDate.ToString("MM"),
+                ["{month}"] = shootDate.ToString("MM"),
+                ["{dd}"] = shootDate.ToString("dd"),
+                ["{day}"] = shootDate.ToString("dd"),
                 ["{Cam}"] = SanitizeSegment(request.CameraLabel, "CamA"),
                 ["{Roll}"] = SanitizeSegment(request.RollLabel, "R001"),
                 ["{CardName}"] = SanitizeSegment(cardName, "Card"),

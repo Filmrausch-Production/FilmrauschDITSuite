@@ -297,7 +297,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _backupPromptMessage = string.Empty;
         [ObservableProperty] private bool _isBackupPromptPartial = false;
         [ObservableProperty] private string _offloadRollLabel = "A001";
-        [ObservableProperty] private string _offloadFolderTemplate = "{Project}/{ShootDay}/{Cam}_{Roll}";
+        [ObservableProperty] private string _offloadFolderTemplate = "{Project}/Day{ShootDay}/{Cam}_{Roll}";
         [ObservableProperty] private string _offloadResolvedPreview = "Untitled_Production\\Day01\\CamA_A001";
         [ObservableProperty] private string _offloadVerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)";
         [ObservableProperty] private bool _offloadAutoEjectSource = false;
@@ -2899,7 +2899,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             OffloadFolderTemplate = string.IsNullOrWhiteSpace(preset.FolderTokenTemplate)
-                ? "{Project}/{ShootDay}/{Cam}_{Roll}"
+                ? "{Project}/Day{ShootDay}/{Cam}_{Roll}"
                 : preset.FolderTokenTemplate;
             if (!string.IsNullOrWhiteSpace(preset.DefaultCamera))
                 OffloadCameraLabel = preset.DefaultCamera;
