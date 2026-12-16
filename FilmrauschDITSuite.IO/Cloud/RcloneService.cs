@@ -110,6 +110,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                 var psi = new ProcessStartInfo
                 {
                     FileName = _rclonePath!,
+                    WorkingDirectory = Path.GetTempPath(),
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -175,6 +176,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                 var psi = new ProcessStartInfo
                 {
                     FileName = _rclonePath!,
+                    WorkingDirectory = Path.GetTempPath(),
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
