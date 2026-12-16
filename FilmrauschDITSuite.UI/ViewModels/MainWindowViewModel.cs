@@ -74,6 +74,84 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _hasShootDayRolloverNotice = false;
         private int? _rolloverPreviousDay;
 
+        // --- MANUAL FAKE-FORMAT CONFIRMATION OVERLAY ---
+        [ObservableProperty] private bool _hasFakeFormatConfirmOverlay = false;
+        [ObservableProperty] private string _fakeFormatConfirmTitle = string.Empty;
+        [ObservableProperty] private string _fakeFormatConfirmDetails = string.Empty;
+        [ObservableProperty] private bool _isRunningManualFakeFormat = false;
+        private VolumeEntity? _pendingManualFakeFormatVolume;
+
+        [RelayCommand]
+        private void RequestManualFakeFormat(VolumeEntity? volume)
+        {
+            if (volume == null) return;
+
+            if (volume.IsSystemDrive || volume.IsVirtualDrive || !volume.IsEjectable)
+            {
+                ShowGlobalStatus($"BLOCKED: '{volume.LastKnownLetter}' ({volume.DisplayName}) is not a removable/ejectable drive and cannot be fake-formatted.");
+                return;
+            }
+
+            if (volume.IsBusyInTransfer || _pipelineManager.IsDriveRootInUse(volume.LastKnownLetter))
+            {
+                ShowGlobalStatus($"Cannot fake-format {volume.LastKnownLetter} while an active transfer is using this drive.");
+                return;
+            }
+
+            _pendingManualFakeFormatVolume = volume;
+            FakeFormatConfirmTitle = $"FAKE-FORMAT DRIVE {volume.LastKnownLetter} ({volume.DisplayName})?";
+            FakeFormatConfirmDetails =
+                $"This will invalidate the Main & Backup boot sectors on {volume.LastKnownLetter} (SN {volume.Serial}) so cameras and Windows prompt to format the card.\n\n" +
+                $"A reversible 8 KB recovery snapshot is saved to CardRecovery BEFORE any byte is modified — you can undo anytime via Right-Click -> Restore Fake-Formatted Card.";
+            HasFakeFormatConfirmOverlay = true;
+        }
+
+        [RelayCommand]
+        private void CancelManualFakeFormat()
+        {
+            _pendingManualFakeFormatVolume = null;
+            HasFakeFormatConfirmOverlay = false;
+        }
+
+        [RelayCommand]
+        private async Task ConfirmManualFakeFormatAsync()
+        {
+            var volume = _pendingManualFakeFormatVolume;
+            if (volume == null || IsRunningManualFakeFormat) return;
+
+            IsRunningManualFakeFormat = true;
+            HasFakeFormatConfirmOverlay = false;
+            _pendingManualFakeFormatVolume = null;
+
+            // Release any active Watchdog file handles on this drive first
+            string normRoot = volume.LastKnownLetter.TrimEnd('\\') + "\\";
+            foreach (var p in _allSyncProfiles.Where(p => p.IsWatchdogActive && p.PeerFolders.Any(f => f.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))))
+            {
+                _watchdogManager.StopWatchdog(p.SyncID);
+                p.IsWatchdogActive = false;
+            }
+
+            ShowGlobalStatus($"Running Parashoot Fake-Format on {volume.LastKnownLetter}...");
+            string projName = IsNoProject(ActiveProject) ? "Manual" : (ActiveProject?.Name ?? "Manual");
+
+            try
+            {
+                var res = await Task.Run(() => _cardFakeFormatter.FakeFormatCard(
+                    volume.LastKnownLetter,
+                    volume.Serial,
+                    projName,
+                    "Manual",
+                    volume));
+                ShowGlobalStatus(res.Message);
+                await Task.Delay(350);
+                RefreshHardwareStatus();
+            }
+            finally
+            {
+                IsRunningManualFakeFormat = false;
+            }
+        }
+
         // --- MID-TRANSFER EXIT PROTECTION OVERLAY ---
         [ObservableProperty] private bool _hasExitConfirmOverlay = false;
         [ObservableProperty] private string _exitConfirmDetails = string.Empty;
@@ -2162,28 +2240,35 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                         auditRecord.FilesFailed == 0 &&
                                         auditRecord.MhlPaths.Count >= req.DestinationRoots.Count;
 
+                                    var postOffloadNotes = new List<string>();
+
                                     if (req.FakeFormatBeforeEject && verifiedForInvalidation)
                                     {
                                         if (req.RequireTwoTargetsForFakeFormat && req.DestinationRoots.Count < 2)
                                         {
-                                            Dispatcher.UIThread.Post(() =>
-                                                ShowGlobalStatus("Fake-Format skipped by safety gate: at least 2 verified destinations are required."));
+                                            postOffloadNotes.Add("Fake-Format skipped (Project Safety requires 2+ backup targets — disable in Project Settings for 1-target offloads)");
                                         }
                                         else
                                         {
                                             var srcVol = ActiveVolumes.FirstOrDefault(v =>
                                                 string.Equals(v.LastKnownLetter.TrimEnd('\\'), srcRoot!.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
                                             var ffRes = _cardFakeFormatter.FakeFormatCard(srcRoot!, req.SourceVolumeSerial, req.ProjectName, req.RollLabel, srcVol);
-                                            Dispatcher.UIThread.Post(() => ShowGlobalStatus(ffRes.Message));
+                                            postOffloadNotes.Add(ffRes.Message);
                                         }
                                     }
 
                                     if (req.AutoEjectSource && verifiedForInvalidation)
                                     {
                                         var ejectRes = _safeEjector.EjectVolume(srcRoot!);
+                                        postOffloadNotes.Add($"Auto-Eject {srcRoot}: {ejectRes.Message}");
+                                    }
+
+                                    if (postOffloadNotes.Count > 0)
+                                    {
+                                        string combined = string.Join("  •  ", postOffloadNotes);
                                         Dispatcher.UIThread.Post(() =>
                                         {
-                                            ShowGlobalStatus($"Offload verified • Auto-Eject {srcRoot}: {ejectRes.Message}");
+                                            ShowGlobalStatus(combined);
                                             RefreshHardwareStatus();
                                         });
                                     }

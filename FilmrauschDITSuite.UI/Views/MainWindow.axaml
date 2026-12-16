@@ -59,7 +59,8 @@
 							<MenuItem Header="✕ Clear Gaff Tape" Tag="" Click="VolumeContext_SetTape_Click"/>
 						</MenuItem>
 						<Separator/>
-						<MenuItem Header="↺ Restore Fake-Formatted Card (Undo Parashoot)" Click="VolumeContext_RestoreFakeFormat_Click"/>
+						<MenuItem Header="Fake-Format Card (Parashoot)" IsVisible="{Binding CanEject}" Click="VolumeContext_FakeFormat_Click"/>
+						<MenuItem Header="Restore Fake-Formatted Card (Undo Parashoot)" Click="VolumeContext_RestoreFakeFormat_Click"/>
 					</ContextMenu>
 				</Border.ContextMenu>
 
@@ -1482,6 +1483,27 @@
 				</Border>
 			</StackPanel>
 		</Grid>
+
+		<!-- MANUAL FAKE-FORMAT CONFIRMATION OVERLAY (INLINE, ZERO POPUP WINDOWS) -->
+		<Border IsVisible="{Binding HasFakeFormatConfirmOverlay}" Background="#CC020508" ZIndex="1001">
+			<Border Background="#0A1118" BorderBrush="#F59E0B" BorderThickness="2" CornerRadius="10"
+                    Padding="28" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #E6000000">
+				<StackPanel Spacing="16">
+					<TextBlock Text="{Binding FakeFormatConfirmTitle}" FontSize="15.5" FontWeight="Bold" Foreground="#FBBF24" TextWrapping="Wrap"/>
+					<TextBlock Text="{Binding FakeFormatConfirmDetails}" FontSize="12.5" Foreground="#E8ECEF" TextWrapping="Wrap" LineHeight="19"/>
+					<StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,6,0,0">
+						<Button Content="Cancel" Command="{Binding CancelManualFakeFormatCommand}"
+                                Background="#05080C" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1"
+                                FontWeight="SemiBold" Padding="16,9" CornerRadius="6"/>
+						<Button Content="Confirm Fake-Format" Command="{Binding ConfirmManualFakeFormatCommand}"
+                                IsEnabled="{Binding !IsRunningManualFakeFormat}"
+                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
+                                Padding="18,9" CornerRadius="6"/>
+					</StackPanel>
+				</StackPanel>
+			</Border>
+		</Border>
 
 		<!-- MID-TRANSFER EXIT PROTECTION OVERLAY (INLINE, ZERO POPUP WINDOWS) -->
 		<Border IsVisible="{Binding HasExitConfirmOverlay}" Background="#CC020508" ZIndex="1000">

@@ -610,6 +610,15 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        private void VolumeContext_FakeFormat_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is MenuItem { DataContext: VolumeEntity vol })
+            {
+                vm.RequestManualFakeFormatCommand.Execute(vol);
+            }
+        }
+
         private void VolumeContext_RestoreFakeFormat_Click(object? sender, RoutedEventArgs e)
         {
             if (DataContext is MainWindowViewModel vm &&

@@ -68,6 +68,9 @@ namespace FilmrauschDITSuite.Hardware
             SafeFileHandle hFile, long liDistanceToMove,
             out long lpNewFilePointer, uint dwMoveMethod);
 
+        private const int BackupSectorCount = 16; // 16 * 512 = 8,192 bytes (covers Main VBR [0], FAT32 Backup [6], exFAT Backup [12])
+        private const int BackupByteLength = BackupSectorCount * 512;
+
         private readonly string _recoveryDir;
 
         public CardFakeFormatter()
@@ -114,22 +117,34 @@ namespace FilmrauschDITSuite.Hardware
                 return new FakeFormatResult(false, $"Could not open {letter}:\\ for Fake-Format (Win32 error {err}).");
             }
 
-            bool locked = DeviceIoControl(handle, FSCTL_LOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
-            if (!locked)
+            // Retry FSCTL_LOCK_VOLUME briefly (Windows Explorer / Defender may hold a transient handle right after offload)
+            bool locked = false;
+            for (int attempt = 0; attempt < 6; attempt++)
             {
-                return new FakeFormatResult(false, $"Could not lock {letter}:\\ (close Explorer/NLE windows using this card first).");
+                locked = DeviceIoControl(handle, FSCTL_LOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                if (locked) break;
+                System.Threading.Thread.Sleep(250);
             }
 
             try
             {
-                DeviceIoControl(handle, FSCTL_DISMOUNT_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
-
-                // 1. Read exact 512-byte Sector 0 (Volume Boot Record)
-                SetFilePointerEx(handle, 0, out _, 0);
-                byte[] originalVbr = new byte[512];
-                if (!ReadFile(handle, originalVbr, 512, out uint bytesRead, IntPtr.Zero) || bytesRead != 512)
+                // Dismount invalidates cached filesystem handles even when Explorer had an open read handle
+                bool dismounted = DeviceIoControl(handle, FSCTL_DISMOUNT_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                if (!locked && !dismounted)
                 {
-                    return new FakeFormatResult(false, $"Failed to read boot sector from {letter}:\\ (read {bytesRead} bytes).");
+                    return new FakeFormatResult(false, $"Could not lock or dismount {letter}:\\ (close Explorer/NLE windows using this card first).");
+                }
+
+                // 1. Read first 16 sectors (8,192 bytes: Sector 0 Main VBR + Sector 6 FAT32 Backup + Sector 12 exFAT Backup!)
+                SetFilePointerEx(handle, 0, out _, 0);
+                byte[] originalSectors = new byte[BackupByteLength];
+                if (!ReadFile(handle, originalSectors, (uint)BackupByteLength, out uint bytesRead, IntPtr.Zero) || bytesRead < 512)
+                {
+                    return new FakeFormatResult(false, $"Failed to read boot sectors from {letter}:\\ (read {bytesRead} bytes, Win32 error {Marshal.GetLastWin32Error()}).");
+                }
+                if (bytesRead < BackupByteLength)
+                {
+                    Array.Resize(ref originalSectors, (int)(bytesRead - (bytesRead % 512)));
                 }
 
                 // 2. Atomically save recovery backup BEFORE modifying a single byte!
@@ -139,10 +154,10 @@ namespace FilmrauschDITSuite.Hardware
                 string vbrPath = Path.Combine(_recoveryDir, baseName + ".vbr");
                 string metaPath = Path.Combine(_recoveryDir, baseName + ".json");
 
-                File.WriteAllBytes(vbrPath, originalVbr);
-                if (!File.Exists(vbrPath) || new FileInfo(vbrPath).Length != 512)
+                File.WriteAllBytes(vbrPath, originalSectors);
+                if (!File.Exists(vbrPath) || new FileInfo(vbrPath).Length != originalSectors.Length)
                 {
-                    return new FakeFormatResult(false, "Aborted Fake-Format: could not verify 512-byte recovery backup on disk.");
+                    return new FakeFormatResult(false, "Aborted Fake-Format: could not verify boot-sector recovery backup on disk.");
                 }
 
                 var entry = new FakeFormatBackupEntry
@@ -156,28 +171,35 @@ namespace FilmrauschDITSuite.Hardware
                 };
                 File.WriteAllText(metaPath, JsonSerializer.Serialize(entry, new JsonSerializerOptions { WriteIndented = true }));
 
-                // 3. Flip boot sector signature & OEM marker (100% reversible by restoring originalVbr!)
-                byte[] scrambledVbr = (byte[])originalVbr.Clone();
-                scrambledVbr[510] ^= 0xFF;
-                scrambledVbr[511] ^= 0xFF;
-                for (int i = 3; i < 11; i++) scrambledVbr[i] ^= 0x5A;
+                // 3. Invalidate Main VBR (Sector 0) AND any FAT32 Backup VBR (Sector 6) / exFAT Backup VBR (Sector 12)
+                //    so neither Windows nor cameras silently recover from the backup boot sector!
+                byte[] scrambled = (byte[])originalSectors.Clone();
+                ScrambleBootSector(scrambled, sectorIndex: 0);
+                if (HasBootSignature(scrambled, sectorIndex: 6)) ScrambleBootSector(scrambled, sectorIndex: 6);   // FAT32 backup VBR
+                if (HasBootSignature(scrambled, sectorIndex: 12)) ScrambleBootSector(scrambled, sectorIndex: 12); // exFAT backup VBR
 
                 SetFilePointerEx(handle, 0, out _, 0);
-                if (!WriteFile(handle, scrambledVbr, 512, out uint written, IntPtr.Zero) || written != 512)
+                if (!WriteFile(handle, scrambled, (uint)scrambled.Length, out uint written, IntPtr.Zero) || written != scrambled.Length)
                 {
                     int wErr = Marshal.GetLastWin32Error();
                     return new FakeFormatResult(false, $"Boot sector write failed on {letter}:\\ (Win32 error {wErr}).");
                 }
 
+                // Force Windows to drop its cached filesystem view immediately
+                DeviceIoControl(handle, FSCTL_DISMOUNT_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+
                 return new FakeFormatResult(
                     true,
-                    $"Fake-Formatted {letter}:\\ (camera will now require format; 512-byte undo backup saved).",
+                    $"Fake-Formatted {letter}:\\ (camera & Windows will now require format; reversible {originalSectors.Length}-byte backup saved).",
                     RequiresAdmin: false,
                     BackupFilePath: vbrPath);
             }
             finally
             {
-                DeviceIoControl(handle, FSCTL_UNLOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                if (locked)
+                {
+                    DeviceIoControl(handle, FSCTL_UNLOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                }
             }
         }
 
@@ -202,8 +224,8 @@ namespace FilmrauschDITSuite.Hardware
                 return new FakeFormatResult(false, "No saved 512-byte Fake-Format recovery backup found for this card.");
 
             byte[] originalVbr = File.ReadAllBytes(targetVbr);
-            if (originalVbr.Length != 512)
-                return new FakeFormatResult(false, "Recovery VBR file is corrupted (must be exactly 512 bytes).");
+            if (originalVbr.Length < 512 || (originalVbr.Length % 512) != 0)
+                return new FakeFormatResult(false, "Recovery VBR file is corrupted (must be a multiple of 512 bytes).");
 
             string devicePath = $@"\\.\{letter}:";
             using var handle = CreateFile(devicePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
@@ -217,21 +239,40 @@ namespace FilmrauschDITSuite.Hardware
                     RequiresAdmin: err == ERROR_ACCESS_DENIED);
             }
 
-            DeviceIoControl(handle, FSCTL_LOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+            bool locked = DeviceIoControl(handle, FSCTL_LOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
             try
             {
                 DeviceIoControl(handle, FSCTL_DISMOUNT_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
                 SetFilePointerEx(handle, 0, out _, 0);
-                if (!WriteFile(handle, originalVbr, 512, out uint written, IntPtr.Zero) || written != 512)
+                if (!WriteFile(handle, originalVbr, (uint)originalVbr.Length, out uint written, IntPtr.Zero) || written != originalVbr.Length)
                 {
                     return new FakeFormatResult(false, $"Failed to restore boot sector on {letter}:\\ (Win32 error {Marshal.GetLastWin32Error()}).");
                 }
+                DeviceIoControl(handle, FSCTL_DISMOUNT_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
                 return new FakeFormatResult(true, $"Successfully restored original boot sector on {letter}:\\! Re-insert card if Explorer doesn't refresh immediately.");
             }
             finally
             {
-                DeviceIoControl(handle, FSCTL_UNLOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                if (locked)
+                {
+                    DeviceIoControl(handle, FSCTL_UNLOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                }
             }
+        }
+
+        private static bool HasBootSignature(byte[] buffer, int sectorIndex)
+        {
+            int offset = sectorIndex * 512;
+            return buffer.Length >= offset + 512 && buffer[offset + 510] == 0x55 && buffer[offset + 511] == 0xAA;
+        }
+
+        private static void ScrambleBootSector(byte[] buffer, int sectorIndex)
+        {
+            int offset = sectorIndex * 512;
+            if (buffer.Length < offset + 512) return;
+            buffer[offset + 510] ^= 0xFF;
+            buffer[offset + 511] ^= 0xFF;
+            for (int i = 3; i < 11; i++) buffer[offset + i] ^= 0x5A;
         }
 
         public List<FakeFormatBackupEntry> ListRecoverableCards()
