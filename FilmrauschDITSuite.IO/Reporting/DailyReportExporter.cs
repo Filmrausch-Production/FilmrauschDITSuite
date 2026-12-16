@@ -285,33 +285,80 @@ namespace FilmrauschDITSuite.IO.Reporting
                                     {
                                         string stripKey = $"{rec.RecordId}|{f.RelativePath}";
                                         stripByFileKey.TryGetValue(stripKey, out string? stripPath);
+                                        bool isAudioFile = IsAudioExtension(Path.GetExtension(f.FileName));
+                                        bool isVideoCard = !isAudioFile && (f.IsVideoClip || (!string.IsNullOrEmpty(stripPath) && File.Exists(stripPath)) || !string.IsNullOrWhiteSpace(f.Dimensions));
 
-                                        col.Item().ShowEntire().BorderLeft(2.5f).BorderColor(goldHairline).PaddingLeft(9).PaddingBottom(9).BorderBottom(0.5f).BorderColor(borderLight).Column(clipCol =>
+                                        string actionColor = f.ActionKind switch
                                         {
-                                            clipCol.Spacing(4);
+                                            "Deleted" => "#DC2626",
+                                            "SkippedLocked" or "Failed" => "#B45309",
+                                            "Moved" => "#1D4ED8",
+                                            _ => verifiedGreen
+                                        };
+
+                                        if (isAudioFile)
+                                        {
+                                            // COMPACT AUDIO LEDGER ROW (~3-4x more compact than video cards!)
+                                            col.Item().ShowEntire().BorderLeft(1.8f).BorderColor("#94A3B8").PaddingLeft(7).PaddingVertical(3).BorderBottom(0.4f).BorderColor(borderLight).Column(audioCol =>
+                                            {
+                                                audioCol.Spacing(1.5f);
+                                                audioCol.Item().Row(r =>
+                                                {
+                                                    r.RelativeItem().Text(t =>
+                                                    {
+                                                        t.Span("♪ ").FontSize(8).Bold().FontColor(goldAccent);
+                                                        t.Span(f.FileName).Bold().FontSize(8.2f).FontColor(inkPrimary);
+                                                        t.Span($"  ({f.FormattedSize})").FontSize(7.5f).FontColor(inkMuted);
+                                                        if (!string.IsNullOrWhiteSpace(f.HashValue))
+                                                        {
+                                                            t.Span($"   •   {FormatHashLabel(f.HashAlgorithm)}: ").FontSize(7).Bold().FontColor(inkSecondary);
+                                                            t.Span(f.HashValue).FontSize(7).FontColor(inkMuted);
+                                                        }
+                                                    });
+                                                    r.ConstantItem(72).AlignRight().Text(f.ActionKind.ToUpperInvariant()).FontSize(6.8f).Bold().FontColor(actionColor).LetterSpacing(0.05f);
+                                                });
+
+                                                audioCol.Item().Text(t =>
+                                                {
+                                                    t.Span(f.RelativePath).FontSize(6.8f).FontColor(inkMuted);
+                                                    if (f.DestinationPaths.Count > 0)
+                                                    {
+                                                        t.Span($"   →   {string.Join("  |  ", f.DestinationPaths)}").FontSize(6.8f).FontColor(inkSecondary);
+                                                    }
+                                                    t.Span($"   •   {f.Status}").FontSize(6.8f).SemiBold().FontColor(verifiedGreen);
+                                                    if (!string.IsNullOrWhiteSpace(f.ErrorDetail))
+                                                    {
+                                                        t.Span($"   •   Note: {f.ErrorDetail}").FontSize(6.8f).FontColor("#B45309");
+                                                    }
+                                                });
+                                            });
+                                            continue;
+                                        }
+
+                                        // VIDEO HERO CARD (larger 104pt 4-frame contact strip) & STANDARD NON-AUDIO FILE CARD
+                                        float padBottom = isVideoCard ? 11f : 7f;
+                                        float titleFont = isVideoCard ? 10.5f : 9.2f;
+                                        float metaFont = isVideoCard ? 8f : 7.3f;
+
+                                        col.Item().ShowEntire().BorderLeft(2.5f).BorderColor(goldHairline).PaddingLeft(9).PaddingBottom(padBottom).BorderBottom(0.5f).BorderColor(borderLight).Column(clipCol =>
+                                        {
+                                            clipCol.Spacing(isVideoCard ? 5 : 3.5f);
 
                                             // Clip Title Line: "0007U4.MXF   163.0 MB"
                                             clipCol.Item().Row(r =>
                                             {
                                                 r.RelativeItem().Text(t =>
                                                 {
-                                                    t.Span(f.FileName).Bold().FontSize(10).FontColor(inkPrimary);
-                                                    t.Span($"   {f.FormattedSize}").FontSize(9).FontColor(inkMuted);
+                                                    t.Span(f.FileName).Bold().FontSize(titleFont).FontColor(inkPrimary);
+                                                    t.Span($"   {f.FormattedSize}").FontSize(titleFont - 1f).FontColor(inkMuted);
                                                 });
-                                                string actionColor = f.ActionKind switch
-                                                {
-                                                    "Deleted" => "#DC2626",
-                                                    "SkippedLocked" or "Failed" => "#B45309",
-                                                    "Moved" => "#1D4ED8",
-                                                    _ => verifiedGreen
-                                                };
                                                 r.ConstantItem(120).AlignRight().Text(f.ActionKind.ToUpperInvariant()).FontSize(7.5f).Bold().FontColor(actionColor).LetterSpacing(0.06f);
                                             });
 
-                                            // Edge-to-Edge 4-Frame Filmstrip (when extracted)
+                                            // Larger Edge-to-Edge 4-Frame Filmstrip for Video Clips
                                             if (!string.IsNullOrEmpty(stripPath) && File.Exists(stripPath))
                                             {
-                                                clipCol.Item().Border(0.5f).BorderColor(borderLight).Height(82).Image(stripPath).FitWidth();
+                                                clipCol.Item().Border(0.6f).BorderColor(borderLight).Height(104).Image(stripPath).FitWidth();
                                             }
 
                                             // 2-Column Metadata & Verification Details
@@ -320,16 +367,16 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                 metaRow.Spacing(14);
 
                                                 // Left Column: Video / File Metadata
-                                                metaRow.ConstantItem(155).Column(left =>
+                                                metaRow.ConstantItem(162).Column(left =>
                                                 {
-                                                    left.Spacing(1.5f);
+                                                    left.Spacing(1.8f);
                                                     void Field(string k, string v)
                                                     {
                                                         if (string.IsNullOrWhiteSpace(v)) return;
                                                         left.Item().Text(t =>
                                                         {
-                                                            t.Span($"{k}: ").Bold().FontSize(7.5f).FontColor(inkPrimary);
-                                                            t.Span(v).FontSize(7.5f).FontColor(inkSecondary);
+                                                            t.Span($"{k}: ").Bold().FontSize(metaFont).FontColor(inkPrimary);
+                                                            t.Span(v).FontSize(metaFont).FontColor(inkSecondary);
                                                         });
                                                     }
 
@@ -352,13 +399,13 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                 // Right Column: Hash, Destinations, Verification Status
                                                 metaRow.RelativeItem().Column(right =>
                                                 {
-                                                    right.Spacing(1.5f);
+                                                    right.Spacing(1.8f);
                                                     if (!string.IsNullOrWhiteSpace(f.HashValue))
                                                     {
                                                         right.Item().Text(t =>
                                                         {
-                                                            t.Span($"{FormatHashLabel(f.HashAlgorithm)}: ").Bold().FontSize(7.5f).FontColor(inkPrimary);
-                                                            t.Span(f.HashValue).FontSize(7.5f).FontColor(inkSecondary);
+                                                            t.Span($"{FormatHashLabel(f.HashAlgorithm)}: ").Bold().FontSize(metaFont).FontColor(inkPrimary);
+                                                            t.Span(f.HashValue).FontSize(metaFont).FontColor(inkSecondary);
                                                         });
                                                     }
 
@@ -368,20 +415,20 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                         string destPath = f.DestinationPaths[d];
                                                         right.Item().Text(t =>
                                                         {
-                                                            t.Span($"Destination {idx}: ").Bold().FontSize(7.5f).FontColor(inkPrimary);
-                                                            t.Span(destPath).FontSize(7.5f).FontColor(inkSecondary);
+                                                            t.Span($"Destination {idx}: ").Bold().FontSize(metaFont).FontColor(inkPrimary);
+                                                            t.Span(destPath).FontSize(metaFont).FontColor(inkSecondary);
                                                         });
                                                     }
 
                                                     right.Item().Text(t =>
                                                     {
-                                                        t.Span("Status: ").Bold().FontSize(7.5f).FontColor(inkPrimary);
-                                                        t.Span(string.IsNullOrWhiteSpace(f.HashValue) ? f.Status : $"{f.Status} • {f.HashValue}").FontSize(7.5f).SemiBold().FontColor(verifiedGreen);
+                                                        t.Span("Status: ").Bold().FontSize(metaFont).FontColor(inkPrimary);
+                                                        t.Span(string.IsNullOrWhiteSpace(f.HashValue) ? f.Status : $"{f.Status} • {f.HashValue}").FontSize(metaFont).SemiBold().FontColor(verifiedGreen);
                                                     });
 
                                                     if (!string.IsNullOrWhiteSpace(f.ErrorDetail))
                                                     {
-                                                        right.Item().Text($"Note: {f.ErrorDetail}").FontSize(7.5f).FontColor("#B45309");
+                                                        right.Item().Text($"Note: {f.ErrorDetail}").FontSize(metaFont).FontColor("#B45309");
                                                     }
                                                 });
                                             });
@@ -486,6 +533,13 @@ namespace FilmrauschDITSuite.IO.Reporting
             }
             return null;
         }
+
+        private static readonly HashSet<string> _audioExts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".wav", ".bwf", ".mp3", ".aac", ".flac", ".aif", ".aiff", ".m4a", ".ogg", ".opus", ".wma", ".caf"
+        };
+
+        private static bool IsAudioExtension(string ext) => !string.IsNullOrEmpty(ext) && _audioExts.Contains(ext);
 
         private static string FormatHashLabel(string algo) => algo.ToLowerInvariant() switch
         {
