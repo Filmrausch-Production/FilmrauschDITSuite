@@ -36,10 +36,10 @@ try {
         -p:Version=$Version `
         -o $publishDir
 
-    # 4. Pack Setup.exe + delta .nupkg
-    Write-Host "Packing FilmrauschDITSuite-win-Setup.exe via Velopack..." -ForegroundColor Cyan
+    # 4. Pack Setup.exe + delta .nupkg (use separate PackId so install dir %LOCALAPPDATA%\FilmrauschDITSuiteApp never collides with user data in %LOCALAPPDATA%\FilmrauschDITSuite!)
+    Write-Host "Packing Filmrausch DIT Suite Setup.exe via Velopack..." -ForegroundColor Cyan
     vpk pack `
-        -u FilmrauschDITSuite `
+        -u FilmrauschDITSuiteApp `
         -v $Version `
         --runtime win-x64 `
         -p $publishDir `

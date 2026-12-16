@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           vpk pack `
-            -u FilmrauschDITSuite `
+            -u FilmrauschDITSuiteApp `
             -v ${{ steps.ver.outputs.version }} `
             --runtime win-x64 `
             -p ./publish/win-x64 `
