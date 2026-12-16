@@ -40,6 +40,7 @@ namespace FilmrauschDITSuite.IO.Reporting
             if (!_licenseConfigured)
             {
                 QuestPDF.Settings.License = LicenseType.Community;
+                QuestPDF.Settings.UseSystemFonts = true;
                 _licenseConfigured = true;
             }
         }
@@ -306,7 +307,7 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                 {
                                                     r.RelativeItem().Text(t =>
                                                     {
-                                                        t.Span("♪ ").FontSize(8).Bold().FontColor(goldAccent);
+                                                        t.Span("AUDIO  ").FontSize(6.5f).Bold().FontColor(goldAccent).LetterSpacing(0.06f);
                                                         t.Span(f.FileName).Bold().FontSize(8.2f).FontColor(inkPrimary);
                                                         t.Span($"  ({f.FormattedSize})").FontSize(7.5f).FontColor(inkMuted);
                                                         if (!string.IsNullOrWhiteSpace(f.HashValue))
@@ -323,7 +324,7 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                     t.Span(f.RelativePath).FontSize(6.8f).FontColor(inkMuted);
                                                     if (f.DestinationPaths.Count > 0)
                                                     {
-                                                        t.Span($"   →   {string.Join("  |  ", f.DestinationPaths)}").FontSize(6.8f).FontColor(inkSecondary);
+                                                        t.Span($"   |   {string.Join("  ;  ", f.DestinationPaths)}").FontSize(6.8f).FontColor(inkSecondary);
                                                     }
                                                     t.Span($"   •   {f.Status}").FontSize(6.8f).SemiBold().FontColor(verifiedGreen);
                                                     if (!string.IsNullOrWhiteSpace(f.ErrorDetail))
