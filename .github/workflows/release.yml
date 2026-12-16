@@ -101,5 +101,6 @@ jobs:
             --token "$env:RELEASES_REPO_TOKEN" `
             --tag "${{ steps.ver.outputs.tag }}" `
             --releaseName "Filmrausch DIT Suite ${{ steps.ver.outputs.tag }}" `
+            --merge `
             --publish `
             -o ./Releases
