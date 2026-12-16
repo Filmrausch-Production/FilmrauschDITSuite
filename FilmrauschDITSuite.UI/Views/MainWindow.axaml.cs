@@ -655,10 +655,25 @@ namespace FilmrauschDITSuite.UI.Views
                 }
             }
 
-            if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+            // Route full exit through App.BeginGracefulShutdownAsync so the animated closing popup appears!
+            if (Avalonia.Application.Current is App app &&
+                Avalonia.Application.Current.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
             {
-                desktop.Shutdown();
+                e.Cancel = true;
+                _ = app.BeginGracefulShutdownAsync(desktop);
             }
+        }
+
+        public MainWindowViewModel? DetachViewModelForAsyncShutdown()
+        {
+            var vm = _subscribedVm;
+            if (vm != null)
+            {
+                vm.RequestOpenSettings -= OpenSettingsDialog;
+                vm.RequestOpenProjectEditor -= OpenProjectEditorDialog;
+                _subscribedVm = null;
+            }
+            return vm;
         }
 
         public void NotifyMinimizedToTray(string message)

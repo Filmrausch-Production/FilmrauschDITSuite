@@ -1,12 +1,12 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.UI.ViewModels;
 using FilmrauschDITSuite.UI.Views;
 
@@ -16,6 +16,7 @@ public partial class App : Application
 {
     private TrayIcon? _trayIcon;
     private MainWindow? _mainWindow;
+    private bool _isShuttingDown;
 
     public override void Initialize()
     {
@@ -32,64 +33,125 @@ public partial class App : Application
 
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            var vm = new MainWindowViewModel();
-            _mainWindow = new MainWindow { DataContext = vm };
-
-            vm.BackgroundNotificationRequested += msg =>
-            {
-                if (_mainWindow != null && !_mainWindow.IsVisible)
-                {
-                    _mainWindow.NotifyMinimizedToTray(msg);
-                }
-            };
-
-            vm.RequestHideToTray += () =>
-            {
-                if (_mainWindow != null)
-                {
-                    _mainWindow.Hide();
-                    _mainWindow.NotifyMinimizedToTray("Active transfer continues safely in the background.");
-                }
-            };
-
-            vm.RequestForceExitApplication += () =>
-            {
-                if (_mainWindow != null)
-                {
-                    _mainWindow.AllowExplicitClose = true;
-                    _trayIcon?.Dispose();
-                    _trayIcon = null;
-                    _mainWindow.Close();
-                }
-                desktop.Shutdown();
-            };
-
-            SetupTrayIcon(desktop, _mainWindow);
-
-            // When a second launch attempt occurs, bring this existing instance to the front!
-            Program.StartActivationListener(() => Dispatcher.UIThread.Post(() =>
-            {
-                if (_mainWindow != null)
-                {
-                    RestoreMainWindow(_mainWindow);
-                }
-            }));
-
             if (startInBackground)
             {
-                // Keep window hidden on Windows startup; Watchdogs are already running in the background!
-                desktop.MainWindow = _mainWindow;
-                _mainWindow.ShowInTaskbar = false;
-                _mainWindow.WindowState = WindowState.Minimized;
-                _mainWindow.Opened += OnBackgroundStartupOpened;
+                // Background startup: no splash window, initialize quietly in the System Tray
+                var vm = new MainWindowViewModel();
+                InitializeMainWindow(desktop, vm, startInBackground: true);
             }
             else
             {
-                desktop.MainWindow = _mainWindow;
+                // Normal startup: show animated Filmrausch Splash Screen immediately while initializing off-thread!
+                var splash = new SplashWindow(
+                    "Starting Filmrausch DIT Suite...",
+                    "Initializing projects, hardware bay & sync profiles...");
+                desktop.MainWindow = splash;
+                splash.Show();
+
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(60); // Let splash render first frame cleanly
+                        var vm = await Task.Run(() => new MainWindowViewModel());
+                        splash.UpdateStatus("Opening workspace...", "Preparing Hardware Bay & Sync Profiles...");
+                        await Task.Delay(80);
+                        InitializeMainWindow(desktop, vm, startInBackground: false);
+                        _mainWindow?.Show();
+                        _mainWindow?.Activate();
+                    }
+                    finally
+                    {
+                        splash.Close();
+                    }
+                });
             }
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void InitializeMainWindow(
+        IClassicDesktopStyleApplicationLifetime desktop,
+        MainWindowViewModel vm,
+        bool startInBackground)
+    {
+        _mainWindow = new MainWindow { DataContext = vm };
+
+        vm.BackgroundNotificationRequested += msg =>
+        {
+            if (_mainWindow != null && !_mainWindow.IsVisible)
+            {
+                _mainWindow.NotifyMinimizedToTray(msg);
+            }
+        };
+
+        vm.RequestHideToTray += () =>
+        {
+            if (_mainWindow != null)
+            {
+                _mainWindow.Hide();
+                _mainWindow.NotifyMinimizedToTray("Active transfer continues safely in the background.");
+            }
+        };
+
+        vm.RequestForceExitApplication += () => _ = BeginGracefulShutdownAsync(desktop);
+
+        SetupTrayIcon(desktop, _mainWindow);
+
+        // When a second launch attempt occurs, bring this existing instance to the front!
+        Program.StartActivationListener(() => Dispatcher.UIThread.Post(() =>
+        {
+            if (_mainWindow != null && !_isShuttingDown)
+            {
+                RestoreMainWindow(_mainWindow);
+            }
+        }));
+
+        desktop.MainWindow = _mainWindow;
+
+        if (startInBackground)
+        {
+            _mainWindow.ShowInTaskbar = false;
+            _mainWindow.WindowState = WindowState.Minimized;
+            _mainWindow.Opened += OnBackgroundStartupOpened;
+            _mainWindow.Show();
+        }
+    }
+
+    public async Task BeginGracefulShutdownAsync(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        if (_isShuttingDown) return;
+        _isShuttingDown = true;
+
+        var closingSplash = new SplashWindow(
+            "Closing Filmrausch DIT Suite...",
+            "Stopping Watchdogs & safely releasing hardware handles...");
+        closingSplash.Show();
+
+        try
+        {
+            if (_mainWindow != null)
+            {
+                _mainWindow.Hide();
+                var vmToDispose = _mainWindow.DetachViewModelForAsyncShutdown();
+                await Task.Delay(60); // Let animated closing popup render immediately
+                if (vmToDispose != null)
+                {
+                    await Task.Run(() => vmToDispose.Dispose());
+                }
+                _mainWindow.AllowExplicitClose = true;
+                _mainWindow.Close();
+            }
+
+            _trayIcon?.Dispose();
+            _trayIcon = null;
+        }
+        finally
+        {
+            closingSplash.Close();
+            desktop.Shutdown();
+        }
     }
 
     private void OnBackgroundStartupOpened(object? sender, EventArgs e)
@@ -120,11 +182,7 @@ public partial class App : Application
                     return;
                 }
 
-                mainWindow.AllowExplicitClose = true;
-                _trayIcon?.Dispose();
-                _trayIcon = null;
-                mainWindow.Close();
-                desktop.Shutdown();
+                _ = BeginGracefulShutdownAsync(desktop);
             };
 
             var menu = new NativeMenu();
