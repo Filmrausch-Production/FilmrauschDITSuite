@@ -38,7 +38,9 @@ namespace FilmrauschDITSuite.Hardware
         private const uint FSCTL_LOCK_VOLUME = 0x00090018;
         private const uint FSCTL_UNLOCK_VOLUME = 0x0009001C;
         private const uint FSCTL_DISMOUNT_VOLUME = 0x00090020;
+        private const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140;
         private const int ERROR_ACCESS_DENIED = 5;
+        private static readonly byte[] FakeFormatMarker = System.Text.Encoding.ASCII.GetBytes("FILMRAUSCH_FAKEFMT");
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
         private static extern SafeFileHandle CreateFile(
@@ -147,6 +149,14 @@ namespace FilmrauschDITSuite.Hardware
                     Array.Resize(ref originalSectors, (int)(bytesRead - (bytesRead % 512)));
                 }
 
+                // Prevent double-fake-formatting an already invalidated card (would save scrambled bytes as backup!)
+                if (IsAlreadyFakeFormatted(originalSectors))
+                {
+                    return new FakeFormatResult(
+                        false,
+                        $"Drive {letter}:\\ is ALREADY Fake-Formatted! Use Right-Click -> 'Restore Fake-Formatted Card' to undo.");
+                }
+
                 // 2. Atomically save recovery backup BEFORE modifying a single byte!
                 string safeSerial = string.IsNullOrWhiteSpace(volumeSerial) ? "UNKNOWN" : volumeSerial.Trim();
                 string stamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
@@ -171,12 +181,13 @@ namespace FilmrauschDITSuite.Hardware
                 };
                 File.WriteAllText(metaPath, JsonSerializer.Serialize(entry, new JsonSerializerOptions { WriteIndented = true }));
 
-                // 3. Invalidate Main VBR (Sector 0) AND any FAT32 Backup VBR (Sector 6) / exFAT Backup VBR (Sector 12)
-                //    so neither Windows nor cameras silently recover from the backup boot sector!
+                // 3. Fully invalidate ALL 512 bytes of Main VBR (Sector 0) AND FAT32 Backup VBR (Sector 6)
+                //    AND exFAT Backup VBR (Sector 12). On FAT32, Windows fastfat.sys ignores bytes 510-511
+                //    and mounts via BPB fields (bytes 11-13 & 82-89), so scrambling the ENTIRE sector is required!
                 byte[] scrambled = (byte[])originalSectors.Clone();
-                ScrambleBootSector(scrambled, sectorIndex: 0);
-                if (HasBootSignature(scrambled, sectorIndex: 6)) ScrambleBootSector(scrambled, sectorIndex: 6);   // FAT32 backup VBR
-                if (HasBootSignature(scrambled, sectorIndex: 12)) ScrambleBootSector(scrambled, sectorIndex: 12); // exFAT backup VBR
+                ScrambleFullBootSector(scrambled, sectorIndex: 0, writeMarker: true);
+                if (HasBootSignature(scrambled, sectorIndex: 6)) ScrambleFullBootSector(scrambled, sectorIndex: 6, writeMarker: false);   // FAT32 backup VBR
+                if (HasBootSignature(scrambled, sectorIndex: 12)) ScrambleFullBootSector(scrambled, sectorIndex: 12, writeMarker: false); // exFAT backup VBR
 
                 SetFilePointerEx(handle, 0, out _, 0);
                 if (!WriteFile(handle, scrambled, (uint)scrambled.Length, out uint written, IntPtr.Zero) || written != scrambled.Length)
@@ -185,8 +196,9 @@ namespace FilmrauschDITSuite.Hardware
                     return new FakeFormatResult(false, $"Boot sector write failed on {letter}:\\ (Win32 error {wErr}).");
                 }
 
-                // Force Windows to drop its cached filesystem view immediately
+                // Force Windows to drop its cached filesystem view & refresh volume properties immediately
                 DeviceIoControl(handle, FSCTL_DISMOUNT_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                DeviceIoControl(handle, IOCTL_DISK_UPDATE_PROPERTIES, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
 
                 return new FakeFormatResult(
                     true,
@@ -214,10 +226,16 @@ namespace FilmrauschDITSuite.Hardware
             string? targetVbr = vbrFilePath;
             if (string.IsNullOrWhiteSpace(targetVbr))
             {
-                var latest = ListRecoverableCards()
-                    .FirstOrDefault(e => e.DriveLetter.StartsWith($"{letter}:", StringComparison.OrdinalIgnoreCase))
-                    ?? ListRecoverableCards().FirstOrDefault();
-                targetVbr = latest?.VbrFilePath;
+                // Prefer the most recent GENUINE (valid 0x55 0xAA, non-scrambled) backup for this drive letter!
+                var allBackups = ListRecoverableCards();
+                var matchingDrive = allBackups
+                    .Where(e => e.DriveLetter.StartsWith($"{letter}:", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                targetVbr = matchingDrive.FirstOrDefault(e => IsGenuineBootBackupFile(e.VbrFilePath))?.VbrFilePath
+                            ?? allBackups.FirstOrDefault(e => IsGenuineBootBackupFile(e.VbrFilePath))?.VbrFilePath
+                            ?? matchingDrive.FirstOrDefault()?.VbrFilePath
+                            ?? allBackups.FirstOrDefault()?.VbrFilePath;
             }
 
             if (string.IsNullOrWhiteSpace(targetVbr) || !File.Exists(targetVbr))
@@ -249,6 +267,7 @@ namespace FilmrauschDITSuite.Hardware
                     return new FakeFormatResult(false, $"Failed to restore boot sector on {letter}:\\ (Win32 error {Marshal.GetLastWin32Error()}).");
                 }
                 DeviceIoControl(handle, FSCTL_DISMOUNT_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                DeviceIoControl(handle, IOCTL_DISK_UPDATE_PROPERTIES, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
                 return new FakeFormatResult(true, $"Successfully restored original boot sector on {letter}:\\! Re-insert card if Explorer doesn't refresh immediately.");
             }
             finally
@@ -266,13 +285,42 @@ namespace FilmrauschDITSuite.Hardware
             return buffer.Length >= offset + 512 && buffer[offset + 510] == 0x55 && buffer[offset + 511] == 0xAA;
         }
 
-        private static void ScrambleBootSector(byte[] buffer, int sectorIndex)
+        private static bool IsAlreadyFakeFormatted(byte[] buffer)
+        {
+            if (buffer.Length < FakeFormatMarker.Length) return false;
+            for (int i = 0; i < FakeFormatMarker.Length; i++)
+            {
+                if (buffer[i] != FakeFormatMarker[i]) return false;
+            }
+            return true;
+        }
+
+        private static bool IsGenuineBootBackupFile(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return false;
+                byte[] bytes = File.ReadAllBytes(path);
+                return bytes.Length >= 512 && !IsAlreadyFakeFormatted(bytes) && HasBootSignature(bytes, 0);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void ScrambleFullBootSector(byte[] buffer, int sectorIndex, bool writeMarker)
         {
             int offset = sectorIndex * 512;
             if (buffer.Length < offset + 512) return;
-            buffer[offset + 510] ^= 0xFF;
-            buffer[offset + 511] ^= 0xFF;
-            for (int i = 3; i < 11; i++) buffer[offset + i] ^= 0x5A;
+            for (int i = 0; i < 512; i++)
+            {
+                buffer[offset + i] ^= 0xA5;
+            }
+            if (writeMarker)
+            {
+                Buffer.BlockCopy(FakeFormatMarker, 0, buffer, offset, FakeFormatMarker.Length);
+            }
         }
 
         public List<FakeFormatBackupEntry> ListRecoverableCards()
