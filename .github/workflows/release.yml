@@ -88,12 +88,17 @@ jobs:
           path: ./Releases/*
 
       - name: Publish to Public Releases Repo (FilmrauschDITSuite-Releases)
-        if: ${{ secrets.RELEASES_REPO_TOKEN != '' }}
+        env:
+          RELEASES_REPO_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         shell: pwsh
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:RELEASES_REPO_TOKEN)) {
+            Write-Host "RELEASES_REPO_TOKEN secret is not set — skipping upload to FilmrauschDITSuite-Releases."
+            exit 0
+          }
           vpk upload github `
             --repoUrl "https://github.com/Filmrausch-Production/FilmrauschDITSuite-Releases" `
-            --token "${{ secrets.RELEASES_REPO_TOKEN }}" `
+            --token "$env:RELEASES_REPO_TOKEN" `
             --tag "${{ steps.ver.outputs.tag }}" `
             --releaseName "Filmrausch DIT Suite ${{ steps.ver.outputs.tag }}" `
             --publish `
