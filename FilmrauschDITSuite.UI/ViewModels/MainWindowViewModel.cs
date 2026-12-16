@@ -631,6 +631,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private ObservableCollection<string> _connectedRcloneRemotes = new();
         [ObservableProperty] private string _editCloudRcloneRemote = string.Empty;
         [ObservableProperty] private string _editCloudNewRemoteName = "filmrausch_gdrive";
+        [ObservableProperty] private string _editCloudOAuthClientId = string.Empty;
+        [ObservableProperty] private string _editCloudOAuthClientSecret = string.Empty;
         [ObservableProperty] private List<string> _rcloneCloudKindOptions = new() { "Google Drive", "Dropbox", "OneDrive" };
         [ObservableProperty] private string _selectedRcloneCloudKindOption = "Google Drive";
         [ObservableProperty] private string _editCloudRcloneFolderLink = string.Empty;
@@ -883,6 +885,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             var settings = _stateManager.LoadSettings();
             OperatorName = settings.OperatorName ?? string.Empty;
+            EditCloudOAuthClientId = settings.GoogleOAuthClientId ?? string.Empty;
+            EditCloudOAuthClientSecret = settings.GoogleOAuthClientSecret ?? string.Empty;
             SelectedVerificationMode = MatchVerificationOption(settings.DefaultHashAlgo);
 
             var loadedProjects = _stateManager.LoadProjects();
@@ -3958,10 +3962,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 _ => "drive"
             };
             string remoteName = string.IsNullOrWhiteSpace(EditCloudNewRemoteName) ? $"filmrausch_{kind}" : EditCloudNewRemoteName.Trim();
+            string clientId = EditCloudOAuthClientId?.Trim() ?? string.Empty;
+            string clientSecret = EditCloudOAuthClientSecret?.Trim() ?? string.Empty;
+            if (!string.IsNullOrEmpty(clientId) || !string.IsNullOrEmpty(clientSecret))
+            {
+                var s = _stateManager.LoadSettings();
+                s.GoogleOAuthClientId = clientId;
+                s.GoogleOAuthClientSecret = clientSecret;
+                _stateManager.SaveSettings(s);
+            }
             ShowGlobalStatus($"Opening browser for {SelectedRcloneCloudKindOption} OAuth login ('{remoteName}')...");
             try
             {
-                var (ok, msg) = await _rcloneService.ConnectAccountInteractiveAsync(remoteName, kind);
+                var (ok, msg) = await _rcloneService.ConnectAccountInteractiveAsync(remoteName, kind, clientId, clientSecret);
                 RefreshRcloneStatus();
                 if (ok && ConnectedRcloneRemotes.Contains(remoteName))
                     EditCloudRcloneRemote = remoteName;

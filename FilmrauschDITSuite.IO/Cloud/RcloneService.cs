@@ -140,7 +140,12 @@ namespace FilmrauschDITSuite.IO.Cloud
         /// Launches rclone's built-in OAuth browser login flow for Google Drive, Dropbox, or OneDrive.
         /// Opens the user's browser once and saves the auto-refreshing token in Filmrausch's rclone.conf.
         /// </summary>
-        public async Task<(bool Success, string Message)> ConnectAccountInteractiveAsync(string remoteName, string providerKind, CancellationToken ct = default)
+        public async Task<(bool Success, string Message)> ConnectAccountInteractiveAsync(
+            string remoteName,
+            string providerKind,
+            string? customClientId = null,
+            string? customClientSecret = null,
+            CancellationToken ct = default)
         {
             if (!IsAvailable)
                 return (false, "rclone is not installed yet. Click 'Install rclone' first.");
@@ -181,6 +186,19 @@ namespace FilmrauschDITSuite.IO.Cloud
                 psi.ArgumentList.Add("create");
                 psi.ArgumentList.Add(safeRemote);
                 psi.ArgumentList.Add(rcloneType);
+
+                if (!string.IsNullOrWhiteSpace(customClientId))
+                {
+                    psi.ArgumentList.Add($"client_id={customClientId.Trim()}");
+                }
+                if (!string.IsNullOrWhiteSpace(customClientSecret))
+                {
+                    psi.ArgumentList.Add($"client_secret={customClientSecret.Trim()}");
+                }
+                if (rcloneType == "drive")
+                {
+                    psi.ArgumentList.Add("scope=drive");
+                }
 
                 using var proc = Process.Start(psi);
                 if (proc == null) return (false, "Failed to launch rclone OAuth login.");

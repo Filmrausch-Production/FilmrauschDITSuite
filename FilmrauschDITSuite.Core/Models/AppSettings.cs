@@ -28,5 +28,7 @@ namespace FilmrauschDITSuite.Core.Models
         public string HashRetries { get; set; } = "3";
         public bool EnableAudioChimes { get; set; } = true;
         public double CloudBandwidthLimitMBps { get; set; } = 0; // 0 = Unlimited
+        public string GoogleOAuthClientId { get; set; } = string.Empty;
+        public string GoogleOAuthClientSecret { get; set; } = string.Empty;
     }
 }
