@@ -3411,10 +3411,33 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
                 catch (ArgumentException ex)
                 {
-                    // While typing an incomplete regex (e.g. "C0["), show hint and gracefully fall back to plain substring match
-                    OffloadFileFilterError = $"Invalid regex: {ex.Message}";
-                    HasOffloadFileFilterError = true;
+                    // Auto-support familiar wildcard/glob syntax like "*.wav" or "*_C0??.braw" when it isn't valid pure regex!
+                    if (q.Contains('*') || q.Contains('?'))
+                    {
+                        string globRegex = System.Text.RegularExpressions.Regex.Escape(q)
+                            .Replace(@"\*", ".*")
+                            .Replace(@"\?", ".");
+                        rx = new System.Text.RegularExpressions.Regex(
+                            globRegex,
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+                            TimeSpan.FromMilliseconds(150));
+                    }
+                    else
+                    {
+                        OffloadFileFilterError = $"Invalid regex: {ex.Message}";
+                        HasOffloadFileFilterError = true;
+                    }
                 }
+            }
+            else if (q.Contains('*') || q.Contains('?'))
+            {
+                string globRegex = System.Text.RegularExpressions.Regex.Escape(q)
+                    .Replace(@"\*", ".*")
+                    .Replace(@"\?", ".");
+                rx = new System.Text.RegularExpressions.Regex(
+                    globRegex,
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+                    TimeSpan.FromMilliseconds(150));
             }
 
             foreach (var sf in OffloadSelectableFiles)
