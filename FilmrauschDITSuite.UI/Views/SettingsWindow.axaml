@@ -5,17 +5,21 @@
         x:DataType="vm:MainWindowViewModel"
         Icon="/Assets/filmrausch.ico"
         Title="Filmrausch DIT Suite — Global Settings"
-        Width="680" Height="825"
+        Width="680" Height="780"
+        MinWidth="600" MinHeight="560"
         WindowStartupLocation="CenterOwner"
-        CanResize="False"
+        CanResize="True"
         Background="#05080C" Foreground="#E8ECEF">
 
-	<Border Padding="30" BorderBrush="#DFCA9B" BorderThickness="1">
-		<StackPanel Spacing="16">
-			<StackPanel Spacing="2">
+	<Border Padding="24,20" BorderBrush="#DFCA9B" BorderThickness="1">
+		<Grid RowDefinitions="Auto, *, Auto">
+			<StackPanel Grid.Row="0" Spacing="2" Margin="0,0,0,14">
 				<TextBlock Text="GLOBAL SUITE SETTINGS" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
 				<TextBlock Text="Application-wide defaults across all projects, Sync Profiles, and Daily PDF Reports." FontSize="12" Foreground="#71717A"/>
 			</StackPanel>
+
+			<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+				<StackPanel Spacing="12" Margin="0,0,4,0">
 
 			<!-- Operator & Watchdog Defaults -->
 			<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
@@ -102,9 +106,11 @@
                             Padding="12,7" CornerRadius="5" Margin="8,0,0,0" VerticalAlignment="Center"/>
 				</Grid>
 			</Border>
+				</StackPanel>
+			</ScrollViewer>
 
-			<!-- Action Buttons -->
-			<Grid ColumnDefinitions="*, *" Margin="0,8,0,0">
+			<!-- Pinned Action Buttons (always visible at any DPI) -->
+			<Grid Grid.Row="2" ColumnDefinitions="*, *" Margin="0,14,0,0">
 				<Button Grid.Column="0" Content="Cancel" Click="Cancel_Click" Height="40" Margin="0,0,10,0"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" CornerRadius="4"/>
@@ -112,6 +118,6 @@
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="#DFCA9B" Foreground="Black" FontWeight="Bold" CornerRadius="4"/>
 			</Grid>
-		</StackPanel>
+		</Grid>
 	</Border>
 </Window>
