@@ -9,8 +9,10 @@ namespace FilmrauschDITSuite.Core.Engine
 {
     public class StateManager
     {
+        private static readonly JsonSerializerOptions WriteIndentedOptions = new() { WriteIndented = true };
         private readonly string _dataDirectory;
         private readonly object _ioLock = new();
+        private AppSettings? _cachedSettings;
 
         public StateManager()
         {
@@ -57,8 +59,7 @@ namespace FilmrauschDITSuite.Core.Engine
         {
             string targetPath = ResolveSafeFilePath(fileName);
             string tempPath = targetPath + ".tmp";
-            var options = new JsonSerializerOptions { WriteIndented = true };
-            var json = JsonSerializer.Serialize(data, options);
+            var json = JsonSerializer.Serialize(data, WriteIndentedOptions);
 
             lock (_ioLock)
             {
@@ -100,8 +101,22 @@ namespace FilmrauschDITSuite.Core.Engine
         public void SaveVolumes(List<VolumeEntity> volumes) => SaveJson("PingPong_Volumes.json", volumes);
         public List<VolumeEntity> LoadVolumes() => LoadJson<List<VolumeEntity>>("PingPong_Volumes.json") ?? new List<VolumeEntity>();
 
-        public void SaveSettings(AppSettings settings) => SaveJson("PingPong_Settings.json", settings);
-        public AppSettings LoadSettings() => LoadJson<AppSettings>("PingPong_Settings.json") ?? new AppSettings();
+        public void SaveSettings(AppSettings settings)
+        {
+            SaveJson("PingPong_Settings.json", settings);
+            lock (_ioLock) _cachedSettings = settings;
+        }
+
+        public AppSettings LoadSettings()
+        {
+            lock (_ioLock)
+            {
+                if (_cachedSettings != null) return _cachedSettings;
+            }
+            var loaded = LoadJson<AppSettings>("PingPong_Settings.json") ?? new AppSettings();
+            lock (_ioLock) _cachedSettings = loaded;
+            return loaded;
+        }
 
         public void SaveProfiles(List<SyncJob> profiles) => SaveJson("PingPong_Profiles.json", profiles);
         public List<SyncJob> LoadProfiles() => LoadJson<List<SyncJob>>("PingPong_Profiles.json") ?? new List<SyncJob>();

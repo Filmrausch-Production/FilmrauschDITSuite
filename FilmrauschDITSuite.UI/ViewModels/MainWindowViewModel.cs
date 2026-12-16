@@ -1260,19 +1260,31 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
-        private void RefreshHardwareStatus()
+        private readonly List<TransferRecord> _rawDiskTransferRecords = new();
+        private bool _hasLoadedTransferHistoryOnce = false;
+        private int _hardwareRefreshVersion;
+
+        private void RefreshHardwareStatus() => _ = RefreshHardwareStatusAsync();
+
+        private async Task RefreshHardwareStatusAsync()
         {
-            var activeDrives = _volumeManager.GetActiveDrives();
-            HardwareStatus = $"HARDWARE BAY ({activeDrives.Count})";
+            int version = System.Threading.Interlocked.Increment(ref _hardwareRefreshVersion);
+            var activeDrives = await Task.Run(() => _volumeManager.GetActiveDrives());
+            if (version != _hardwareRefreshVersion) return;
 
-            ActiveVolumes.Clear();
-            foreach (var drive in activeDrives)
+            Dispatcher.UIThread.Post(() =>
             {
-                drive.IsBusyInTransfer = _pipelineManager.IsDriveRootInUse(drive.LastKnownLetter);
-                ActiveVolumes.Add(drive);
-            }
+                HardwareStatus = $"HARDWARE BAY ({activeDrives.Count})";
 
-            UpdateVolumeProjectHighlightsAndGrouping();
+                ActiveVolumes.Clear();
+                foreach (var drive in activeDrives)
+                {
+                    drive.IsBusyInTransfer = _pipelineManager.IsDriveRootInUse(drive.LastKnownLetter);
+                    ActiveVolumes.Add(drive);
+                }
+
+                UpdateVolumeProjectHighlightsAndGrouping();
+            });
         }
 
         public void UpdateVolumeProjectHighlightsAndGrouping()
@@ -2423,13 +2435,33 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private bool IsRecordInActiveDay(TransferRecord rec) => !IsRecordArchived(rec);
 
         [RelayCommand]
-        private void ReloadTransferHistory()
+        private void ReloadTransferHistory() => _ = ReloadTransferHistoryAsync(forceDiskRead: true);
+
+        private async Task ReloadTransferHistoryAsync(bool forceDiskRead)
         {
-            var all = _stateManager.LoadTransferRecords(projectId: null);
-            string? activeId = ActiveProject?.ProjectId;
+            if (forceDiskRead || !_hasLoadedTransferHistoryOnce)
+            {
+                var loaded = await Task.Run(() => _stateManager.LoadTransferRecords(projectId: null));
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _rawDiskTransferRecords.Clear();
+                    _rawDiskTransferRecords.AddRange(loaded);
+                    _hasLoadedTransferHistoryOnce = true;
+                    RebuildTransferHistoryFromMemory();
+                });
+            }
+            else
+            {
+                RebuildTransferHistoryFromMemory();
+            }
+        }
+
+        private void RebuildTransferHistoryFromMemory()
+        {
+            string? activeId = IsNoProject(ActiveProject) ? null : ActiveProject?.ProjectId;
 
             _allTransferRecords.Clear();
-            foreach (var rec in all)
+            foreach (var rec in _rawDiskTransferRecords)
             {
                 bool matchesActive = !string.IsNullOrEmpty(activeId) &&
                                      string.Equals(rec.ProjectId, activeId, StringComparison.OrdinalIgnoreCase);
@@ -2539,8 +2571,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (record == null) return;
             bool moveToArchive = !IsRecordArchived(record);
             record.ManualArchiveOverride = moveToArchive;
-            _stateManager.SaveTransferRecord(record);
-            ReloadTransferHistory();
+
+            // Instant in-memory UI update (0 ms lag), persist JSON asynchronously off the UI thread!
+            RebuildTransferHistoryFromMemory();
+            _ = Task.Run(() => _stateManager.SaveTransferRecord(record));
+
             ShowReportsBanner(moveToArchive
                 ? $"Moved '{record.JobName}' to Archive."
                 : $"Restored '{record.JobName}' to Active transfers.");
@@ -2560,10 +2595,18 @@ namespace FilmrauschDITSuite.UI.ViewModels
             foreach (var rec in selected)
             {
                 rec.ManualArchiveOverride = moveToArchive;
-                _stateManager.SaveTransferRecord(rec);
             }
 
-            ReloadTransferHistory();
+            // Instant in-memory UI update (0 ms lag), persist JSON files asynchronously off the UI thread!
+            RebuildTransferHistoryFromMemory();
+            _ = Task.Run(() =>
+            {
+                foreach (var rec in selected)
+                {
+                    _stateManager.SaveTransferRecord(rec);
+                }
+            });
+
             ShowReportsBanner(moveToArchive
                 ? $"Archived {selected.Count} selected transfer(s)."
                 : $"Restored {selected.Count} selected transfer(s) to Active.");
@@ -2573,11 +2616,21 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void DeleteHistoryRecord(TransferRecord? record)
         {
             if (record == null) return;
-            if (_stateManager.DeleteTransferRecord(record.RecordId))
+            string recordId = record.RecordId;
+            string jobName = record.JobName;
+
+            // Instant in-memory removal (0 ms lag) — delete JSON file asynchronously off the UI thread!
+            _rawDiskTransferRecords.RemoveAll(r => string.Equals(r.RecordId, recordId, StringComparison.OrdinalIgnoreCase));
+            _allTransferRecords.RemoveAll(r => string.Equals(r.RecordId, recordId, StringComparison.OrdinalIgnoreCase));
+            TransferHistory.Remove(record);
+            if (SelectedHistoryRecord == record)
             {
-                ReloadTransferHistory();
-                ShowReportsBanner($"Removed transfer log '{record.JobName}' from history.");
+                SelectedHistoryRecord = TransferHistory.FirstOrDefault();
             }
+
+            RebuildTransferHistoryFromMemory();
+            _ = Task.Run(() => _stateManager.DeleteTransferRecord(recordId));
+            ShowReportsBanner($"Removed transfer log '{jobName}' from history.");
         }
 
         [RelayCommand]
