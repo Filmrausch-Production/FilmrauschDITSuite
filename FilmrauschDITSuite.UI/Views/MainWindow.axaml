@@ -566,16 +566,20 @@
 									<!-- Inline Documentary File Picker & Per-File Context Folder Router -->
 									<Grid IsVisible="{Binding IsOffloadFilePickerOpen}" RowDefinitions="Auto, *">
 										<Border Grid.Row="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
-											<Grid ColumnDefinitions="Auto, Auto, 10, *, 10, 1.3*, Auto, Auto">
-												<Button Grid.Column="0" Content="All" Command="{Binding SelectAllOffloadFilesCommand}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="9,4" CornerRadius="4" Margin="0,0,4,0"/>
-												<Button Grid.Column="1" Content="None" Command="{Binding SelectNoOffloadFilesCommand}" Background="#0A1118" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="9,4" CornerRadius="4"/>
-												<TextBox Grid.Column="3" Text="{Binding OffloadFileFilterText}" PlaceholderText="Filter clips..." FontSize="11.5" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-												<TextBox Grid.Column="5" Text="{Binding OffloadBatchContextFolder}" PlaceholderText="Context folder (e.g. Interview_Max, B-Roll)..." FontSize="11.5" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-												<Button Grid.Column="6" Content="Assign to Checked" Command="{Binding AssignBatchContextToSelectedFilesCommand}"
-                                                        Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="10,5" CornerRadius="4" Margin="6,0,4,0"/>
-												<Button Grid.Column="7" Content="Clear" Command="{Binding ClearBatchContextOnSelectedFilesCommand}"
-                                                        Background="Transparent" Foreground="#A1A1AA" FontSize="11" Padding="6,5"/>
-											</Grid>
+											<StackPanel Spacing="4">
+												<Grid ColumnDefinitions="Auto, Auto, 10, *, Auto, 10, 1.2*, Auto, Auto">
+													<Button Grid.Column="0" Content="All" Command="{Binding SelectAllOffloadFilesCommand}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="9,4" CornerRadius="4" Margin="0,0,4,0"/>
+													<Button Grid.Column="1" Content="None" Command="{Binding SelectNoOffloadFilesCommand}" Background="#0A1118" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="9,4" CornerRadius="4"/>
+													<TextBox Grid.Column="3" Text="{Binding OffloadFileFilterText}" PlaceholderText="Filter clips (Regex supported, e.g. C0(0[1-9]|1[0-2])\.braw)..." FontSize="11.5" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+													<CheckBox Grid.Column="4" IsChecked="{Binding OffloadFileFilterUseRegex}" Content="Regex" FontSize="11" Foreground="#9EC3E8" VerticalAlignment="Center" Margin="6,0,0,0"/>
+													<TextBox Grid.Column="6" Text="{Binding OffloadBatchContextFolder}" PlaceholderText="Context folder (e.g. Interview_Max, B-Roll)..." FontSize="11.5" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+													<Button Grid.Column="7" Content="Assign to Checked" Command="{Binding AssignBatchContextToSelectedFilesCommand}"
+                                                            Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="10,5" CornerRadius="4" Margin="6,0,4,0"/>
+													<Button Grid.Column="8" Content="Clear" Command="{Binding ClearBatchContextOnSelectedFilesCommand}"
+                                                            Background="Transparent" Foreground="#A1A1AA" FontSize="11" Padding="6,5"/>
+												</Grid>
+												<TextBlock IsVisible="{Binding HasOffloadFileFilterError}" Text="{Binding OffloadFileFilterError}" FontSize="10.5" Foreground="#FBBF24"/>
+											</StackPanel>
 										</Border>
 
 										<Border Grid.Row="1" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="6">

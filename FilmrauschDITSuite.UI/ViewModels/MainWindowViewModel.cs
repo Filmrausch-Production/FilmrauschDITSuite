@@ -439,6 +439,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private ObservableCollection<OffloadSelectableFile> _filteredOffloadSelectableFiles = new();
         [ObservableProperty] private bool _isOffloadFilePickerOpen = false;
         [ObservableProperty] private string _offloadFileFilterText = string.Empty;
+        [ObservableProperty] private bool _offloadFileFilterUseRegex = true;
+        [ObservableProperty] private string _offloadFileFilterError = string.Empty;
+        [ObservableProperty] private bool _hasOffloadFileFilterError = false;
         [ObservableProperty] private string _offloadBatchContextFolder = string.Empty;
         [ObservableProperty] private string _offloadFileSelectionButtonText = "☰ Select Files & Context Folders";
         private bool _suppressFileSelectionRefresh;
@@ -3381,16 +3384,61 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         partial void OnOffloadFileFilterTextChanged(string value) => RebuildFilteredOffloadFiles();
+        partial void OnOffloadFileFilterUseRegexChanged(bool value) => RebuildFilteredOffloadFiles();
 
         private void RebuildFilteredOffloadFiles()
         {
             FilteredOffloadSelectableFiles.Clear();
+            OffloadFileFilterError = string.Empty;
+            HasOffloadFileFilterError = false;
+
             string q = OffloadFileFilterText?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(q))
+            {
+                foreach (var sf in OffloadSelectableFiles) FilteredOffloadSelectableFiles.Add(sf);
+                return;
+            }
+
+            System.Text.RegularExpressions.Regex? rx = null;
+            if (OffloadFileFilterUseRegex)
+            {
+                try
+                {
+                    rx = new System.Text.RegularExpressions.Regex(
+                        q,
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+                        TimeSpan.FromMilliseconds(150));
+                }
+                catch (ArgumentException ex)
+                {
+                    // While typing an incomplete regex (e.g. "C0["), show hint and gracefully fall back to plain substring match
+                    OffloadFileFilterError = $"Invalid regex: {ex.Message}";
+                    HasOffloadFileFilterError = true;
+                }
+            }
+
             foreach (var sf in OffloadSelectableFiles)
             {
-                if (string.IsNullOrEmpty(q) ||
-                    sf.RelativePath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                    sf.ContextFolder.Contains(q, StringComparison.OrdinalIgnoreCase))
+                bool matched;
+                if (rx != null)
+                {
+                    try
+                    {
+                        matched = rx.IsMatch(sf.RelativePath) ||
+                                  (!string.IsNullOrEmpty(sf.ContextFolder) && rx.IsMatch(sf.ContextFolder));
+                    }
+                    catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+                    {
+                        matched = false;
+                    }
+                }
+                else
+                {
+                    matched = sf.RelativePath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                              sf.ContextFolder.Contains(q, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (matched)
                 {
                     FilteredOffloadSelectableFiles.Add(sf);
                 }
