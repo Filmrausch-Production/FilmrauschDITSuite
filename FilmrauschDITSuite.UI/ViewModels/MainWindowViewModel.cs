@@ -197,7 +197,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             try
             {
-                var res = await Task.Run(() => _cardFakeFormatter.FakeFormatCard(
+                var res = await Task.Run(() => RunFakeFormatWithAutoElevation(
                     volume.LastKnownLetter,
                     volume.Serial,
                     projName,
@@ -210,6 +210,75 @@ namespace FilmrauschDITSuite.UI.ViewModels
             finally
             {
                 IsRunningManualFakeFormat = false;
+            }
+        }
+
+        private FakeFormatResult RunFakeFormatWithAutoElevation(
+            string driveLetter, string serial, string projectName, string rollLabel, VolumeEntity? volume)
+        {
+            var direct = _cardFakeFormatter.FakeFormatCard(driveLetter, serial, projectName, rollLabel, volume);
+            if (direct.Success || !direct.RequiresAdmin) return direct;
+
+            return InvokeElevatedCardHelper(
+                "--fake-format",
+                driveLetter,
+                serial,
+                projectName,
+                rollLabel);
+        }
+
+        private FakeFormatResult RunRestoreFakeFormatWithAutoElevation(string driveLetter)
+        {
+            var direct = _cardFakeFormatter.RestoreFakeFormattedCard(driveLetter);
+            if (direct.Success || !direct.RequiresAdmin) return direct;
+
+            return InvokeElevatedCardHelper("--restore-fake-format", driveLetter);
+        }
+
+        private static FakeFormatResult InvokeElevatedCardHelper(string modeFlag, string driveLetter, params string[] extraArgs)
+        {
+            string? exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+                return new FakeFormatResult(false, "Could not locate application executable for UAC elevation.", RequiresAdmin: true);
+
+            string resultFile = Path.Combine(Path.GetTempPath(), $"filmrausch_ff_{Guid.NewGuid():N}.json");
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = exePath,
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                };
+                psi.ArgumentList.Add(modeFlag);
+                psi.ArgumentList.Add(driveLetter);
+                psi.ArgumentList.Add(resultFile);
+                foreach (var a in extraArgs) psi.ArgumentList.Add(a ?? string.Empty);
+
+                using var proc = System.Diagnostics.Process.Start(psi);
+                if (proc == null)
+                    return new FakeFormatResult(false, "Failed to launch elevated Fake-Format helper.", RequiresAdmin: true);
+
+                proc.WaitForExit(20_000);
+                if (File.Exists(resultFile))
+                {
+                    var parsed = System.Text.Json.JsonSerializer.Deserialize<FakeFormatResult>(File.ReadAllText(resultFile));
+                    if (parsed != null) return parsed;
+                }
+                return new FakeFormatResult(false, "Elevated Fake-Format helper did not return a result.");
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                return new FakeFormatResult(false, "Administrator UAC prompt was cancelled — Fake-Format aborted.", RequiresAdmin: true);
+            }
+            catch (Exception ex)
+            {
+                return new FakeFormatResult(false, $"Elevated Fake-Format failed: {ex.Message}", RequiresAdmin: true);
+            }
+            finally
+            {
+                try { if (File.Exists(resultFile)) File.Delete(resultFile); } catch { }
             }
         }
 
@@ -2319,7 +2388,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                         {
                                             var srcVol = ActiveVolumes.FirstOrDefault(v =>
                                                 string.Equals(v.LastKnownLetter.TrimEnd('\\'), srcRoot!.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
-                                            var ffRes = _cardFakeFormatter.FakeFormatCard(srcRoot!, req.SourceVolumeSerial, req.ProjectName, req.RollLabel, srcVol);
+                                            var ffRes = RunFakeFormatWithAutoElevation(srcRoot!, req.SourceVolumeSerial, req.ProjectName, req.RollLabel, srcVol);
                                             postOffloadNotes.Add(ffRes.Message);
                                         }
                                     }
@@ -2991,7 +3060,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (volume == null) return;
             string letter = volume.LastKnownLetter;
-            var res = await Task.Run(() => _cardFakeFormatter.RestoreFakeFormattedCard(letter));
+            var res = await Task.Run(() => RunRestoreFakeFormatWithAutoElevation(letter));
             ShowGlobalStatus(res.Message);
             await Task.Delay(300);
             RefreshHardwareStatus();

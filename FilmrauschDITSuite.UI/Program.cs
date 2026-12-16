@@ -1,7 +1,10 @@
 using Avalonia;
 using System;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
+using FilmrauschDITSuite.Hardware;
 using Velopack;
 
 namespace FilmrauschDITSuite.UI;
@@ -22,6 +25,12 @@ sealed class Program
     {
         // Velopack MUST run first so install/update/uninstall hooks execute cleanly before single-instance mutex
         VelopackApp.Build().Run();
+
+        // On-demand elevated CLI helper for Parashoot Fake-Format / Restore (runs for ~0.2s via UAC 'runas' and exits)
+        if (TryRunElevatedCardHelper(args))
+        {
+            return;
+        }
 
         using var singleInstanceMutex = new Mutex(initiallyOwned: true, name: SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
@@ -111,6 +120,35 @@ sealed class Program
         }
         catch { }
         _listenerCts = null;
+    }
+
+    private static bool TryRunElevatedCardHelper(string[] args)
+    {
+        if (args == null || args.Length < 3) return false;
+
+        bool isFakeFormat = string.Equals(args[0], "--fake-format", StringComparison.OrdinalIgnoreCase);
+        bool isRestore = string.Equals(args[0], "--restore-fake-format", StringComparison.OrdinalIgnoreCase);
+        if (!isFakeFormat && !isRestore) return false;
+
+        string driveLetter = args[1];
+        string resultFile = args[2];
+        var formatter = new CardFakeFormatter();
+
+        FakeFormatResult res = isFakeFormat
+            ? formatter.FakeFormatCard(
+                driveLetter,
+                args.Length > 3 ? args[3] : "UNKNOWN",
+                args.Length > 4 ? args[4] : string.Empty,
+                args.Length > 5 ? args[5] : string.Empty)
+            : formatter.RestoreFakeFormattedCard(driveLetter);
+
+        try
+        {
+            File.WriteAllText(resultFile, JsonSerializer.Serialize(res));
+        }
+        catch { }
+
+        return true;
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.

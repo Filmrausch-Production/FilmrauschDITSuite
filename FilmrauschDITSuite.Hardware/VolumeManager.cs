@@ -195,11 +195,16 @@ namespace FilmrauschDITSuite.Hardware
                 var activeEntities = new List<VolumeEntity>();
 
                 // Surface RAW / Fake-Formatted cards in the Hardware Bay so the DIT can right-click -> Restore anytime!
+                CardFakeFormatter? recoveryProbe = unreadyDrives.Count > 0 ? new CardFakeFormatter() : null;
                 foreach (var rawDrive in unreadyDrives)
                 {
                     try
                     {
-                        if (CardFakeFormatter.IsDriveFakeFormatted(rawDrive.Name))
+                        bool isFakeFormatted = CardFakeFormatter.IsDriveFakeFormatted(rawDrive.Name) ||
+                                               (recoveryProbe != null &&
+                                                SafeEjector.CanVolumeBeEjected(rawDrive.Name, rawDrive.DriveType, false) &&
+                                                recoveryProbe.HasSavedBackupForDrive(rawDrive.Name));
+                        if (isFakeFormatted)
                         {
                             activeEntities.Add(new VolumeEntity
                             {

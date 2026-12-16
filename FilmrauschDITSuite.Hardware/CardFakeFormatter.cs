@@ -279,6 +279,14 @@ namespace FilmrauschDITSuite.Hardware
             }
         }
 
+        public bool HasSavedBackupForDrive(string driveLetter)
+        {
+            if (!TryNormalizeDriveLetter(driveLetter, out char letter)) return false;
+            return ListRecoverableCards().Any(e =>
+                e.DriveLetter.StartsWith($"{letter}:", StringComparison.OrdinalIgnoreCase) &&
+                IsGenuineBootBackupFile(e.VbrFilePath));
+        }
+
         public static bool IsDriveFakeFormatted(string driveLetter)
         {
             if (!OperatingSystem.IsWindows() || !TryNormalizeDriveLetter(driveLetter, out char letter))

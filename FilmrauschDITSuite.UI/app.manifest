@@ -5,11 +5,12 @@
        For more details visit https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests -->
   <assemblyIdentity version="1.0.0.0" name="FilmrauschDITSuite.UI.Desktop"/>
 
-  <!-- Run elevated by default so True Parashoot Fake-Format raw boot-sector writes work out of the box -->
+  <!-- Standard asInvoker so Velopack Setup.exe, Auto-Updater, Windows Startup, and Explorer Drag-and-Drop work cleanly;
+       True Parashoot Fake-Format elevates on-demand via UAC only when writing raw boot sectors -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>
