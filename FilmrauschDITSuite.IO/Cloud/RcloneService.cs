@@ -25,6 +25,8 @@ namespace FilmrauschDITSuite.IO.Cloud
     public sealed class RcloneService
     {
         private string? _rclonePath;
+        private Process? _activeOAuthProcess;
+        private readonly object _oauthLock = new();
         public string ConfigPath { get; }
 
         public bool IsAvailable
@@ -153,6 +155,16 @@ namespace FilmrauschDITSuite.IO.Cloud
                 _ => "drive"
             };
 
+            // Cancel/clean up any lingering previous OAuth process so localhost:53682 is free!
+            lock (_oauthLock)
+            {
+                if (_activeOAuthProcess != null)
+                {
+                    try { if (!_activeOAuthProcess.HasExited) _activeOAuthProcess.Kill(entireProcessTree: true); } catch { }
+                    _activeOAuthProcess = null;
+                }
+            }
+
             try
             {
                 var psi = new ProcessStartInfo
@@ -173,17 +185,43 @@ namespace FilmrauschDITSuite.IO.Cloud
                 using var proc = Process.Start(psi);
                 if (proc == null) return (false, "Failed to launch rclone OAuth login.");
 
-                var stderrTask = proc.StandardError.ReadToEndAsync(ct);
-                var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+                lock (_oauthLock) _activeOAuthProcess = proc;
 
-                await proc.WaitForExitAsync(ct);
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeoutCts.CancelAfter(TimeSpan.FromMinutes(3));
+
+                var stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+                var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+
+                try
+                {
+                    await proc.WaitForExitAsync(timeoutCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+                    return (false, "OAuth sign-in timed out or was cancelled (browser login did not finish).");
+                }
+                finally
+                {
+                    lock (_oauthLock) { if (ReferenceEquals(_activeOAuthProcess, proc)) _activeOAuthProcess = null; }
+                }
+
                 string err = await stderrTask;
                 _ = await stdoutTask;
 
                 if (proc.ExitCode == 0)
                     return (true, $"Connected '{safeRemote}' ({rcloneType}) successfully!");
 
-                return (false, $"OAuth sign-in did not complete (exit {proc.ExitCode}): {err.Trim()}");
+                // Extract a clean 1-line error instead of dumping rclone's full --help usage block
+                string cleanErr = err
+                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .FirstOrDefault(l => l.Contains("Error:", StringComparison.OrdinalIgnoreCase) ||
+                                         l.Contains("Fatal error:", StringComparison.OrdinalIgnoreCase))
+                    ?? err.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()
+                    ?? "Unknown error";
+
+                return (false, $"OAuth sign-in failed: {cleanErr.Trim()}");
             }
             catch (OperationCanceledException)
             {
