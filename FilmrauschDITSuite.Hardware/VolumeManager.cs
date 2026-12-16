@@ -184,13 +184,38 @@ namespace FilmrauschDITSuite.Hardware
 
         public List<VolumeEntity> GetActiveDrives()
         {
-            var liveDrives = DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType != DriveType.CDRom).ToList();
+            var allNonOptical = DriveInfo.GetDrives().Where(d => d.DriveType != DriveType.CDRom).ToList();
+            var liveDrives = allNonOptical.Where(d => d.IsReady).ToList();
+            var unreadyDrives = allNonOptical.Where(d => !d.IsReady).ToList();
             var liveLetters = new HashSet<string>(liveDrives.Select(d => d.Name), StringComparer.OrdinalIgnoreCase);
 
             lock (_dbLock)
             {
                 bool databaseChanged = false;
                 var activeEntities = new List<VolumeEntity>();
+
+                // Surface RAW / Fake-Formatted cards in the Hardware Bay so the DIT can right-click -> Restore anytime!
+                foreach (var rawDrive in unreadyDrives)
+                {
+                    try
+                    {
+                        if (CardFakeFormatter.IsDriveFakeFormatted(rawDrive.Name))
+                        {
+                            activeEntities.Add(new VolumeEntity
+                            {
+                                Serial = "FAKE-FORMATTED",
+                                LastKnownLetter = rawDrive.Name,
+                                HardwareName = "Fake-Formatted (Right-Click to Restore)",
+                                RoleTag = "FAKE-FORMATTED",
+                                TapeColorHex = "#F59E0B",
+                                IsEjectable = true,
+                                IsVirtualDrive = false,
+                                SortOrder = int.MaxValue - 1
+                            });
+                        }
+                    }
+                    catch { }
+                }
 
                 foreach (var d in liveDrives)
                 {

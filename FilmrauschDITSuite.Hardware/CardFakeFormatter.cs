@@ -279,6 +279,29 @@ namespace FilmrauschDITSuite.Hardware
             }
         }
 
+        public static bool IsDriveFakeFormatted(string driveLetter)
+        {
+            if (!OperatingSystem.IsWindows() || !TryNormalizeDriveLetter(driveLetter, out char letter))
+                return false;
+
+            try
+            {
+                string devicePath = $@"\\.\{letter}:";
+                using var handle = CreateFile(devicePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+                if (handle.IsInvalid) return false;
+
+                byte[] sector0 = new byte[512];
+                if (!ReadFile(handle, sector0, 512, out uint read, IntPtr.Zero) || read < FakeFormatMarker.Length)
+                    return false;
+
+                return IsAlreadyFakeFormatted(sector0);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static bool HasBootSignature(byte[] buffer, int sectorIndex)
         {
             int offset = sectorIndex * 512;

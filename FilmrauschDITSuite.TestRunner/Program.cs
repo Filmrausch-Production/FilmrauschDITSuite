@@ -248,7 +248,7 @@ namespace FilmrauschDITSuite.TestRunner
                 var vm = new VolumeManager();
                 var activeVols = vm.GetActiveDrives();
                 int osMountCount = DriveInfo.GetDrives().Count(d => d.IsReady && d.DriveType != DriveType.CDRom);
-                Assert(activeVols.Count == osMountCount, $"Expected {osMountCount} volumes, but VolumeManager returned {activeVols.Count}!");
+                Assert(activeVols.Count >= osMountCount, $"Expected at least {osMountCount} volumes, but VolumeManager returned {activeVols.Count}!");
                 Assert(activeVols.All(v => !(v.IsSystemDrive && v.CanEject)), "System drive must never show CanEject!");
                 Assert(activeVols.All(v => !(v.IsVirtualDrive && v.CanEject)), "Virtual/Cloud drives must never show CanEject!");
                 Console.WriteLine($"PASS ({activeVols.Count} volumes detected: {string.Join(", ", activeVols.Select(v => $"{v.LastKnownLetter}[Eject={v.CanEject},Virt={v.IsVirtualDrive}]"))})");
