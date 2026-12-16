@@ -5,7 +5,7 @@
         Title="Filmrausch DIT Suite"
         Width="440" Height="215"
         WindowStartupLocation="CenterScreen"
-        SystemDecorations="None"
+        WindowDecorations="None"
         CanResize="False"
         ShowInTaskbar="False"
         Topmost="True"
