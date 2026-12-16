@@ -1,0 +1,100 @@
+name: Build & Publish Windows Installer (Velopack)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semantic version to build (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $v = "${{ github.event.inputs.version }}".TrimStart('v')
+          } else {
+            $v = "${{ github.ref_name }}".TrimStart('v')
+          }
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+          echo "tag=v$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Building Filmrausch DIT Suite v$v"
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Velopack CLI (vpk)
+        shell: pwsh
+        run: dotnet tool install -g vpk
+
+      - name: Restore & Build Solution (Release)
+        shell: pwsh
+        run: dotnet build -c Release -p:Version=${{ steps.ver.outputs.version }}
+
+      - name: Run Automated Verification Suite (16/16 Quality Gate)
+        shell: pwsh
+        run: dotnet run --project FilmrauschDITSuite.TestRunner -c Release --no-build -- --ci
+
+      - name: Publish Self-Contained win-x64 Binary (No Trimming)
+        shell: pwsh
+        run: |
+          dotnet publish FilmrauschDITSuite.UI/FilmrauschDITSuite.UI.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishTrimmed=false `
+            -p:PublishReadyToRun=true `
+            -p:Version=${{ steps.ver.outputs.version }} `
+            -o ./publish/win-x64
+
+      - name: Download Previous Releases for Delta Patches (best effort)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force -Path ./Releases | Out-Null
+          vpk download github --repoUrl "https://github.com/Filmrausch-Production/FilmrauschDITSuite-Releases" -o ./Releases
+
+      - name: Pack Velopack Windows Setup.exe & Delta Packages
+        shell: pwsh
+        run: |
+          vpk pack `
+            -u FilmrauschDITSuite `
+            -v ${{ steps.ver.outputs.version }} `
+            --runtime win-x64 `
+            -p ./publish/win-x64 `
+            -e FilmrauschDITSuite.exe `
+            -i ./FilmrauschDITSuite.UI/Assets/filmrausch.ico `
+            --packTitle "Filmrausch DIT Suite" `
+            --packAuthors "Filmrausch Production" `
+            -o ./Releases
+
+      - name: Upload Installer Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FilmrauschDITSuite-win-x64-v${{ steps.ver.outputs.version }}
+          path: ./Releases/*
+
+      - name: Publish to Public Releases Repo (FilmrauschDITSuite-Releases)
+        if: ${{ secrets.RELEASES_REPO_TOKEN != '' }}
+        shell: pwsh
+        run: |
+          vpk upload github `
+            --repoUrl "https://github.com/Filmrausch-Production/FilmrauschDITSuite-Releases" `
+            --token "${{ secrets.RELEASES_REPO_TOKEN }}" `
+            --tag "${{ steps.ver.outputs.tag }}" `
+            --releaseName "Filmrausch DIT Suite ${{ steps.ver.outputs.tag }}" `
+            --publish `
+            -o ./Releases

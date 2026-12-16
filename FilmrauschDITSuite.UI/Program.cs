@@ -1,7 +1,8 @@
-﻿using Avalonia;
+using Avalonia;
 using System;
 using System.Linq;
 using System.Threading;
+using Velopack;
 
 namespace FilmrauschDITSuite.UI;
 
@@ -19,6 +20,9 @@ sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Velopack MUST run first so install/update/uninstall hooks execute cleanly before single-instance mutex
+        VelopackApp.Build().Run();
+
         using var singleInstanceMutex = new Mutex(initiallyOwned: true, name: SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
         {

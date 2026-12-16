@@ -1476,6 +1476,18 @@
 				</StackPanel>
 				</Border>
 
+				<!-- Sleek Auto-Updater Ready Pill (Strictly Locked While Transfers Are Active!) -->
+				<Border IsVisible="{Binding IsAppUpdateReady}" Background="#1E1708" BorderBrush="#DFCA9B" BorderThickness="0,1,0,0" Padding="20,7">
+					<Grid ColumnDefinitions="*, Auto">
+						<TextBlock Grid.Column="0" Text="{Binding AppUpdateReadyLabel}" FontSize="12" FontWeight="SemiBold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
+						<Button Grid.Column="1" Content="Restart &amp; Install Update"
+                                Command="{Binding RestartAndInstallUpdateCommand}"
+                                IsEnabled="{Binding !HasActiveTransfer}"
+                                ToolTip.Tip="Disabled automatically while any transfer is running"
+                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="14,5" CornerRadius="5"/>
+					</Grid>
+				</Border>
+
 				<!-- Unified Slim Bottom Notification Strip (never pushes workspace content around) -->
 				<Border IsVisible="{Binding HasGlobalStatusMessage}"
                         Background="#07131E" BorderBrush="#1E3A5F" BorderThickness="0,1,0,0" Padding="20,7">

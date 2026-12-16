@@ -24,6 +24,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly VolumeManager _volumeManager;
         private readonly StateManager _stateManager;
         private readonly WatchdogManager _watchdogManager;
+        private readonly UpdateService _updateService = new();
         private readonly SafeEjector _safeEjector = new();
         private readonly CardFakeFormatter _cardFakeFormatter = new();
         private readonly MultiFolderSyncEngine _multiSyncEngine = new();
@@ -73,6 +74,66 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _shootDayRolloverNotice = string.Empty;
         [ObservableProperty] private bool _hasShootDayRolloverNotice = false;
         private int? _rolloverPreviousDay;
+
+        // --- AUTO-UPDATER (VELOPACK) STATE ---
+        [ObservableProperty] private string _appVersionDisplay = "v1.0.0";
+        [ObservableProperty] private bool _isCheckingForUpdates = false;
+        [ObservableProperty] private bool _isAppUpdateReady = false;
+        [ObservableProperty] private string _appUpdateReadyLabel = string.Empty;
+        [ObservableProperty] private string _settingsUpdateStatusText = string.Empty;
+
+        [RelayCommand]
+        private async Task CheckForUpdatesManuallyAsync()
+        {
+            if (IsCheckingForUpdates) return;
+            IsCheckingForUpdates = true;
+            SettingsUpdateStatusText = "Checking GitHub Releases for updates...";
+
+            try
+            {
+                var res = await _updateService.CheckAndDownloadAsync(pct =>
+                    Dispatcher.UIThread.Post(() => SettingsUpdateStatusText = $"Downloading update... {pct}%"));
+
+                SettingsUpdateStatusText = res.StatusMessage;
+                if (res.UpdateReady && !string.IsNullOrEmpty(res.TargetVersion))
+                {
+                    IsAppUpdateReady = true;
+                    AppUpdateReadyLabel = $"Update Ready (v{res.TargetVersion}) — Restart & Install";
+                    ShowGlobalStatus($"Update v{res.TargetVersion} downloaded — click 'Restart & Install' in the bottom bar when transfers are idle.");
+                }
+            }
+            finally
+            {
+                IsCheckingForUpdates = false;
+            }
+        }
+
+        [RelayCommand]
+        private void RestartAndInstallUpdate()
+        {
+            if (!_updateService.TryApplyUpdatesAndRestart(HasAnyRunningOrQueuedWork, out string msg))
+            {
+                ShowGlobalStatus(msg);
+                SettingsUpdateStatusText = msg;
+            }
+        }
+
+        private async Task RunQuietStartupUpdateCheckAsync()
+        {
+            await Task.Delay(5000);
+            if (!_updateService.IsInstalledViaVelopack) return;
+
+            var res = await _updateService.CheckAndDownloadAsync();
+            if (res.UpdateReady && !string.IsNullOrEmpty(res.TargetVersion))
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    IsAppUpdateReady = true;
+                    AppUpdateReadyLabel = $"Update Ready (v{res.TargetVersion}) — Restart & Install";
+                    SettingsUpdateStatusText = res.StatusMessage;
+                });
+            }
+        }
 
         // --- MANUAL FAKE-FORMAT CONFIRMATION OVERLAY ---
         [ObservableProperty] private bool _hasFakeFormatConfirmOverlay = false;
@@ -526,6 +587,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _volumeManager = new VolumeManager();
             _stateManager = new StateManager();
             _watchdogManager = new WatchdogManager();
+            AppVersionDisplay = _updateService.CurrentVersionDisplay;
+            SettingsUpdateStatusText = $"Current version: {AppVersionDisplay}";
 
             LoadGlobalSettingsAndProjects();
 
@@ -614,6 +677,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             Task.Run(ProcessPipelineAsync);
             Task.Run(ProcessCloudQueueAsync);
             _ = Task.Run(RunStartupSyncCheckAsync);
+            _ = Task.Run(RunQuietStartupUpdateCheckAsync);
         }
 
         private async Task RunStartupSyncCheckAsync()

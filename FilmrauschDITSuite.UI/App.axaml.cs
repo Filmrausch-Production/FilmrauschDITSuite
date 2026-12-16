@@ -168,7 +168,8 @@ public partial class App : Application
     {
         try
         {
-            using var iconStream = AssetLoader.Open(new Uri("avares://FilmrauschDITSuite.UI/Assets/filmrausch.ico"));
+            string asmName = typeof(App).Assembly.GetName().Name ?? "FilmrauschDITSuite";
+            using var iconStream = AssetLoader.Open(new Uri($"avares://{asmName}/Assets/filmrausch.ico"));
             var openItem = new NativeMenuItem("Open Filmrausch DIT Suite");
             openItem.Click += (_, _) => RestoreMainWindow(mainWindow);
 
