@@ -356,10 +356,10 @@ namespace FilmrauschDITSuite.IO.Reporting
                                                 r.ConstantItem(120).AlignRight().Text(f.ActionKind.ToUpperInvariant()).FontSize(7.5f).Bold().FontColor(actionColor).LetterSpacing(0.06f);
                                             });
 
-                                            // Larger Edge-to-Edge 4-Frame Filmstrip for Video Clips
+                                            // Edge-to-Edge 4-Frame Filmstrip for Video Clips (natural aspect height, zero wasted whitespace)
                                             if (!string.IsNullOrEmpty(stripPath) && File.Exists(stripPath))
                                             {
-                                                clipCol.Item().Border(0.6f).BorderColor(borderLight).Height(104).Image(stripPath).FitWidth();
+                                                clipCol.Item().Border(0.6f).BorderColor(borderLight).Image(stripPath).FitWidth();
                                             }
 
                                             // 2-Column Metadata & Verification Details

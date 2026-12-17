@@ -49,6 +49,7 @@ namespace FilmrauschDITSuite.IO.Media
                 var psi = new ProcessStartInfo
                 {
                     FileName = _ffprobePath,
+                    WorkingDirectory = Path.GetTempPath(),
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -188,6 +189,7 @@ namespace FilmrauschDITSuite.IO.Media
                     var psi = new ProcessStartInfo
                     {
                         FileName = _ffmpegPath,
+                        WorkingDirectory = Path.GetTempPath(),
                         RedirectStandardError = true,
                         UseShellExecute = false,
                         CreateNoWindow = true
@@ -231,6 +233,7 @@ namespace FilmrauschDITSuite.IO.Media
                 var stitchPsi = new ProcessStartInfo
                 {
                     FileName = _ffmpegPath,
+                    WorkingDirectory = Path.GetTempPath(),
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
