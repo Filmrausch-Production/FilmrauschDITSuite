@@ -589,13 +589,42 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         private void UpdateProxyQueueSummary()
         {
+            var activeJob = ProxyJobQueue.FirstOrDefault(j => j.Status == ProxyJobStatus.Transcoding);
             int encoding = ProxyJobQueue.Count(j => j.Status == ProxyJobStatus.Transcoding);
             int queued = ProxyJobQueue.Count(j => j.Status == ProxyJobStatus.Queued);
             int done = ProxyJobQueue.Count(j => j.Status == ProxyJobStatus.Completed);
             int failed = ProxyJobQueue.Count(j => j.Status == ProxyJobStatus.Failed);
             string prefix = IsProxyPaused ? "PAUSED • " : string.Empty;
+
+            // Compute total Queue ETA (active clip ETA + queued clips scaled by source file size ratio)
+            string etaSegment = string.Empty;
+            if (!IsProxyPaused && activeJob?.EstimatedRemaining is { } activeEta)
+            {
+                double totalSeconds = activeEta.TotalSeconds;
+                if (queued > 0 && activeJob.ProgressPercent > 1.0)
+                {
+                    try
+                    {
+                        long activeSize = File.Exists(activeJob.SourcePath) ? new FileInfo(activeJob.SourcePath).Length : 0;
+                        double activeTotalEstSec = activeEta.TotalSeconds / Math.Max(0.02, (100.0 - activeJob.ProgressPercent) / 100.0);
+                        if (activeSize > 0 && activeTotalEstSec > 0.1)
+                        {
+                            double secPerByte = activeTotalEstSec / activeSize;
+                            foreach (var q in ProxyJobQueue.Where(j => j.Status == ProxyJobStatus.Queued))
+                            {
+                                long qSize = File.Exists(q.SourcePath) ? new FileInfo(q.SourcePath).Length : activeSize;
+                                totalSeconds += qSize * secPerByte;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                etaSegment = $" • Queue {FilmrauschDITSuite.Core.Engine.EtaEstimator.FormatEta(TimeSpan.FromSeconds(totalSeconds))}";
+            }
+
             ProxyQueueSummary = $"{prefix}{encoding} encoding • {queued} queued • {done} completed" +
-                                (failed > 0 ? $" • {failed} failed" : string.Empty);
+                                (failed > 0 ? $" • {failed} failed" : string.Empty) +
+                                etaSegment;
         }
 
         [RelayCommand]

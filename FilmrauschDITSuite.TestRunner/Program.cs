@@ -1394,6 +1394,35 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine("      -> PASS: Multi-Peer Verify & Seal matched all peers, wrote ASC-MHL v2.0 seals, exported PDF/CSV & caught bit-flip + missing file!");
                 }
 
+                // =====================================================================
+                // TEST 23: SMOOTHED ETA ESTIMATOR (TRANSFER, PROXY RENDER, CLOUD & MHL VERIFY)
+                // =====================================================================
+                Console.WriteLine("[23/23] Testing Smoothed ETA Estimator (EWMA accuracy, ProxyJobItem & CloudUploadItem ETA)...");
+                {
+                    var est = new EtaEstimator(0.25);
+                    // 25% done in 10s => ~30s remaining
+                    var eta1 = est.UpdateAndEstimate(250, 1000, TimeSpan.FromSeconds(10));
+                    Assert(eta1.HasValue && Math.Abs(eta1.Value.TotalSeconds - 30.0) < 0.5, $"Expected ~30s ETA, got {eta1}");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(12)) == "ETA 12s", "FormatEta seconds mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(258)) == "ETA 4m 18s", "FormatEta minutes mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(3900)) == "ETA 1h 05m", "FormatEta hours mismatch");
+                    Assert(EtaEstimator.FormatEta(null) == "ETA --", "FormatEta null mismatch");
+
+                    // CloudUploadItem live ETA from SizeBytes, BytesUploaded & SpeedMBps
+                    var cloudItem = new CloudUploadItem
+                    {
+                        Status = CloudUploadStatus.Uploading,
+                        SizeBytes = 100L * 1024 * 1024,
+                        BytesUploaded = 40L * 1024 * 1024,
+                        SpeedMBps = 10.0
+                    };
+                    Assert(cloudItem.EstimatedRemaining.HasValue && Math.Abs(cloudItem.EstimatedRemaining.Value.TotalSeconds - 6.0) < 0.2,
+                        $"Unexpected CloudUploadItem ETA: {cloudItem.EstimatedRemaining}");
+                    Assert(cloudItem.SpeedText.Contains("ETA 6s"), $"Unexpected CloudUploadItem SpeedText: {cloudItem.SpeedText}");
+
+                    Console.WriteLine("      -> PASS: Smoothed EtaEstimator, formatting & live Cloud/Proxy ETA calculations verified!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

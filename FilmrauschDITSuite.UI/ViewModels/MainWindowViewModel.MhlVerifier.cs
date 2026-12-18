@@ -83,12 +83,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _mhlVerifyCts = new CancellationTokenSource();
             var ct = _mhlVerifyCts.Token;
 
+            var mhlEta = new FilmrauschDITSuite.Core.Engine.EtaEstimator(0.25);
+            var mhlSw = System.Diagnostics.Stopwatch.StartNew();
             var progress = new Progress<MhlVerificationProgress>(p =>
             {
                 Dispatcher.UIThread.Post(() =>
                 {
                     MhlVerifyProgressPercent = p.PercentComplete;
-                    MhlVerifyStatusText = $"Hashing ({p.FilesProcessed}/{p.TotalFiles}) • {p.SpeedMBps:F0} MB/s • {p.CurrentFile}";
+                    var eta = mhlEta.UpdateAndEstimate(p.BytesHashed, p.TotalBytes, mhlSw.Elapsed);
+                    string etaText = FilmrauschDITSuite.Core.Engine.EtaEstimator.FormatEta(eta);
+                    MhlVerifyStatusText = $"Hashing ({p.FilesProcessed}/{p.TotalFiles}) • {p.SpeedMBps:F0} MB/s • {etaText} • {p.CurrentFile}";
                 });
             });
 
@@ -229,12 +233,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
             var ct = _mhlVerifyCts.Token;
             var startedUtc = DateTime.UtcNow;
 
+            var peerEta = new FilmrauschDITSuite.Core.Engine.EtaEstimator(0.25);
+            var peerSw = System.Diagnostics.Stopwatch.StartNew();
             var progress = new Progress<PeerVerifyProgress>(p =>
             {
                 Dispatcher.UIThread.Post(() =>
                 {
                     MhlVerifyProgressPercent = p.PercentComplete;
-                    MhlVerifyStatusText = $"Hashing ({p.FilesProcessed}/{p.TotalFiles}) • {p.SpeedMBps:F0} MB/s • {p.CurrentFile}";
+                    var eta = peerEta.UpdateAndEstimate(p.BytesHashed, p.TotalBytes, peerSw.Elapsed);
+                    string etaText = FilmrauschDITSuite.Core.Engine.EtaEstimator.FormatEta(eta);
+                    MhlVerifyStatusText = $"Hashing ({p.FilesProcessed}/{p.TotalFiles}) • {p.SpeedMBps:F0} MB/s • {etaText} • {p.CurrentFile}";
                 });
             });
 

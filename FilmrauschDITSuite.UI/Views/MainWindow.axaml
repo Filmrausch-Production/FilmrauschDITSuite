@@ -1683,7 +1683,10 @@
 						<ProgressBar Grid.Column="1" Value="{Binding CurrentJobProgress}" Minimum="0" Maximum="100" Height="8" Foreground="#10B981" Background="#0A1118" CornerRadius="4" VerticalAlignment="Center" Margin="0,0,20,0"/>
 
 						<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" Margin="0,0,20,0" VerticalAlignment="Center">
-							<TextBlock Text="{Binding CurrentJobSpeed}" Foreground="#E8ECEF" FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
+							<TextBlock Text="{Binding CurrentJobSpeed}" Foreground="#E8ECEF" FontSize="12" VerticalAlignment="Center"/>
+							<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="4" Padding="8,3" VerticalAlignment="Center" Margin="0,0,6,0">
+								<TextBlock Text="{Binding CurrentJobEta}" Foreground="#DFCA9B" FontSize="11.5" FontWeight="SemiBold"/>
+							</Border>
 							<Button Content="{Binding PauseButtonText}" Command="{Binding TogglePauseActiveJobCommand}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" CornerRadius="4" Padding="10,4" FontSize="12"/>
 							<Button Content="✕ Cancel" Command="{Binding CancelActiveJobCommand}" Background="#0A1118" Foreground="#EF4444" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,4" FontSize="12" FontWeight="SemiBold"/>
 						</StackPanel>

@@ -509,6 +509,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private SyncJob? _currentJob;
         [ObservableProperty] private double _currentJobProgress;
         [ObservableProperty] private string _currentJobSpeed = "0 MB/s";
+        [ObservableProperty] private string _currentJobEta = "ETA --";
         [ObservableProperty] private string _currentJobData = "0 B / 0 B";
 
         [ObservableProperty] private string _currentActionText = "Preparing...";
@@ -2321,6 +2322,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private async Task ProcessPipelineAsync()
         {
             var syncController = new MasterSyncController();
+            var pipelineEta = new EtaEstimator(0.25);
+            var pipelineSw = new System.Diagnostics.Stopwatch();
 
             var progress = new Progress<JobProgress>(p =>
             {
@@ -2329,7 +2332,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     if (!IsTransferPaused)
                     {
                         CurrentJobProgress = p.Percentage;
-                        CurrentJobSpeed = p.FormattedSpeedAndEta;
+                        string speedOnly = p.SpeedMegabytesPerSecond >= 1000
+                            ? $"{p.SpeedMegabytesPerSecond / 1024.0:F2} GB/s"
+                            : $"{p.SpeedMegabytesPerSecond:F0} MB/s";
+                        CurrentJobSpeed = speedOnly;
+                        var smoothedEta = pipelineEta.UpdateAndEstimate(p.BytesCompleted, p.TotalBytes, pipelineSw.Elapsed)
+                                          ?? p.EstimatedRemaining;
+                        CurrentJobEta = EtaEstimator.FormatEta(smoothedEta);
                         CurrentJobData = p.FormattedData;
                         CurrentActiveFile = p.CurrentFileName;
                         CurrentActionText = p.CurrentAction;
@@ -2343,12 +2352,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 if (job != null)
                 {
                     _pauseGate.Resume();
+                    pipelineEta.Reset();
+                    pipelineSw.Restart();
 
                     Dispatcher.UIThread.Post(() =>
                     {
                         CurrentJob = job;
                         CurrentJobProgress = 0;
                         CurrentJobSpeed = "Calculating...";
+                        CurrentJobEta = "ETA --";
                         CurrentJobData = "Comparing folder trees...";
                         CurrentActionText = "Analyzing deltas:";
                         CurrentActiveFile = job.Name;
@@ -2649,6 +2661,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         CurrentJob = null;
                         CurrentJobProgress = 0;
                         CurrentJobSpeed = "0 MB/s";
+                        CurrentJobEta = "ETA --";
                         CurrentJobData = "0 B / 0 B";
                         CurrentActionText = "";
                         CurrentActiveFile = "";
@@ -4707,7 +4720,29 @@ namespace FilmrauschDITSuite.UI.ViewModels
             int uploading = CloudUploadQueue.Count(i => i.Status == CloudUploadStatus.Uploading);
             int completed = CloudUploadQueue.Count(i => i.Status == CloudUploadStatus.Completed);
             int failed = CloudUploadQueue.Count(i => i.Status == CloudUploadStatus.Failed);
-            CloudQueueSummary = $"{uploading} uploading • {queued} queued • {completed} delivered" + (failed > 0 ? $" • {failed} failed" : string.Empty);
+
+            string etaSegment = string.Empty;
+            if (!IsCloudPaused && (uploading > 0 || queued > 0))
+            {
+                var activeItem = CloudUploadQueue.FirstOrDefault(i => i.Status == CloudUploadStatus.Uploading);
+                double rateMBps = activeItem != null && activeItem.SpeedMBps > 0.05
+                    ? activeItem.SpeedMBps
+                    : (_cloudMaxSpeedMBps > 0.05 ? _cloudMaxSpeedMBps : 0);
+
+                if (rateMBps > 0.05)
+                {
+                    long remainingBytes = CloudUploadQueue
+                        .Where(i => i.Status is CloudUploadStatus.Uploading or CloudUploadStatus.Queued)
+                        .Sum(i => Math.Max(0L, i.SizeBytes - i.BytesUploaded));
+                    var totalEta = EtaEstimator.EstimateFromRate(remainingBytes, rateMBps * 1024.0 * 1024.0);
+                    if (totalEta.HasValue)
+                        etaSegment = $" • Queue {EtaEstimator.FormatEta(totalEta)}";
+                }
+            }
+
+            CloudQueueSummary = $"{uploading} uploading • {queued} queued • {completed} delivered" +
+                                (failed > 0 ? $" • {failed} failed" : string.Empty) +
+                                etaSegment;
         }
 
         private async Task ProcessCloudQueueAsync()

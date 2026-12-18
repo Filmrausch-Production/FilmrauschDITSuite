@@ -189,6 +189,9 @@ namespace FilmrauschDITSuite.Core.Models
         private string _encoderUsed = string.Empty;
         private long _outputSizeBytes;
         private DateTime? _completedUtc;
+        private DateTime? _startedUtc;
+        private TimeSpan? _estimatedRemaining;
+        private readonly FilmrauschDITSuite.Core.Engine.EtaEstimator _etaEstimator = new(0.25);
 
         public string JobId { get; init; } = Guid.NewGuid().ToString("N");
         public string WatchFolderId { get; init; } = string.Empty;
@@ -218,10 +221,23 @@ namespace FilmrauschDITSuite.Core.Models
             {
                 if (_status == value) return;
                 _status = value;
+                if (value == ProxyJobStatus.Transcoding)
+                {
+                    _startedUtc = DateTime.UtcNow;
+                    _etaEstimator.Reset();
+                    _estimatedRemaining = null;
+                }
+                else if (value != ProxyJobStatus.Queued)
+                {
+                    _estimatedRemaining = null;
+                }
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(StatusLabel));
                 OnPropertyChanged(nameof(StatusColor));
                 OnPropertyChanged(nameof(IsActive));
+                OnPropertyChanged(nameof(EstimatedRemaining));
+                OnPropertyChanged(nameof(EtaDisplay));
+                OnPropertyChanged(nameof(ProgressDisplay));
             }
         }
 
@@ -233,6 +249,18 @@ namespace FilmrauschDITSuite.Core.Models
                 double clamped = Math.Clamp(value, 0, 100);
                 if (Math.Abs(_progressPercent - clamped) < 0.05) return;
                 _progressPercent = clamped;
+                if (_status == ProxyJobStatus.Transcoding && _startedUtc.HasValue && clamped > 0.5 && clamped < 98.5)
+                {
+                    _estimatedRemaining = _etaEstimator.UpdateAndEstimate(clamped, 100.0, DateTime.UtcNow - _startedUtc.Value);
+                    OnPropertyChanged(nameof(EstimatedRemaining));
+                    OnPropertyChanged(nameof(EtaDisplay));
+                }
+                else if (clamped >= 98.5)
+                {
+                    _estimatedRemaining = null;
+                    OnPropertyChanged(nameof(EstimatedRemaining));
+                    OnPropertyChanged(nameof(EtaDisplay));
+                }
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ProgressDisplay));
             }
@@ -322,11 +350,27 @@ namespace FilmrauschDITSuite.Core.Models
         };
 
         [JsonIgnore]
-        public string ProgressDisplay => Status == ProxyJobStatus.Transcoding
-            ? (CurrentFps > 0.1
-                ? $"{ProgressPercent:F0}% • {CurrentFps:F1} fps"
-                : (!string.IsNullOrWhiteSpace(StatusDetail) ? $"{ProgressPercent:F0}% • {StatusDetail}" : $"{ProgressPercent:F0}%"))
-            : StatusDetail;
+        public TimeSpan? EstimatedRemaining => _estimatedRemaining;
+
+        [JsonIgnore]
+        public string EtaDisplay => _estimatedRemaining.HasValue
+            ? FilmrauschDITSuite.Core.Engine.EtaEstimator.FormatEta(_estimatedRemaining)
+            : string.Empty;
+
+        [JsonIgnore]
+        public string ProgressDisplay
+        {
+            get
+            {
+                if (Status != ProxyJobStatus.Transcoding) return StatusDetail;
+                string etaSuffix = !string.IsNullOrEmpty(EtaDisplay) ? $" • {EtaDisplay}" : string.Empty;
+                if (CurrentFps > 0.1)
+                    return $"{ProgressPercent:F0}% • {CurrentFps:F1} fps{etaSuffix}";
+                return !string.IsNullOrWhiteSpace(StatusDetail)
+                    ? $"{ProgressPercent:F0}% • {StatusDetail}{etaSuffix}"
+                    : $"{ProgressPercent:F0}%{etaSuffix}";
+            }
+        }
 
         public event PropertyChangedEventHandler? PropertyChanged;
         private void OnPropertyChanged([CallerMemberName] string? name = null)

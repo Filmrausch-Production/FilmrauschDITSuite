@@ -190,10 +190,10 @@ namespace FilmrauschDITSuite.Core.Models
         public string SourceFilePath { get => _sourceFilePath; set => SetField(ref _sourceFilePath, value ?? string.Empty); }
         public string RelativeTargetKey { get => _relativeTargetKey; set => SetField(ref _relativeTargetKey, value ?? string.Empty); }
         public string FileName { get => _fileName; set => SetField(ref _fileName, value ?? string.Empty); }
-        public long SizeBytes { get => _sizeBytes; set { if (SetField(ref _sizeBytes, value)) OnPropertyChanged(nameof(SizeText)); } }
-        public long BytesUploaded { get => _bytesUploaded; set { if (SetField(ref _bytesUploaded, value)) OnPropertyChanged(nameof(SizeText)); } }
+        public long SizeBytes { get => _sizeBytes; set { if (SetField(ref _sizeBytes, value)) { OnPropertyChanged(nameof(SizeText)); OnPropertyChanged(nameof(SpeedText)); } } }
+        public long BytesUploaded { get => _bytesUploaded; set { if (SetField(ref _bytesUploaded, value)) { OnPropertyChanged(nameof(SizeText)); OnPropertyChanged(nameof(SpeedText)); } } }
         public double ProgressPercent { get => _progressPercent; set => SetField(ref _progressPercent, value); }
-        public double SpeedMBps { get => _speedMBps; set { if (SetField(ref _speedMBps, value)) OnPropertyChanged(nameof(SpeedText)); } }
+        public double SpeedMBps { get => _speedMBps; set { if (SetField(ref _speedMBps, value)) { OnPropertyChanged(nameof(SpeedText)); OnPropertyChanged(nameof(EstimatedRemaining)); } } }
         public CloudUploadStatus Status
         {
             get => _status;
@@ -212,7 +212,17 @@ namespace FilmrauschDITSuite.Core.Models
         public DateTime? CompletedUtc { get; set; }
 
         [JsonIgnore] public string SizeText => $"{TransferFileRecord.FormatBytes(BytesUploaded)} / {TransferFileRecord.FormatBytes(SizeBytes)}";
-        [JsonIgnore] public string SpeedText => SpeedMBps > 0.05 ? $"{SpeedMBps:F1} MB/s" : "—";
+        [JsonIgnore]
+        public TimeSpan? EstimatedRemaining => Status == CloudUploadStatus.Uploading && SpeedMBps > 0.05 && SizeBytes > BytesUploaded
+            ? FilmrauschDITSuite.Core.Engine.EtaEstimator.EstimateFromRate(SizeBytes - BytesUploaded, SpeedMBps * 1024.0 * 1024.0)
+            : null;
+
+        [JsonIgnore]
+        public string SpeedText => SpeedMBps > 0.05
+            ? (EstimatedRemaining.HasValue
+                ? $"{SpeedMBps:F1} MB/s • {FilmrauschDITSuite.Core.Engine.EtaEstimator.FormatEta(EstimatedRemaining)}"
+                : $"{SpeedMBps:F1} MB/s")
+            : "—";
         [JsonIgnore] public string StatusLabel => Status.ToString().ToUpperInvariant();
         [JsonIgnore] public bool CanRetry => Status is CloudUploadStatus.Failed or CloudUploadStatus.Cancelled;
         [JsonIgnore]
