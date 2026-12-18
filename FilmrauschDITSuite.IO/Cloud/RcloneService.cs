@@ -179,7 +179,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                 }
             }
 
-            // Cancel/clean up any lingering previous OAuth process so localhost:53682 is free!
+            // Cancel/clean up any lingering previous OAuth process (including orphaned rclone auth servers from earlier runs) so localhost:53682 is free!
             lock (_oauthLock)
             {
                 if (_activeOAuthProcess != null)
@@ -188,6 +188,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                     _activeOAuthProcess = null;
                 }
             }
+            CleanupStaleRcloneOAuthProcesses();
 
             try
             {
@@ -466,6 +467,35 @@ namespace FilmrauschDITSuite.IO.Cloud
             catch { }
 
             return null;
+        }
+
+        private static void CleanupStaleRcloneOAuthProcesses()
+        {
+            // Only intervene if port 53682 is actually occupied by a stale rclone OAuth webserver
+            bool portBusy = false;
+            try
+            {
+                using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 53682);
+                probe.Start();
+                probe.Stop();
+            }
+            catch
+            {
+                portBusy = true;
+            }
+
+            if (!portBusy) return;
+
+            try
+            {
+                foreach (var p in Process.GetProcessesByName("rclone"))
+                {
+                    try { p.Kill(entireProcessTree: true); } catch { }
+                    finally { p.Dispose(); }
+                }
+                Thread.Sleep(150);
+            }
+            catch { }
         }
     }
 }
