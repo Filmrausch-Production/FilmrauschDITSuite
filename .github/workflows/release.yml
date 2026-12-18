@@ -44,7 +44,7 @@ jobs:
         shell: pwsh
         run: dotnet build -c Release -p:Version=${{ steps.ver.outputs.version }}
 
-      - name: Run Automated Verification Suite (19/19 Quality Gate)
+      - name: Run Automated Verification Suite (20/20 Quality Gate)
         shell: pwsh
         run: dotnet run --project FilmrauschDITSuite.TestRunner -c Release --no-build -- --ci
 
@@ -82,6 +82,8 @@ jobs:
             -p ./publish/win-x64 `
             -e FilmrauschDITSuite.exe `
             -i ./FilmrauschDITSuite.UI/Assets/filmrausch.ico `
+            --splashImage ./FilmrauschDITSuite.UI/Assets/installer-splash.png `
+            --splashProgressColor "#DFCA9B" `
             --packTitle "Filmrausch DIT Suite" `
             --packAuthors "Filmrausch Production" `
             -o ./Releases
