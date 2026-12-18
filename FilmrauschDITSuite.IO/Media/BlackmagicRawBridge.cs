@@ -664,7 +664,8 @@ namespace FilmrauschDITSuite.IO.Media
                     nextToEmit++;
                 }
 
-                codec.FlushJobs();
+                // All frameCount jobs have already completed; detach callback cleanly before COM release
+                try { codec.SetCallback(null!); } catch { }
                 errorMessage = string.Empty;
                 return true;
             }

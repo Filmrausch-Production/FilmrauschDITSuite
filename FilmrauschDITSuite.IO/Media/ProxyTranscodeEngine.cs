@@ -1116,7 +1116,7 @@ namespace FilmrauschDITSuite.IO.Media
                             {
                                 double elapsed = sw.Elapsed.TotalSeconds;
                                 if (elapsed > 0.1) job.CurrentFps = (frameIdx + 1) / elapsed;
-                                job.ProgressPercent = Math.Min(99.5, (frameIdx + 1) * 100.0 / Math.Max(1UL, totalFrames));
+                                job.ProgressPercent = Math.Min(98.0, (frameIdx + 1) * 98.0 / Math.Max(1UL, totalFrames));
                             }
                             return true;
                         },
@@ -1126,7 +1126,9 @@ namespace FilmrauschDITSuite.IO.Media
 
                 if (ffmpegProc != null)
                 {
-                    job.StatusDetail = "Finalizing proxy file...";
+                    job.CurrentFps = 0;
+                    job.ProgressPercent = 99;
+                    job.StatusDetail = "Finalizing MP4...";
                     try { ffmpegProc.StandardInput.BaseStream.Flush(); } catch { }
                     try { ffmpegProc.StandardInput.BaseStream.Close(); } catch { }
                     try { ffmpegProc.StandardInput.Close(); } catch { }

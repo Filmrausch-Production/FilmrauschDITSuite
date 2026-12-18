@@ -250,6 +250,7 @@ namespace FilmrauschDITSuite.Core.Models
                 if (_statusDetail == value) return;
                 _statusDetail = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ProgressDisplay));
             }
         }
 
@@ -314,7 +315,9 @@ namespace FilmrauschDITSuite.Core.Models
 
         [JsonIgnore]
         public string ProgressDisplay => Status == ProxyJobStatus.Transcoding
-            ? (CurrentFps > 0.1 ? $"{ProgressPercent:F0}% • {CurrentFps:F1} fps" : $"{ProgressPercent:F0}%")
+            ? (CurrentFps > 0.1
+                ? $"{ProgressPercent:F0}% • {CurrentFps:F1} fps"
+                : (!string.IsNullOrWhiteSpace(StatusDetail) ? $"{ProgressPercent:F0}% • {StatusDetail}" : $"{ProgressPercent:F0}%"))
             : StatusDetail;
 
         public event PropertyChangedEventHandler? PropertyChanged;
