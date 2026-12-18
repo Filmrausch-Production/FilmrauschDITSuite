@@ -154,6 +154,10 @@
 											<Setter Property="Padding" Value="0,1"/>
 											<Setter Property="MinHeight" Value="22"/>
 										</Style>
+										<Style Selector="TreeViewItem /template/ ToggleButton#PART_ExpandCollapseChevron">
+											<Setter Property="IsVisible" Value="False"/>
+											<Setter Property="Width" Value="0"/>
+										</Style>
 									</TreeView.Styles>
 									<TreeView.ItemTemplate>
 										<TreeDataTemplate x:DataType="models:VolumeFolderNode" ItemsSource="{Binding Children}">
@@ -545,156 +549,6 @@
 							<Border Height="1" Background="#2A2A2A" Margin="0,3,0,10"/>
 						</StackPanel>
 
-						<!-- ROW 1B: INLINE COLLAPSIBLE AUTO-PROXY DRAWER (ZERO POPUP WINDOWS) -->
-						<Border Grid.Row="1" IsVisible="{Binding IsOffloadAutoProxyDrawerOpen}" Background="#05080C" BorderBrush="#10B981" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10" MaxHeight="290">
-							<ScrollViewer>
-								<StackPanel Spacing="10">
-									<Grid ColumnDefinitions="*, Auto">
-										<CheckBox Grid.Column="0" IsChecked="{Binding OffloadAutoGenerateProxies}"
-                                                  Content="Automatically generate proxy media after verified offload"
-                                                  FontSize="12.5" FontWeight="Bold" Foreground="#10B981"/>
-										<Button Grid.Column="1" Content="Done" Command="{Binding ToggleOffloadAutoProxyDrawerCommand}"
-                                                Background="Transparent" Foreground="#9EC3E8" FontSize="11" Padding="8,2"/>
-									</Grid>
-
-									<StackPanel Spacing="8" IsEnabled="{Binding OffloadAutoGenerateProxies}">
-										<Grid ColumnDefinitions="1.3*, 10, 1.1*, 10, 0.9*, 10, 0.55*">
-											<StackPanel Grid.Column="0" Spacing="3">
-												<TextBlock Text="Where to Store Proxies" FontSize="10.5" Foreground="#9EC3E8"/>
-												<ComboBox ItemsSource="{Binding OffloadProxyTargetModeOptions}" SelectedItem="{Binding SelectedOffloadProxyTargetModeOption}" HorizontalAlignment="Stretch" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-											</StackPanel>
-											<StackPanel Grid.Column="2" Spacing="3">
-												<TextBlock Text="Codec Preset" FontSize="10.5" Foreground="#9EC3E8"/>
-												<ComboBox ItemsSource="{Binding ProxyCodecOptions}" SelectedItem="{Binding SelectedOffloadProxyCodecOption}" HorizontalAlignment="Stretch" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-											</StackPanel>
-											<StackPanel Grid.Column="4" Spacing="3">
-												<TextBlock Text="Resolution" FontSize="10.5" Foreground="#9EC3E8"/>
-												<ComboBox ItemsSource="{Binding ProxyResolutionOptions}" SelectedItem="{Binding SelectedOffloadProxyResolutionOption}" HorizontalAlignment="Stretch" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-											</StackPanel>
-											<StackPanel Grid.Column="6" Spacing="3">
-												<TextBlock Text="Mbps" FontSize="10.5" Foreground="#9EC3E8"/>
-												<NumericUpDown Value="{Binding OffloadAutoProxyBitrateMbps}" Minimum="1" Maximum="100" Increment="1" FormatString="0" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-											</StackPanel>
-										</Grid>
-
-										<!-- Selected Backup Drives Checklist -->
-										<Border IsVisible="{Binding IsOffloadProxySelectedBackupsMode}" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="10,7">
-											<StackPanel Spacing="5">
-												<TextBlock Text="SELECT WHICH BACKUP DRIVES RECEIVE PROXIES (TRANSCODED ONCE, MIRRORED INSTANTLY):" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B"/>
-												<ItemsControl ItemsSource="{Binding OffloadProxyTargetChoices}">
-													<ItemsControl.ItemTemplate>
-														<DataTemplate x:DataType="models:OffloadProxyTargetOption">
-															<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding RootPath}" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,0,3"/>
-														</DataTemplate>
-													</ItemsControl.ItemTemplate>
-												</ItemsControl>
-											</StackPanel>
-										</Border>
-
-										<!-- Custom Proxy Location Picker -->
-										<Border IsVisible="{Binding IsOffloadProxyCustomLocationMode}" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="10,7">
-											<StackPanel Spacing="6">
-												<TextBlock Text="CUSTOM PROXY LOCATION (MIRRORS OFFLOAD SUBFOLDER STRUCTURE WITHOUT COPYING ORIGINALS):" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B"/>
-												<Grid ColumnDefinitions="*, Auto, Auto">
-													<TextBox Grid.Column="0" Text="{Binding OffloadAutoProxyCustomLocationRoot}" PlaceholderText="e.g., E:\Shuttle_Proxies or G:\My Drive\Proxies" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-													<Button Grid.Column="1" Content="Browse..." Click="BrowseOffloadAutoProxyLocation_Click" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" Padding="10,6" CornerRadius="4" Margin="6,0,10,0"/>
-													<CheckBox Grid.Column="2" IsChecked="{Binding OffloadAutoProxyIncludeSubfolder}" Content="\Proxy\ subfolder" Foreground="#A1A1AA" FontSize="11" VerticalAlignment="Center"/>
-												</Grid>
-											</StackPanel>
-										</Border>
-
-										<!-- LUT + Options + Seamless Cloud Upload -->
-										<Grid ColumnDefinitions="1.2*, 12, *">
-											<Grid Grid.Column="0" ColumnDefinitions="*, Auto">
-												<TextBox Grid.Column="0" Text="{Binding OffloadAutoProxyLutPath}" PlaceholderText="Optional .cube 3D LUT..." FontSize="11" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-												<Button Grid.Column="1" Content="LUT..." Click="BrowseOffloadAutoProxyLut_Click" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="9,5" CornerRadius="4" Margin="6,0,0,0"/>
-											</Grid>
-											<WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-												<CheckBox IsChecked="{Binding OffloadAutoProxyUseGpu}" Content="GPU" Foreground="#10B981" FontSize="11" Margin="0,0,10,0"/>
-												<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInTimecode}" Content="TC Burn-In" Foreground="#E8ECEF" FontSize="11" Margin="0,0,10,0"/>
-												<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInClipName}" Content="Clip Name" Foreground="#E8ECEF" FontSize="11" Margin="0,0,10,0"/>
-												<CheckBox IsChecked="{Binding OffloadAutoProxyQueueToCloud}" Content="Auto-Upload to Cloud Delivery" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="11"/>
-											</WrapPanel>
-										</Grid>
-
-										<TextBlock Text="Note: The Proxy Generator queue starts paused by default so card offloads stay at full speed — click 'Resume Queue' in the Proxy Generator tab when ready to render."
-                                                   FontSize="10" Foreground="#71717A" TextWrapping="Wrap"/>
-									</StackPanel>
-								</StackPanel>
-							</ScrollViewer>
-						</Border>
-
-						<!-- ROW 1: INLINE COLLAPSIBLE DRAWER (ROLL, FOLDER STRUCTURE & MULTI-RULE REGEX RENAMER) -->
-						<Border Grid.Row="1" IsVisible="{Binding IsOffloadSettingsDrawerOpen}" Background="#05080C" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10" MaxHeight="230">
-							<ScrollViewer>
-								<StackPanel Spacing="12">
-									<StackPanel Spacing="5">
-										<TextBlock Text="FOLDER STRUCTURE TEMPLATE (SAVED PER CAMERA IN PROJECT)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
-										<TextBox Text="{Binding OffloadFolderTemplate}" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										<WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
-											<Button Content="+ {Project}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Project}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {ShootDay}" ToolTip.Tip="Inserts 2-digit shoot day number (e.g. 01, 02) — type Day{ShootDay} or Tag{ShootDay} as preferred" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDay}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {ShootDayName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDayName}" Background="#0A1118" Foreground="#10B981" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {Date}" ToolTip.Tip="Full ISO date (yyyy-MM-dd)" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Date}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {yyyy}" ToolTip.Tip="4-digit year (e.g. 2026) — also supports {year}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{yyyy}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {yy}" ToolTip.Tip="2-digit year (e.g. 26)" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{yy}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {mm}" ToolTip.Tip="2-digit month (e.g. 12) — also supports {month}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{mm}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {dd}" ToolTip.Tip="2-digit day of month (e.g. 16) — also supports {day}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{dd}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {Cam}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Cam}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {Roll}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Roll}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {CardName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{CardName}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,5,4"/>
-											<Button Content="+ {OffloadName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{OffloadName}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10" Padding="7,3" CornerRadius="4" Margin="0,0,0,4"/>
-										</WrapPanel>
-									</StackPanel>
-
-									<StackPanel Spacing="6">
-										<Grid ColumnDefinitions="*, Auto, Auto">
-											<TextBlock Grid.Column="0" Text="MULTI-RULE REGEX RENAMER (FILES &amp; FOLDERS)" FontSize="10.5" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="1" VerticalAlignment="Center"/>
-											<Button Grid.Column="1" Content="↻ Preview" Command="{Binding RunOffloadPreFlightCommand}"
-                                                    Background="Transparent" Foreground="#10B981" FontSize="11" Padding="8,3" Margin="0,0,6,0"/>
-											<Button Grid.Column="2" Content="+ Add Rule" Command="{Binding AddRegexRenameRuleCommand}"
-                                                    Background="#9EC3E8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="10,4" CornerRadius="4"/>
-										</Grid>
-										<TextBlock Text="Per-folder counters (reset to 0 for every destination folder): {n}, {nn}, {nnn}, {nnnn}  •  1-based: {n1}, {nnn1}  •  Context folder name: {context}"
-                                                   FontSize="10" Foreground="#71717A" TextWrapping="Wrap"/>
-
-										<ItemsControl ItemsSource="{Binding OffloadRenameRules}">
-											<ItemsControl.ItemTemplate>
-												<DataTemplate x:DataType="models:RegexRenameRule">
-													<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="8,6" Margin="0,0,0,5">
-														<StackPanel Spacing="5">
-															<Grid ColumnDefinitions="*, 8, *, Auto">
-																<TextBox Grid.Column="0" Text="{Binding Pattern}" PlaceholderText="Regex / Find pattern..." FontSize="11.5" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-																<TextBox Grid.Column="2" Text="{Binding Replacement}" PlaceholderText="Replace with..." FontSize="11.5" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-																<Button Grid.Column="3" Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).RemoveRegexRenameRuleCommand}" CommandParameter="{Binding}"
-                                                                        Background="Transparent" Foreground="#EF4444" FontSize="11" Padding="8,2"/>
-															</Grid>
-															<WrapPanel Orientation="Horizontal">
-																<CheckBox IsChecked="{Binding IsEnabled}" Content="On" FontSize="11" Foreground="#DFCA9B" Margin="0,0,12,0"/>
-																<CheckBox IsChecked="{Binding UseRegex}" Content="Regex" FontSize="11" Foreground="#E8ECEF" Margin="0,0,12,0"/>
-																<CheckBox IsChecked="{Binding IgnoreCase}" Content="Ignore Case" FontSize="11" Foreground="#A1A1AA" Margin="0,0,12,0"/>
-																<CheckBox IsChecked="{Binding ApplyToFiles}" Content="Files" FontSize="11" Foreground="#9EC3E8" Margin="0,0,12,0"/>
-																<CheckBox IsChecked="{Binding ApplyToFolders}" Content="Folders" FontSize="11" Foreground="#9EC3E8" Margin="0,0,12,0"/>
-																<CheckBox IsChecked="{Binding IncludeExtension}" Content="Include .ext" FontSize="11" Foreground="#71717A"/>
-															</WrapPanel>
-														</StackPanel>
-													</Border>
-												</DataTemplate>
-											</ItemsControl.ItemTemplate>
-										</ItemsControl>
-
-										<ItemsControl ItemsSource="{Binding OffloadRenamePreviews}">
-											<ItemsControl.ItemTemplate>
-												<DataTemplate x:DataType="offload:RenamePreviewItem">
-													<TextBlock Text="{Binding DisplayArrow}" FontSize="10.5" Foreground="#10B981" TextTrimming="CharacterEllipsis" Margin="2,1"/>
-												</DataTemplate>
-											</ItemsControl.ItemTemplate>
-										</ItemsControl>
-									</StackPanel>
-								</StackPanel>
-							</ScrollViewer>
-						</Border>
-
 						<!-- ROW 2: INLINE INCOMPLETE / DUPLICATE BACKUP DECISION CARD -->
 						<Border Grid.Row="2" IsVisible="{Binding IsBackupPromptOpen}" Background="#1E1708" BorderBrush="#F59E0B" BorderThickness="2" CornerRadius="8" Padding="14" Margin="0,0,0,10">
 							<StackPanel Spacing="8">
@@ -714,7 +568,7 @@
 						</Border>
 
 						<!-- ROW 3 (*): FULL-FILL OPEN CAMERA DRIVE DROP AREA (FILLS ALL MIDDLE SPACE!) -->
-						<Border Grid.Row="3" x:Name="OffloadSourceDropZone"
+						<Border Grid.Row="3" x:Name="OffloadSourceDropZone" MinHeight="140"
                                 Background="Transparent" BorderBrush="#2A3441" BorderThickness="1" CornerRadius="10"
                                 Padding="24,18" Margin="0,0,0,14"
                                 DragDrop.AllowDrop="True"
@@ -1472,150 +1326,6 @@
 							</Grid>
 						</Border>
 
-						<!-- Inline Cloud Target Editor (Zero Popup Windows!) -->
-						<Border Grid.Row="1" IsVisible="{Binding IsCloudTargetEditorOpen}" Background="#05080C" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,14">
-							<StackPanel Spacing="12">
-								<Grid ColumnDefinitions="*, Auto">
-									<TextBlock Grid.Column="0" Text="{Binding CloudEditorTitle}" FontSize="14" FontWeight="Bold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
-									<Button Grid.Column="1" Content="✕ Cancel" Command="{Binding CancelCloudTargetEditorCommand}" Background="Transparent" Foreground="#A1A1AA" FontSize="11" Padding="8,3"/>
-								</Grid>
-
-								<Grid ColumnDefinitions="1.3*, 12, 1.5*, 12, *">
-									<StackPanel Grid.Column="0" Spacing="4">
-										<TextBlock Text="Target Name" FontSize="11" Foreground="#9EC3E8"/>
-										<TextBox Text="{Binding EditCloudTargetName}" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-									</StackPanel>
-									<StackPanel Grid.Column="2" Spacing="4">
-										<TextBlock Text="Provider" FontSize="11" Foreground="#9EC3E8"/>
-										<ComboBox ItemsSource="{Binding CloudProviderOptions}" SelectedItem="{Binding SelectedCloudProviderOption}" HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
-									</StackPanel>
-									<StackPanel Grid.Column="4" Spacing="4">
-										<TextBlock Text="Scope" FontSize="11" Foreground="#9EC3E8"/>
-										<ComboBox ItemsSource="{Binding EditorScopeOptions}" SelectedItem="{Binding SelectedCloudScopeOption}" HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
-									</StackPanel>
-								</Grid>
-
-								<!-- Direct Cloud via rclone (Google Drive / Dropbox / OneDrive + Paste Folder Link!) -->
-								<StackPanel IsVisible="{Binding IsEditCloudRcloneProvider}" Spacing="10">
-									<!-- One-Time rclone Install Banner if not yet installed -->
-									<Border IsVisible="{Binding !IsRcloneInstalled}" Background="#1E1708" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="5" Padding="10,8">
-										<Grid ColumnDefinitions="*, Auto">
-											<TextBlock Grid.Column="0" Text="rclone engine is not installed yet — click 'Install rclone' (one-time WinGet install) to enable direct Google Drive / Dropbox / OneDrive uploads."
-                                                       FontSize="11" Foreground="#FBBF24" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
-											<Button Grid.Column="1" Content="⬇ Install rclone" Command="{Binding InstallRcloneCommand}" IsEnabled="{Binding !IsInstallingRclone}"
-                                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,6" CornerRadius="4"/>
-										</Grid>
-									</Border>
-
-									<!-- Account Connection Row -->
-									<Grid ColumnDefinitions="*, 10, *, 10, *, 10, Auto">
-										<StackPanel Grid.Column="0" Spacing="3">
-											<TextBlock Text="Connected Account" FontSize="10.5" Foreground="#9EC3E8"/>
-											<ComboBox ItemsSource="{Binding ConnectedRcloneRemotes}" SelectedItem="{Binding EditCloudRcloneRemote}"
-                                                      PlaceholderText="Connect account →" HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="2" Spacing="3">
-											<TextBlock Text="Cloud Service" FontSize="10.5" Foreground="#9EC3E8"/>
-											<ComboBox ItemsSource="{Binding RcloneCloudKindOptions}" SelectedItem="{Binding SelectedRcloneCloudKindOption}"
-                                                      HorizontalAlignment="Stretch" Background="#0A1118" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="4" Spacing="3">
-											<TextBlock Text="New Account Label" FontSize="10.5" Foreground="#71717A"/>
-											<TextBox Text="{Binding EditCloudNewRemoteName}" PlaceholderText="filmrausch_gdrive" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<Button Grid.Column="6" Content="Sign in (Browser)" Command="{Binding ConnectRcloneAccountCommand}"
-                                                IsEnabled="{Binding !IsConnectingRclone}" VerticalAlignment="Bottom"
-                                                Background="#38BDF8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="14,8" CornerRadius="4"/>
-									</Grid>
-
-									<!-- Collapsed Advanced OAuth Override (hidden from normal users) -->
-									<Expander Header="Advanced: Custom OAuth App Override (optional — IT / Developers only)"
-                                              IsExpanded="False" FontSize="10.5" Foreground="#71717A" Background="Transparent" BorderThickness="0" Padding="0">
-										<Grid ColumnDefinitions="*, 10, *" Margin="0,6,0,0">
-											<StackPanel Grid.Column="0" Spacing="3">
-												<TextBlock Text="Custom OAuth Client ID" FontSize="10" Foreground="#9EC3E8"/>
-												<TextBox Text="{Binding EditCloudOAuthClientId}" PlaceholderText="123456789-xxxx.apps.googleusercontent.com" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-											</StackPanel>
-											<StackPanel Grid.Column="2" Spacing="3">
-												<TextBlock Text="Custom OAuth Client Secret" FontSize="10" Foreground="#9EC3E8"/>
-												<TextBox Text="{Binding EditCloudOAuthClientSecret}" PasswordChar="•" PlaceholderText="GOCSPX-..." Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-											</StackPanel>
-										</Grid>
-									</Expander>
-
-									<!-- Paste Cloud Folder URL + Optional Sub-Folder -->
-									<Grid ColumnDefinitions="1.8*, 10, *">
-										<StackPanel Grid.Column="0" Spacing="3">
-											<TextBlock Text="Paste Cloud Folder Link (Google Drive / Dropbox / OneDrive URL)" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditCloudRcloneFolderLink}" PlaceholderText="https://drive.google.com/drive/folders/1AbCdEf..." Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-											<TextBlock Text="{Binding EditCloudParsedLinkHint}" IsVisible="{Binding EditCloudParsedLinkHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                                       FontSize="10" Foreground="#10B981"/>
-										</StackPanel>
-										<StackPanel Grid.Column="2" Spacing="3">
-											<TextBlock Text="Optional Sub-Folder Inside Target" FontSize="10.5" Foreground="#71717A"/>
-											<TextBox Text="{Binding EditCloudRcloneSubPath}" PlaceholderText="e.g., Dailies/Proxies" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-									</Grid>
-								</StackPanel>
-
-								<!-- Mounted Cloud Folder Settings (Google Drive G:\, H:\, I:\, Dropbox, NAS) -->
-								<StackPanel IsVisible="{Binding IsEditCloudMountedProvider}" Spacing="4">
-									<TextBlock Text="Mounted Cloud Folder Path (e.g., G:\My Drive\Project_Proxies)" FontSize="11" Foreground="#9EC3E8"/>
-									<Grid ColumnDefinitions="*, Auto">
-										<TextBox Grid.Column="0" Text="{Binding EditCloudDestPath}" PlaceholderText="Pick a Google Drive / Dropbox / NAS folder..." Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A" Margin="0,0,8,0"/>
-										<Button Grid.Column="1" Content="Browse..." Click="BrowseCloudTargetFolder_Click" Background="#9EC3E8" Foreground="Black" FontWeight="Bold" Padding="14,6" CornerRadius="4"/>
-									</Grid>
-								</StackPanel>
-
-								<!-- S3-Compatible Settings (AWS S3 / Cloudflare R2 / Backblaze B2 / Wasabi) -->
-								<StackPanel IsVisible="{Binding IsEditCloudS3Provider}" Spacing="8">
-									<Grid ColumnDefinitions="1.6*, 10, *, 10, 0.7*, 10, *">
-										<StackPanel Grid.Column="0" Spacing="3">
-											<TextBlock Text="S3 Endpoint URL" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditCloudS3Endpoint}" PlaceholderText="https://&lt;account&gt;.r2.cloudflarestorage.com" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="2" Spacing="3">
-											<TextBlock Text="Bucket Name" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditCloudS3Bucket}" PlaceholderText="filmrausch-dailies" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="4" Spacing="3">
-											<TextBlock Text="Region" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditCloudS3Region}" PlaceholderText="auto" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="6" Spacing="3">
-											<TextBlock Text="Key Prefix (optional)" FontSize="10.5" Foreground="#71717A"/>
-											<TextBox Text="{Binding EditCloudS3Prefix}" PlaceholderText="dailies/2026" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-									</Grid>
-									<Grid ColumnDefinitions="*, 10, *">
-										<StackPanel Grid.Column="0" Spacing="3">
-											<TextBlock Text="Access Key ID" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditCloudS3AccessKey}" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="2" Spacing="3">
-											<TextBlock Text="Secret Access Key" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditCloudS3SecretKey}" PasswordChar="•" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-									</Grid>
-								</StackPanel>
-
-								<!-- Content Filters & Save -->
-								<Grid ColumnDefinitions="*, Auto">
-									<WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-										<CheckBox IsChecked="{Binding EditCloudIncludeProxies}" Content="Proxies (\Proxy\ &amp; Low Bitrate)" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,0"/>
-										<CheckBox IsChecked="{Binding EditCloudIncludeLuts}" Content="LUTs &amp; Sound Reports" Foreground="#9EC3E8" FontSize="12" Margin="0,0,16,0"/>
-										<CheckBox IsChecked="{Binding EditCloudIncludeReports}" Content="Daily PDF Reports" Foreground="#10B981" FontSize="12"/>
-									</WrapPanel>
-									<Button Grid.Column="1" Content="Save Cloud Target" Command="{Binding SaveCloudTargetCommand}"
-                                            Background="#DFCA9B" Foreground="Black" FontWeight="Bold" Padding="18,8" CornerRadius="5"/>
-								</Grid>
-
-								<Border IsVisible="{Binding HasCloudValidationError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,6">
-									<TextBlock Text="{Binding CloudValidationError}" Foreground="#FCA5A5" FontSize="11.5"/>
-								</Border>
-							</StackPanel>
-						</Border>
-
 						<!-- Main 2-Column Cloud Workspace: Left = Targets | Right = Dropzone & Live Queue -->
 						<Grid Grid.Row="2" ColumnDefinitions="0.95*, 14, 1.25*">
 							<!-- Left: Configured Cloud Targets -->
@@ -1785,92 +1495,6 @@
 									<Button Content="Delete Proxies" Command="{Binding ConfirmDeleteProxiesCommand}" Background="#EF4444" Foreground="White" FontWeight="Bold" FontSize="11.5" Padding="12,5" CornerRadius="4"/>
 								</StackPanel>
 							</Grid>
-						</Border>
-
-						<!-- Inline Watch Folder Editor (Zero Popup Windows) -->
-						<Border Grid.Row="2" IsVisible="{Binding IsProxyEditorOpen}" Background="#05080C" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,12" MaxHeight="360">
-							<ScrollViewer>
-								<StackPanel Spacing="10">
-									<Grid ColumnDefinitions="*, Auto">
-										<TextBlock Grid.Column="0" Text="{Binding ProxyEditorTitle}" FontSize="12" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
-										<Button Grid.Column="1" Content="Cancel" Command="{Binding CancelProxyEditorCommand}" Background="Transparent" Foreground="#71717A" FontSize="11" Padding="6,2"/>
-									</Grid>
-
-									<Grid ColumnDefinitions="1.2*, 10, 1.5*, 10, *">
-										<StackPanel Grid.Column="0" Spacing="3">
-											<TextBlock Text="Watch Folder Name" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditProxyName}" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="2" Spacing="3">
-											<TextBlock Text="Source Media Folder" FontSize="10.5" Foreground="#9EC3E8"/>
-											<Grid ColumnDefinitions="*, Auto">
-												<TextBox Grid.Column="0" Text="{Binding EditProxySourceFolder}" PlaceholderText="D:\Projects\Docu\Day01" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-												<Button Grid.Column="1" Content="Browse..." Click="BrowseProxySourceFolder_Click" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" Margin="6,0,0,0" Padding="10,6" CornerRadius="4"/>
-											</Grid>
-										</StackPanel>
-										<StackPanel Grid.Column="4" Spacing="3">
-											<TextBlock Text="Scope" FontSize="10.5" Foreground="#9EC3E8"/>
-											<ComboBox ItemsSource="{Binding ProxyScopeOptions}" SelectedItem="{Binding SelectedProxyScopeOption}" HorizontalAlignment="Stretch" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-									</Grid>
-
-									<!-- Upfront Output Location Mode -->
-									<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="10">
-										<StackPanel Spacing="8">
-											<TextBlock Text="PROXY OUTPUT LOCATION (CHOSEN UPFRONT)" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
-											<ComboBox ItemsSource="{Binding ProxyOutputModeOptions}" SelectedItem="{Binding SelectedProxyOutputModeOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-
-											<StackPanel IsVisible="{Binding IsEditProxyDedicatedOutput}" Spacing="6">
-												<TextBlock Text="Dedicated Proxy Root (mirrors source subfolder tree here without copying camera originals)" FontSize="10.5" Foreground="#9EC3E8"/>
-												<Grid ColumnDefinitions="*, Auto">
-													<TextBox Grid.Column="0" Text="{Binding EditProxyCustomOutputRoot}" PlaceholderText="e.g., E:\Shuttle_Proxies\Docu or G:\My Drive\Proxies" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-													<Button Grid.Column="1" Content="Browse..." Click="BrowseProxyOutputRoot_Click" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" Margin="6,0,0,0" Padding="10,6" CornerRadius="4"/>
-												</Grid>
-												<CheckBox IsChecked="{Binding EditProxyIncludeProxySubfolderInMirror}" Content="Include \Proxy\ subfolder inside each mirrored folder (Resolve convention)" Foreground="#A1A1AA" FontSize="11"/>
-											</StackPanel>
-										</StackPanel>
-									</Border>
-
-									<!-- Codec, Resolution, Bitrate & LUT -->
-									<Grid ColumnDefinitions="1.3*, 10, 1.1*, 10, 0.55*, 10, 1.4*">
-										<StackPanel Grid.Column="0" Spacing="3">
-											<TextBlock Text="Codec Preset" FontSize="10.5" Foreground="#9EC3E8"/>
-											<ComboBox ItemsSource="{Binding ProxyCodecOptions}" SelectedItem="{Binding SelectedProxyCodecOption}" HorizontalAlignment="Stretch" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="2" Spacing="3">
-											<TextBlock Text="Resolution" FontSize="10.5" Foreground="#9EC3E8"/>
-											<ComboBox ItemsSource="{Binding ProxyResolutionOptions}" SelectedItem="{Binding SelectedProxyResolutionOption}" HorizontalAlignment="Stretch" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="4" Spacing="3">
-											<TextBlock Text="Bitrate (Mbps)" FontSize="10.5" Foreground="#9EC3E8"/>
-											<NumericUpDown Value="{Binding EditProxyBitrateMbps}" Minimum="1" Maximum="100" Increment="1" FormatString="0" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="6" Spacing="3">
-											<TextBlock Text="Optional .cube 3D LUT" FontSize="10.5" Foreground="#9EC3E8"/>
-											<Grid ColumnDefinitions="*, Auto">
-												<TextBox Grid.Column="0" Text="{Binding EditProxyLutPath}" PlaceholderText="None (keep camera color)" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-												<Button Grid.Column="1" Content="LUT..." Click="BrowseProxyLut_Click" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" Margin="6,0,0,0" Padding="9,6" CornerRadius="4"/>
-											</Grid>
-										</StackPanel>
-									</Grid>
-
-									<Grid ColumnDefinitions="*, Auto">
-										<WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-											<CheckBox IsChecked="{Binding EditProxyUseGpu}" Content="GPU Acceleration (NVENC/QSV/AMF)" Foreground="#10B981" FontSize="11.5" Margin="0,0,14,0"/>
-											<CheckBox IsChecked="{Binding EditProxyBurnInTimecode}" Content="Burn-In Timecode" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,14,0"/>
-											<CheckBox IsChecked="{Binding EditProxyBurnInClipName}" Content="Burn-In Clip Name" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,14,0"/>
-											<CheckBox IsChecked="{Binding EditProxyAutoWatch}" Content="Auto-Watch" Foreground="#DFCA9B" FontSize="11.5" Margin="0,0,14,0"/>
-											<CheckBox IsChecked="{Binding EditProxyAutoQueueToCloud}" Content="Auto-Send to Cloud Delivery" Foreground="#38BDF8" FontSize="11.5"/>
-										</WrapPanel>
-										<Button Grid.Column="1" Content="Save Watch Folder" Command="{Binding SaveProxyWatchFolderCommand}"
-                                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" Padding="16,8" CornerRadius="5"/>
-									</Grid>
-
-									<Border IsVisible="{Binding HasProxyValidationError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,6">
-										<TextBlock Text="{Binding ProxyValidationError}" Foreground="#FCA5A5" FontSize="11.5"/>
-									</Border>
-								</StackPanel>
-							</ScrollViewer>
 						</Border>
 
 						<!-- Main 2-Column Proxy Workspace: Left = Watch Folders | Right = Quick Drop + Live Queue -->
@@ -2097,6 +1721,447 @@
 				</Border>
 			</StackPanel>
 		</Grid>
+
+		<!-- MODAL 1: OFFLOAD AUTO-PROXY CONFIGURATION -->
+		<Border IsVisible="{Binding IsOffloadAutoProxyDrawerOpen}" Background="#CC020508" ZIndex="950">
+			<Border Background="#0A1118" BorderBrush="#10B981" BorderThickness="2" CornerRadius="10"
+                    Padding="24" Width="760" MaxHeight="640" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #E6000000">
+				<Grid RowDefinitions="Auto, *, Auto">
+					<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,14">
+						<StackPanel Grid.Column="0" Spacing="3">
+							<TextBlock Text="OFFLOAD AUTO-PROXY &amp; CLOUD DELIVERY" FontSize="15" FontWeight="Bold" Foreground="#10B981" LetterSpacing="1"/>
+							<TextBlock Text="Automatically transcode proxies after verified card offloads and optionally deliver them to Cloud Delivery."
+                                       FontSize="11.5" Foreground="#A1A1AA"/>
+						</StackPanel>
+						<Button Grid.Column="1" Content="✕" Command="{Binding ToggleOffloadAutoProxyDrawerCommand}"
+                                Background="Transparent" Foreground="#71717A" FontSize="13" Padding="8,4" VerticalAlignment="Top"/>
+					</Grid>
+
+					<ScrollViewer Grid.Row="1">
+						<StackPanel Spacing="14" Margin="0,0,6,0">
+							<CheckBox IsChecked="{Binding OffloadAutoGenerateProxies}"
+                                      Content="Automatically generate proxy media after verified offload"
+                                      FontSize="13" FontWeight="Bold" Foreground="#10B981"/>
+
+							<StackPanel Spacing="12" IsEnabled="{Binding OffloadAutoGenerateProxies}">
+								<Grid ColumnDefinitions="1.3*, 12, 1.1*, 12, 0.9*, 12, 0.6*">
+									<StackPanel Grid.Column="0" Spacing="4">
+										<TextBlock Text="Where to Store Proxies" FontSize="11" Foreground="#9EC3E8"/>
+										<ComboBox ItemsSource="{Binding OffloadProxyTargetModeOptions}" SelectedItem="{Binding SelectedOffloadProxyTargetModeOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="2" Spacing="4">
+										<TextBlock Text="Codec Preset" FontSize="11" Foreground="#9EC3E8"/>
+										<ComboBox ItemsSource="{Binding ProxyCodecOptions}" SelectedItem="{Binding SelectedOffloadProxyCodecOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="4" Spacing="4">
+										<TextBlock Text="Resolution" FontSize="11" Foreground="#9EC3E8"/>
+										<ComboBox ItemsSource="{Binding ProxyResolutionOptions}" SelectedItem="{Binding SelectedOffloadProxyResolutionOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="6" Spacing="4">
+										<TextBlock Text="Mbps" FontSize="11" Foreground="#9EC3E8"/>
+										<NumericUpDown Value="{Binding OffloadAutoProxyBitrateMbps}" Minimum="1" Maximum="100" Increment="1" FormatString="0" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+								</Grid>
+
+								<!-- Selected Backup Drives Checklist -->
+								<Border IsVisible="{Binding IsOffloadProxySelectedBackupsMode}" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12,10">
+									<StackPanel Spacing="6">
+										<TextBlock Text="SELECT WHICH BACKUP DRIVES RECEIVE PROXIES (TRANSCODED ONCE, MIRRORED INSTANTLY)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+										<ItemsControl ItemsSource="{Binding OffloadProxyTargetChoices}">
+											<ItemsControl.ItemTemplate>
+												<DataTemplate x:DataType="models:OffloadProxyTargetOption">
+													<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding RootPath}" Foreground="#E8ECEF" FontSize="12" Margin="0,0,0,4"/>
+												</DataTemplate>
+											</ItemsControl.ItemTemplate>
+										</ItemsControl>
+									</StackPanel>
+								</Border>
+
+								<!-- Custom Proxy Location Picker -->
+								<Border IsVisible="{Binding IsOffloadProxyCustomLocationMode}" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12,10">
+									<StackPanel Spacing="8">
+										<TextBlock Text="CUSTOM PROXY LOCATION (MIRRORS OFFLOAD SUBFOLDER STRUCTURE WITHOUT COPYING ORIGINALS)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+										<Grid ColumnDefinitions="*, Auto, Auto">
+											<TextBox Grid.Column="0" Text="{Binding OffloadAutoProxyCustomLocationRoot}" PlaceholderText="e.g., E:\Shuttle_Proxies or G:\My Drive\Proxies" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+											<Button Grid.Column="1" Content="Browse..." Click="BrowseOffloadAutoProxyLocation_Click" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" Padding="12,6" CornerRadius="4" Margin="8,0,12,0"/>
+											<CheckBox Grid.Column="2" IsChecked="{Binding OffloadAutoProxyIncludeSubfolder}" Content="\Proxy\ subfolder" Foreground="#A1A1AA" FontSize="11.5" VerticalAlignment="Center"/>
+										</Grid>
+									</StackPanel>
+								</Border>
+
+								<!-- LUT + Options + Seamless Cloud Upload -->
+								<StackPanel Spacing="4">
+									<TextBlock Text="Optional .cube 3D LUT" FontSize="11" Foreground="#9EC3E8"/>
+									<Grid ColumnDefinitions="*, Auto">
+										<TextBox Grid.Column="0" Text="{Binding OffloadAutoProxyLutPath}" PlaceholderText="None (keep camera color)" FontSize="12" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										<Button Grid.Column="1" Content="Browse LUT..." Click="BrowseOffloadAutoProxyLut_Click" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11.5" Padding="12,6" CornerRadius="4" Margin="8,0,0,0"/>
+									</Grid>
+								</StackPanel>
+
+								<WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+									<CheckBox IsChecked="{Binding OffloadAutoProxyUseGpu}" Content="GPU Acceleration" Foreground="#10B981" FontSize="12" Margin="0,0,16,6"/>
+									<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInTimecode}" Content="Burn-In Timecode" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,6"/>
+									<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInClipName}" Content="Burn-In Clip Name" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,6"/>
+									<CheckBox IsChecked="{Binding OffloadAutoProxyQueueToCloud}" Content="Auto-Upload to Cloud Delivery" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,6"/>
+								</WrapPanel>
+
+								<Border Background="#05080C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="6" Padding="10,8">
+									<TextBlock Text="Note: The Proxy Generator queue starts paused by default so card offloads stay at full speed — click 'Resume Queue' in the Proxy Generator tab when ready to render."
+                                               FontSize="11" Foreground="#9EC3E8" TextWrapping="Wrap"/>
+								</Border>
+							</StackPanel>
+						</StackPanel>
+					</ScrollViewer>
+
+					<Grid Grid.Row="2" ColumnDefinitions="*, Auto" Margin="0,16,0,0">
+						<Button Grid.Column="1" Content="Done" Command="{Binding ToggleOffloadAutoProxyDrawerCommand}"
+                                Background="#10B981" Foreground="Black" FontWeight="Bold" FontSize="12.5" Padding="24,8" CornerRadius="5"/>
+					</Grid>
+				</Grid>
+			</Border>
+		</Border>
+
+		<!-- MODAL 2: OFFLOAD ROLL, FOLDER STRUCTURE & MULTI-RULE REGEX RENAMER -->
+		<Border IsVisible="{Binding IsOffloadSettingsDrawerOpen}" Background="#CC020508" ZIndex="950">
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="2" CornerRadius="10"
+                    Padding="24" Width="780" MaxHeight="660" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #E6000000">
+				<Grid RowDefinitions="Auto, *, Auto">
+					<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,14">
+						<StackPanel Grid.Column="0" Spacing="3">
+							<TextBlock Text="FOLDER STRUCTURE &amp; MULTI-RULE REGEX RENAMER" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+							<TextBlock Text="Saved automatically per camera in the active project. Per-folder clip counters reset for every destination folder."
+                                       FontSize="11.5" Foreground="#A1A1AA"/>
+						</StackPanel>
+						<Button Grid.Column="1" Content="✕" Command="{Binding ToggleOffloadSettingsDrawerCommand}"
+                                Background="Transparent" Foreground="#71717A" FontSize="13" Padding="8,4" VerticalAlignment="Top"/>
+					</Grid>
+
+					<ScrollViewer Grid.Row="1">
+						<StackPanel Spacing="16" Margin="0,0,6,0">
+							<StackPanel Spacing="6">
+								<TextBlock Text="FOLDER STRUCTURE TEMPLATE" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+								<TextBox Text="{Binding OffloadFolderTemplate}" FontSize="13" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A" Padding="10,8"/>
+								<WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+									<Button Content="+ {Project}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Project}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {ShootDay}" ToolTip.Tip="Inserts 2-digit shoot day number (e.g. 01, 02) — type Day{ShootDay} or Tag{ShootDay} as preferred" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDay}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {ShootDayName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDayName}" Background="#05080C" Foreground="#10B981" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {Date}" ToolTip.Tip="Full ISO date (yyyy-MM-dd)" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Date}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {yyyy}" ToolTip.Tip="4-digit year (e.g. 2026) — also supports {year}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{yyyy}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {yy}" ToolTip.Tip="2-digit year (e.g. 26)" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{yy}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {mm}" ToolTip.Tip="2-digit month (e.g. 12) — also supports {month}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{mm}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {dd}" ToolTip.Tip="2-digit day of month (e.g. 16) — also supports {day}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{dd}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {Cam}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Cam}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {Roll}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Roll}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {CardName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{CardName}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,6,5"/>
+									<Button Content="+ {OffloadName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{OffloadName}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,0,5"/>
+								</WrapPanel>
+							</StackPanel>
+
+							<Border Height="1" Background="#2A2A2A"/>
+
+							<StackPanel Spacing="8">
+								<Grid ColumnDefinitions="*, Auto, Auto">
+									<TextBlock Grid.Column="0" Text="MULTI-RULE REGEX RENAMER (FILES &amp; FOLDERS)" FontSize="11" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="1" VerticalAlignment="Center"/>
+									<Button Grid.Column="1" Content="↻ Preview" Command="{Binding RunOffloadPreFlightCommand}"
+                                            Background="#05080C" Foreground="#10B981" BorderBrush="#10B981" BorderThickness="1" FontSize="11.5" Padding="10,5" CornerRadius="4" Margin="0,0,8,0"/>
+									<Button Grid.Column="2" Content="+ Add Rule" Command="{Binding AddRegexRenameRuleCommand}"
+                                            Background="#9EC3E8" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="12,5" CornerRadius="4"/>
+								</Grid>
+								<TextBlock Text="Per-folder counters (reset to 0 for every destination folder): {n}, {nn}, {nnn}, {nnnn}  •  1-based: {n1}, {nnn1}  •  Context folder name: {context}"
+                                           FontSize="10.5" Foreground="#71717A" TextWrapping="Wrap"/>
+
+								<ItemsControl ItemsSource="{Binding OffloadRenameRules}">
+									<ItemsControl.ItemTemplate>
+										<DataTemplate x:DataType="models:RegexRenameRule">
+											<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+												<StackPanel Spacing="8">
+													<Grid ColumnDefinitions="*, 10, *, Auto">
+														<TextBox Grid.Column="0" Text="{Binding Pattern}" PlaceholderText="Regex / Find pattern..." FontSize="12" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+														<TextBox Grid.Column="2" Text="{Binding Replacement}" PlaceholderText="Replace with..." FontSize="12" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+														<Button Grid.Column="3" Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).RemoveRegexRenameRuleCommand}" CommandParameter="{Binding}"
+                                                                Background="Transparent" Foreground="#EF4444" FontSize="12" Padding="8,4"/>
+													</Grid>
+													<WrapPanel Orientation="Horizontal">
+														<CheckBox IsChecked="{Binding IsEnabled}" Content="On" FontSize="11.5" Foreground="#DFCA9B" Margin="0,0,14,0"/>
+														<CheckBox IsChecked="{Binding UseRegex}" Content="Regex" FontSize="11.5" Foreground="#E8ECEF" Margin="0,0,14,0"/>
+														<CheckBox IsChecked="{Binding IgnoreCase}" Content="Ignore Case" FontSize="11.5" Foreground="#A1A1AA" Margin="0,0,14,0"/>
+														<CheckBox IsChecked="{Binding ApplyToFiles}" Content="Files" FontSize="11.5" Foreground="#9EC3E8" Margin="0,0,14,0"/>
+														<CheckBox IsChecked="{Binding ApplyToFolders}" Content="Folders" FontSize="11.5" Foreground="#9EC3E8" Margin="0,0,14,0"/>
+														<CheckBox IsChecked="{Binding IncludeExtension}" Content="Include .ext" FontSize="11.5" Foreground="#71717A"/>
+													</WrapPanel>
+												</StackPanel>
+											</Border>
+										</DataTemplate>
+									</ItemsControl.ItemTemplate>
+								</ItemsControl>
+
+								<ItemsControl ItemsSource="{Binding OffloadRenamePreviews}">
+									<ItemsControl.ItemTemplate>
+										<DataTemplate x:DataType="offload:RenamePreviewItem">
+											<TextBlock Text="{Binding DisplayArrow}" FontSize="11" Foreground="#10B981" TextTrimming="CharacterEllipsis" Margin="2,2"/>
+										</DataTemplate>
+									</ItemsControl.ItemTemplate>
+								</ItemsControl>
+							</StackPanel>
+						</StackPanel>
+					</ScrollViewer>
+
+					<Grid Grid.Row="2" ColumnDefinitions="*, Auto" Margin="0,16,0,0">
+						<Button Grid.Column="1" Content="Done" Command="{Binding ToggleOffloadSettingsDrawerCommand}"
+                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12.5" Padding="24,8" CornerRadius="5"/>
+					</Grid>
+				</Grid>
+			</Border>
+		</Border>
+
+		<!-- MODAL 3: CLOUD DELIVERY TARGET EDITOR -->
+		<Border IsVisible="{Binding IsCloudTargetEditorOpen}" Background="#CC020508" ZIndex="950">
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="2" CornerRadius="10"
+                    Padding="24" Width="780" MaxHeight="660" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #E6000000">
+				<Grid RowDefinitions="Auto, *, Auto">
+					<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,14">
+						<TextBlock Grid.Column="0" Text="{Binding CloudEditorTitle}" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
+						<Button Grid.Column="1" Content="✕" Command="{Binding CancelCloudTargetEditorCommand}" Background="Transparent" Foreground="#71717A" FontSize="13" Padding="8,4"/>
+					</Grid>
+
+					<ScrollViewer Grid.Row="1">
+						<StackPanel Spacing="14" Margin="0,0,6,0">
+							<Grid ColumnDefinitions="1.3*, 12, 1.5*, 12, *">
+								<StackPanel Grid.Column="0" Spacing="4">
+									<TextBlock Text="Target Name" FontSize="11" Foreground="#9EC3E8"/>
+									<TextBox Text="{Binding EditCloudTargetName}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+								<StackPanel Grid.Column="2" Spacing="4">
+									<TextBlock Text="Provider" FontSize="11" Foreground="#9EC3E8"/>
+									<ComboBox ItemsSource="{Binding CloudProviderOptions}" SelectedItem="{Binding SelectedCloudProviderOption}" HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+								<StackPanel Grid.Column="4" Spacing="4">
+									<TextBlock Text="Scope" FontSize="11" Foreground="#9EC3E8"/>
+									<ComboBox ItemsSource="{Binding EditorScopeOptions}" SelectedItem="{Binding SelectedCloudScopeOption}" HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+							</Grid>
+
+							<!-- Direct Cloud via rclone (Google Drive / Dropbox / OneDrive + Paste Folder Link!) -->
+							<StackPanel IsVisible="{Binding IsEditCloudRcloneProvider}" Spacing="12">
+								<Border IsVisible="{Binding !IsRcloneInstalled}" Background="#1E1708" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="12,10">
+									<Grid ColumnDefinitions="*, Auto">
+										<TextBlock Grid.Column="0" Text="rclone engine is not installed yet — click 'Install rclone' (one-time WinGet install) to enable direct Google Drive / Dropbox / OneDrive uploads."
+                                                   FontSize="11.5" Foreground="#FBBF24" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+										<Button Grid.Column="1" Content="⬇ Install rclone" Command="{Binding InstallRcloneCommand}" IsEnabled="{Binding !IsInstallingRclone}"
+                                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="12,6" CornerRadius="4"/>
+									</Grid>
+								</Border>
+
+								<Grid ColumnDefinitions="*, 10, *, 10, *, 10, Auto">
+									<StackPanel Grid.Column="0" Spacing="4">
+										<TextBlock Text="Connected Account" FontSize="11" Foreground="#9EC3E8"/>
+										<ComboBox ItemsSource="{Binding ConnectedRcloneRemotes}" SelectedItem="{Binding EditCloudRcloneRemote}"
+                                                  PlaceholderText="Connect account →" HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="2" Spacing="4">
+										<TextBlock Text="Cloud Service" FontSize="11" Foreground="#9EC3E8"/>
+										<ComboBox ItemsSource="{Binding RcloneCloudKindOptions}" SelectedItem="{Binding SelectedRcloneCloudKindOption}"
+                                                  HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="4" Spacing="4">
+										<TextBlock Text="New Account Label" FontSize="11" Foreground="#71717A"/>
+										<TextBox Text="{Binding EditCloudNewRemoteName}" PlaceholderText="filmrausch_gdrive" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<Button Grid.Column="6" Content="Sign in (Browser)" Command="{Binding ConnectRcloneAccountCommand}"
+                                            IsEnabled="{Binding !IsConnectingRclone}" VerticalAlignment="Bottom"
+                                            Background="#38BDF8" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="14,8" CornerRadius="4"/>
+								</Grid>
+
+								<Expander Header="Advanced: Custom OAuth App Override (optional — IT / Developers only)"
+                                          IsExpanded="False" FontSize="11" Foreground="#71717A" Background="Transparent" BorderThickness="0" Padding="0">
+									<Grid ColumnDefinitions="*, 10, *" Margin="0,8,0,0">
+										<StackPanel Grid.Column="0" Spacing="4">
+											<TextBlock Text="Custom OAuth Client ID" FontSize="10.5" Foreground="#9EC3E8"/>
+											<TextBox Text="{Binding EditCloudOAuthClientId}" PlaceholderText="123456789-xxxx.apps.googleusercontent.com" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+										<StackPanel Grid.Column="2" Spacing="4">
+											<TextBlock Text="Custom OAuth Client Secret" FontSize="10.5" Foreground="#9EC3E8"/>
+											<TextBox Text="{Binding EditCloudOAuthClientSecret}" PasswordChar="•" PlaceholderText="GOCSPX-..." Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										</StackPanel>
+									</Grid>
+								</Expander>
+
+								<Grid ColumnDefinitions="1.8*, 12, *">
+									<StackPanel Grid.Column="0" Spacing="4">
+										<TextBlock Text="Paste Cloud Folder Link (Google Drive / Dropbox / OneDrive URL)" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBox Text="{Binding EditCloudRcloneFolderLink}" PlaceholderText="https://drive.google.com/drive/folders/1AbCdEf..." Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										<TextBlock Text="{Binding EditCloudParsedLinkHint}" IsVisible="{Binding EditCloudParsedLinkHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                   FontSize="10.5" Foreground="#10B981"/>
+									</StackPanel>
+									<StackPanel Grid.Column="2" Spacing="4">
+										<TextBlock Text="Optional Sub-Folder Inside Target" FontSize="11" Foreground="#71717A"/>
+										<TextBox Text="{Binding EditCloudRcloneSubPath}" PlaceholderText="e.g., Dailies/Proxies" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+								</Grid>
+							</StackPanel>
+
+							<!-- Mounted Cloud Folder Settings -->
+							<StackPanel IsVisible="{Binding IsEditCloudMountedProvider}" Spacing="6">
+								<TextBlock Text="Mounted Cloud Folder Path (e.g., G:\My Drive\Project_Proxies)" FontSize="11" Foreground="#9EC3E8"/>
+								<Grid ColumnDefinitions="*, Auto">
+									<TextBox Grid.Column="0" Text="{Binding EditCloudDestPath}" PlaceholderText="Pick a Google Drive / Dropbox / NAS folder..." Background="#05080C" Foreground="White" BorderBrush="#2A2A2A" Margin="0,0,8,0"/>
+									<Button Grid.Column="1" Content="Browse..." Click="BrowseCloudTargetFolder_Click" Background="#9EC3E8" Foreground="Black" FontWeight="Bold" Padding="14,6" CornerRadius="4"/>
+								</Grid>
+							</StackPanel>
+
+							<!-- S3-Compatible Settings -->
+							<StackPanel IsVisible="{Binding IsEditCloudS3Provider}" Spacing="10">
+								<Grid ColumnDefinitions="1.6*, 10, *, 10, 0.7*, 10, *">
+									<StackPanel Grid.Column="0" Spacing="4">
+										<TextBlock Text="S3 Endpoint URL" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBox Text="{Binding EditCloudS3Endpoint}" PlaceholderText="https://&lt;account&gt;.r2.cloudflarestorage.com" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="2" Spacing="4">
+										<TextBlock Text="Bucket Name" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBox Text="{Binding EditCloudS3Bucket}" PlaceholderText="filmrausch-dailies" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="4" Spacing="4">
+										<TextBlock Text="Region" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBox Text="{Binding EditCloudS3Region}" PlaceholderText="auto" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="6" Spacing="4">
+										<TextBlock Text="Key Prefix (optional)" FontSize="11" Foreground="#71717A"/>
+										<TextBox Text="{Binding EditCloudS3Prefix}" PlaceholderText="dailies/2026" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+								</Grid>
+								<Grid ColumnDefinitions="*, 10, *">
+									<StackPanel Grid.Column="0" Spacing="4">
+										<TextBlock Text="Access Key ID" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBox Text="{Binding EditCloudS3AccessKey}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+									<StackPanel Grid.Column="2" Spacing="4">
+										<TextBlock Text="Secret Access Key" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBox Text="{Binding EditCloudS3SecretKey}" PasswordChar="•" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+									</StackPanel>
+								</Grid>
+							</StackPanel>
+
+							<WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+								<CheckBox IsChecked="{Binding EditCloudIncludeProxies}" Content="Proxies (\Proxy\ &amp; Low Bitrate)" Foreground="#E8ECEF" FontSize="12" Margin="0,0,18,6"/>
+								<CheckBox IsChecked="{Binding EditCloudIncludeLuts}" Content="LUTs &amp; Sound Reports" Foreground="#9EC3E8" FontSize="12" Margin="0,0,18,6"/>
+								<CheckBox IsChecked="{Binding EditCloudIncludeReports}" Content="Daily PDF Reports" Foreground="#10B981" FontSize="12" Margin="0,0,0,6"/>
+							</WrapPanel>
+
+							<Border IsVisible="{Binding HasCloudValidationError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="5" Padding="12,8">
+								<TextBlock Text="{Binding CloudValidationError}" Foreground="#FCA5A5" FontSize="12" TextWrapping="Wrap"/>
+							</Border>
+						</StackPanel>
+					</ScrollViewer>
+
+					<Grid Grid.Row="2" ColumnDefinitions="*, Auto" Margin="0,16,0,0">
+						<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+							<Button Content="Cancel" Command="{Binding CancelCloudTargetEditorCommand}"
+                                    Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="12" Padding="16,8" CornerRadius="5"/>
+							<Button Content="Save Cloud Target" Command="{Binding SaveCloudTargetCommand}"
+                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12.5" Padding="20,8" CornerRadius="5"/>
+						</StackPanel>
+					</Grid>
+				</Grid>
+			</Border>
+		</Border>
+
+		<!-- MODAL 4: PROXY WATCH FOLDER EDITOR -->
+		<Border IsVisible="{Binding IsProxyEditorOpen}" Background="#CC020508" ZIndex="950">
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="2" CornerRadius="10"
+                    Padding="24" Width="780" MaxHeight="660" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #E6000000">
+				<Grid RowDefinitions="Auto, *, Auto">
+					<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,14">
+						<TextBlock Grid.Column="0" Text="{Binding ProxyEditorTitle}" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
+						<Button Grid.Column="1" Content="✕" Command="{Binding CancelProxyEditorCommand}" Background="Transparent" Foreground="#71717A" FontSize="13" Padding="8,4"/>
+					</Grid>
+
+					<ScrollViewer Grid.Row="1">
+						<StackPanel Spacing="14" Margin="0,0,6,0">
+							<Grid ColumnDefinitions="1.2*, 12, 1.5*, 12, *">
+								<StackPanel Grid.Column="0" Spacing="4">
+									<TextBlock Text="Watch Folder Name" FontSize="11" Foreground="#9EC3E8"/>
+									<TextBox Text="{Binding EditProxyName}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+								<StackPanel Grid.Column="2" Spacing="4">
+									<TextBlock Text="Source Media Folder" FontSize="11" Foreground="#9EC3E8"/>
+									<Grid ColumnDefinitions="*, Auto">
+										<TextBox Grid.Column="0" Text="{Binding EditProxySourceFolder}" PlaceholderText="D:\Projects\Docu\Day01" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										<Button Grid.Column="1" Content="Browse..." Click="BrowseProxySourceFolder_Click" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" Margin="6,0,0,0" Padding="10,6" CornerRadius="4"/>
+									</Grid>
+								</StackPanel>
+								<StackPanel Grid.Column="4" Spacing="4">
+									<TextBlock Text="Scope" FontSize="11" Foreground="#9EC3E8"/>
+									<ComboBox ItemsSource="{Binding ProxyScopeOptions}" SelectedItem="{Binding SelectedProxyScopeOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+							</Grid>
+
+							<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12">
+								<StackPanel Spacing="8">
+									<TextBlock Text="PROXY OUTPUT LOCATION (CHOSEN UPFRONT)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+									<ComboBox ItemsSource="{Binding ProxyOutputModeOptions}" SelectedItem="{Binding SelectedProxyOutputModeOption}" HorizontalAlignment="Stretch" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+
+									<StackPanel IsVisible="{Binding IsEditProxyDedicatedOutput}" Spacing="6">
+										<TextBlock Text="Dedicated Proxy Root (mirrors source subfolder tree here without copying camera originals)" FontSize="11" Foreground="#9EC3E8"/>
+										<Grid ColumnDefinitions="*, Auto">
+											<TextBox Grid.Column="0" Text="{Binding EditProxyCustomOutputRoot}" PlaceholderText="e.g., E:\Shuttle_Proxies\Docu or G:\My Drive\Proxies" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+											<Button Grid.Column="1" Content="Browse..." Click="BrowseProxyOutputRoot_Click" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" Margin="6,0,0,0" Padding="10,6" CornerRadius="4"/>
+										</Grid>
+										<CheckBox IsChecked="{Binding EditProxyIncludeProxySubfolderInMirror}" Content="Include \Proxy\ subfolder inside each mirrored folder (Resolve convention)" Foreground="#A1A1AA" FontSize="11.5"/>
+									</StackPanel>
+								</StackPanel>
+							</Border>
+
+							<Grid ColumnDefinitions="1.3*, 12, 1.1*, 12, 0.6*, 12, 1.4*">
+								<StackPanel Grid.Column="0" Spacing="4">
+									<TextBlock Text="Codec Preset" FontSize="11" Foreground="#9EC3E8"/>
+									<ComboBox ItemsSource="{Binding ProxyCodecOptions}" SelectedItem="{Binding SelectedProxyCodecOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+								<StackPanel Grid.Column="2" Spacing="4">
+									<TextBlock Text="Resolution" FontSize="11" Foreground="#9EC3E8"/>
+									<ComboBox ItemsSource="{Binding ProxyResolutionOptions}" SelectedItem="{Binding SelectedProxyResolutionOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+								<StackPanel Grid.Column="4" Spacing="4">
+									<TextBlock Text="Bitrate (Mbps)" FontSize="11" Foreground="#9EC3E8"/>
+									<NumericUpDown Value="{Binding EditProxyBitrateMbps}" Minimum="1" Maximum="100" Increment="1" FormatString="0" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+								</StackPanel>
+								<StackPanel Grid.Column="6" Spacing="4">
+									<TextBlock Text="Optional .cube 3D LUT" FontSize="11" Foreground="#9EC3E8"/>
+									<Grid ColumnDefinitions="*, Auto">
+										<TextBox Grid.Column="0" Text="{Binding EditProxyLutPath}" PlaceholderText="None (keep camera color)" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										<Button Grid.Column="1" Content="LUT..." Click="BrowseProxyLut_Click" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" Margin="6,0,0,0" Padding="9,6" CornerRadius="4"/>
+									</Grid>
+								</StackPanel>
+							</Grid>
+
+							<WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+								<CheckBox IsChecked="{Binding EditProxyUseGpu}" Content="GPU Acceleration (NVENC/QSV/AMF)" Foreground="#10B981" FontSize="12" Margin="0,0,16,6"/>
+								<CheckBox IsChecked="{Binding EditProxyBurnInTimecode}" Content="Burn-In Timecode" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,6"/>
+								<CheckBox IsChecked="{Binding EditProxyBurnInClipName}" Content="Burn-In Clip Name" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,6"/>
+								<CheckBox IsChecked="{Binding EditProxyAutoWatch}" Content="Auto-Watch" Foreground="#DFCA9B" FontSize="12" Margin="0,0,16,6"/>
+								<CheckBox IsChecked="{Binding EditProxyAutoQueueToCloud}" Content="Auto-Send to Cloud Delivery" Foreground="#38BDF8" FontSize="12" Margin="0,0,0,6"/>
+							</WrapPanel>
+
+							<Border IsVisible="{Binding HasProxyValidationError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="5" Padding="12,8">
+								<TextBlock Text="{Binding ProxyValidationError}" Foreground="#FCA5A5" FontSize="12" TextWrapping="Wrap"/>
+							</Border>
+						</StackPanel>
+					</ScrollViewer>
+
+					<Grid Grid.Row="2" ColumnDefinitions="*, Auto" Margin="0,16,0,0">
+						<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+							<Button Content="Cancel" Command="{Binding CancelProxyEditorCommand}"
+                                    Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="12" Padding="16,8" CornerRadius="5"/>
+							<Button Content="Save Watch Folder" Command="{Binding SaveProxyWatchFolderCommand}"
+                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12.5" Padding="20,8" CornerRadius="5"/>
+						</StackPanel>
+					</Grid>
+				</Grid>
+			</Border>
+		</Border>
 
 		<!-- SOFTWARE UPDATE CHANGELOG OVERLAY (REVIEW CHANGES BEFORE DOWNLOADING OR INSTALLING) -->
 		<Border IsVisible="{Binding IsUpdateChangelogOverlayOpen}" Background="#CC020508" ZIndex="1002">

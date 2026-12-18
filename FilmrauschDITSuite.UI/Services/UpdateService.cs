@@ -68,7 +68,11 @@ namespace FilmrauschDITSuite.UI.Services
                     .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
                 if (!string.IsNullOrWhiteSpace(infoVer) && infoVer.StartsWith("preview-", StringComparison.OrdinalIgnoreCase))
                 {
-                    return infoVer;
+                    int plusIdx = infoVer.IndexOf('+');
+                    string clean = plusIdx > 0 ? infoVer.Substring(0, plusIdx) : infoVer;
+                    // Keep short form e.g. "preview-65531a0"
+                    var parts = clean.Split('-');
+                    return parts.Length >= 2 ? $"{parts[0]}-{parts[1]}" : clean;
                 }
 
                 var v = Assembly.GetExecutingAssembly().GetName().Version;
