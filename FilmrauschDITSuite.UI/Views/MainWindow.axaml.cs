@@ -910,6 +910,35 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        private void FolderNode_VerifyMhl_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is MenuItem { DataContext: VolumeFolderNode node })
+            {
+                vm.OpenMhlVerifierModalCommand.Execute(node.FullPath);
+            }
+        }
+
+        private async void BrowseMhlVerifyFolder_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Backup Drive or Folder Containing ascmhl\\",
+                AllowMultiple = false
+            });
+
+            if (folders != null && folders.Count > 0)
+            {
+                string? local = folders[0].TryGetLocalPath();
+                if (!string.IsNullOrWhiteSpace(local))
+                    vm.MhlVerifyFolderPath = local;
+            }
+        }
+
         private async void FolderNode_CopyPath_Click(object? sender, RoutedEventArgs e)
         {
             if (sender is MenuItem { DataContext: VolumeFolderNode node })

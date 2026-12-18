@@ -177,6 +177,7 @@
 														<MenuItem Header="Open in Explorer" Click="FolderNode_OpenExplorer_Click"/>
 														<MenuItem Header="Set as Offload Source" Click="FolderNode_UseAsOffloadSource_Click"/>
 														<MenuItem Header="Queue for Proxy Generator" Click="FolderNode_QueueProxy_Click"/>
+														<MenuItem Header="Verify ASC-MHL v2.0 Seal" Click="FolderNode_VerifyMhl_Click"/>
 														<MenuItem Header="Copy Full Path" Click="FolderNode_CopyPath_Click"/>
 													</ContextMenu>
 												</Border.ContextMenu>
@@ -1124,6 +1125,10 @@
 								</StackPanel>
 
 								<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+									<Button Content="✓ Verify ASC-MHL" Command="{Binding OpenMhlVerifierModalCommand}"
+                                            ToolTip.Tip="Cryptographically verify any drive or folder against its ASC-MHL v2.0 chain"
+                                            Background="#0A281E" Foreground="#10B981" BorderBrush="#10B981" BorderThickness="1"
+                                            FontWeight="SemiBold" Padding="13,9" CornerRadius="6"/>
 									<Button Content="☁ Send PDF to Cloud" Command="{Binding SendActiveDailyPdfToCloudCommand}"
                                             IsEnabled="{Binding !IsExportingReport}"
                                             Background="#0B1926" Foreground="#38BDF8" BorderBrush="#1E3A5F" BorderThickness="1"
@@ -1978,6 +1983,90 @@
 							<Button Content="Save Watch Folder" Command="{Binding SaveProxyWatchFolderCommand}"
                                     Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12.5" Padding="20,8" CornerRadius="5"/>
 						</StackPanel>
+					</Grid>
+				</Grid>
+			</Border>
+		</Border>
+
+		<!-- MODAL 5: STANDALONE ASC-MHL v2.0 SEAL VERIFIER -->
+		<Border IsVisible="{Binding IsMhlVerifierModalOpen}" Background="#CC020508" ZIndex="950">
+			<Border Background="#0A1118" BorderBrush="#10B981" BorderThickness="2" CornerRadius="10"
+                    Padding="24" Width="820" MaxHeight="660" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #E6000000">
+				<Grid RowDefinitions="Auto, Auto, Auto, Auto, *, Auto">
+					<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,12">
+						<StackPanel Grid.Column="0" Spacing="2">
+							<TextBlock Text="STANDALONE ASC-MHL v2.0 SEAL VERIFIER" FontSize="15" FontWeight="Bold" Foreground="#10B981" LetterSpacing="1"/>
+							<TextBlock Text="Cryptographically verify every file on a backup drive or shuttle folder against its ascmhl\ chain (xxh3, xxh64, xxh128, sha256, sha1, md5)."
+                                       FontSize="11.5" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+						</StackPanel>
+						<Button Grid.Column="1" Content="✕" Command="{Binding CloseMhlVerifierModalCommand}"
+                                Background="Transparent" Foreground="#71717A" FontSize="13" Padding="8,4" VerticalAlignment="Top"/>
+					</Grid>
+
+					<!-- Folder Picker Row -->
+					<Grid Grid.Row="1" ColumnDefinitions="*, Auto, Auto" Margin="0,0,0,10">
+						<TextBox Grid.Column="0" Text="{Binding MhlVerifyFolderPath}" IsEnabled="{Binding !IsMhlVerifying}"
+                                 PlaceholderText="Select backup drive or offload folder containing ascmhl\..."
+                                 Background="#05080C" Foreground="White" BorderBrush="#2A2A2A" Margin="0,0,8,0"/>
+						<Button Grid.Column="1" Content="Browse..." Click="BrowseMhlVerifyFolder_Click"
+                                IsEnabled="{Binding !IsMhlVerifying}"
+                                Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
+                                Padding="14,7" CornerRadius="5" Margin="0,0,8,0"/>
+						<Button Grid.Column="2" Content="Verify Seal" Command="{Binding RunMhlVerificationCommand}"
+                                IsVisible="{Binding !IsMhlVerifying}"
+                                Background="#10B981" Foreground="Black" FontWeight="Bold" Padding="18,7" CornerRadius="5"/>
+						<Button Grid.Column="2" Content="Cancel" Command="{Binding CancelMhlVerificationCommand}"
+                                IsVisible="{Binding IsMhlVerifying}"
+                                Background="#EF4444" Foreground="White" FontWeight="Bold" Padding="18,7" CornerRadius="5"/>
+					</Grid>
+
+					<!-- Progress & Live Status -->
+					<StackPanel Grid.Row="2" Spacing="5" Margin="0,0,0,10">
+						<ProgressBar Minimum="0" Maximum="100" Value="{Binding MhlVerifyProgressPercent}"
+                                     Height="6" Foreground="#10B981" Background="#05080C" CornerRadius="3"/>
+						<TextBlock Text="{Binding MhlVerifyStatusText}" FontSize="11.5" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis"/>
+					</StackPanel>
+
+					<!-- Verdict Banner -->
+					<Border Grid.Row="3" IsVisible="{Binding HasMhlVerifyResult}"
+                            Background="#05080C" BorderBrush="{Binding MhlVerifyVerdictColor}" BorderThickness="1.5"
+                            CornerRadius="6" Padding="14,10" Margin="0,0,0,10">
+						<StackPanel Spacing="3">
+							<TextBlock Text="{Binding MhlVerifyVerdictTitle}" FontSize="14" FontWeight="Bold" Foreground="{Binding MhlVerifyVerdictColor}"/>
+							<TextBlock Text="{Binding MhlVerifySummaryLine}" FontSize="11.5" Foreground="#E8ECEF"/>
+						</StackPanel>
+					</Border>
+
+					<!-- Per-File Verification Results -->
+					<Border Grid.Row="4" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="8" MinHeight="210">
+						<ScrollViewer VerticalScrollBarVisibility="Auto">
+							<ItemsControl ItemsSource="{Binding MhlVerifyItems}">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate x:DataType="models:MhlFileVerificationItem">
+										<Border Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,5">
+											<Grid ColumnDefinitions="Auto, *, Auto">
+												<Border Grid.Column="0" Background="#05080C" BorderBrush="{Binding StatusColor}" BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center" Margin="0,0,10,0">
+													<TextBlock Text="{Binding StatusLabel}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding StatusColor}"/>
+												</Border>
+												<StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+													<TextBlock Text="{Binding RelativePath}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
+													<TextBlock Text="{Binding Detail}" FontSize="10.5" Foreground="#A1A1AA" TextTrimming="CharacterEllipsis"/>
+												</StackPanel>
+												<TextBlock Grid.Column="2" Text="{Binding SizeDisplay}" FontSize="10.5" Foreground="#71717A" VerticalAlignment="Center" Margin="10,0,0,0"/>
+											</Grid>
+										</Border>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+						</ScrollViewer>
+					</Border>
+
+					<Grid Grid.Row="5" ColumnDefinitions="*, Auto" Margin="0,14,0,0">
+						<TextBlock Grid.Column="0" Text="Completed verifications are automatically logged in Reports &amp; History for Daily PDF certification."
+                                   FontSize="10.5" Foreground="#71717A" VerticalAlignment="Center"/>
+						<Button Grid.Column="1" Content="Close" Command="{Binding CloseMhlVerifierModalCommand}"
+                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12" Padding="20,8" CornerRadius="5"/>
 					</Grid>
 				</Grid>
 			</Border>

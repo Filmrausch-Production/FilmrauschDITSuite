@@ -12,6 +12,7 @@ using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
 using FilmrauschDITSuite.IO.Cloud;
 using FilmrauschDITSuite.IO.Media;
+using FilmrauschDITSuite.IO.MHL;
 using FilmrauschDITSuite.IO.Offload;
 using FilmrauschDITSuite.IO.Reporting;
 
@@ -1280,6 +1281,48 @@ namespace FilmrauschDITSuite.TestRunner
                     Assert(proj.TryGetProjectRelativePath(unrelated) == null, "Unrelated path should return null.");
 
                     Console.WriteLine("      -> PASS: Project Offload/Proxy defaults, 3-column Shooting Days table & 1:1 Local-to-Cloud paths verified!");
+                }
+
+                // =====================================================================
+                // TEST 21: STANDALONE ASC-MHL v2.0 VERIFIER (CLEAN SEAL, 1-BYTE BIT-FLIP, MISSING & EXTRA)
+                // =====================================================================
+                Console.WriteLine("[21/21] Testing Standalone ASC-MHL v2.0 Verifier (Clean Seal, Bit-Flip, Missing & Extra Files)...");
+                {
+                    string p21Root = Path.Combine(testRoot, "P21_MhlVerifyDrive");
+                    Directory.CreateDirectory(Path.Combine(p21Root, "CamA"));
+                    string clip1 = Path.Combine(p21Root, "CamA", "A001_C001.mov");
+                    string clip2 = Path.Combine(p21Root, "CamA", "A001_C002.mov");
+                    WriteRandomFile(clip1, 64 * 1024);
+                    WriteRandomFile(clip2, 32 * 1024);
+
+                    var gen = new AscMhlGenerator();
+                    gen.GenerateReceipt(p21Root, new[]
+                    {
+                        new MhlEntry { RelativePath = "CamA/A001_C001.mov", Size = new FileInfo(clip1).Length, HashAlgorithm = "xxh64", HashString = ComputeFileXxHash64Hex(clip1), LastModifiedUtc = DateTime.UtcNow.ToString("O") },
+                        new MhlEntry { RelativePath = "CamA/A001_C002.mov", Size = new FileInfo(clip2).Length, HashAlgorithm = "xxh64", HashString = ComputeFileXxHash64Hex(clip2), LastModifiedUtc = DateTime.UtcNow.ToString("O") }
+                    }, "TestCameraCard");
+
+                    var verifier = new AscMhlVerifier();
+
+                    // 1. Clean seal must verify 100% intact
+                    var cleanReport = await verifier.VerifyFolderAsync(p21Root);
+                    Assert(cleanReport.IsSealedClean && cleanReport.VerifiedOkCount == 2 && cleanReport.HashMismatchCount == 0 && cleanReport.MissingCount == 0 && cleanReport.ExtraUnlistedCount == 0,
+                        $"Expected clean ASC-MHL seal, got: {cleanReport.VerdictTitle} ({cleanReport.SummaryLine})");
+
+                    // 2. Flip 1 byte in clip1, delete clip2, and drop an unlisted extra file
+                    byte[] bytes = File.ReadAllBytes(clip1);
+                    bytes[123] ^= 0xFF;
+                    File.WriteAllBytes(clip1, bytes);
+                    File.Delete(clip2);
+                    File.WriteAllText(Path.Combine(p21Root, "CamA", "Unlisted_Notes.txt"), "extra");
+
+                    var tamperedReport = await verifier.VerifyFolderAsync(p21Root);
+                    Assert(!tamperedReport.IsSealedClean, "Tampered drive must NOT pass ASC-MHL verification!");
+                    Assert(tamperedReport.HashMismatchCount == 1, $"Expected 1 HashMismatch, got {tamperedReport.HashMismatchCount}");
+                    Assert(tamperedReport.MissingCount == 1, $"Expected 1 Missing, got {tamperedReport.MissingCount}");
+                    Assert(tamperedReport.ExtraUnlistedCount == 1, $"Expected 1 ExtraUnlisted, got {tamperedReport.ExtraUnlistedCount}");
+
+                    Console.WriteLine($"      -> PASS: ASC-MHL v2.0 Verifier passed clean seal & caught 1-byte bit-flip, missing clip, and unlisted extra file!");
                 }
 
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");

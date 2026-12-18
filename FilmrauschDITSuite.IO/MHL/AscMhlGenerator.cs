@@ -32,9 +32,10 @@ namespace FilmrauschDITSuite.IO.MHL
             XNamespace ns = "urn:ASC:MHL:v2.0";
             var root = new XElement(ns + "hashlist", new XAttribute("version", "2.0"));
 
+            string appVer = typeof(AscMhlGenerator).Assembly.GetName().Version?.ToString(3) ?? "1.1.0";
             var creatorInfo = new XElement(ns + "creatorinfo",
                 new XElement(ns + "name", "Filmrausch DIT Suite"),
-                new XElement(ns + "version", "v6.0.0"),
+                new XElement(ns + "version", $"v{appVer}"),
                 new XElement(ns + "creationdate", DateTime.UtcNow.ToString("O"))
             );
             root.Add(creatorInfo);
