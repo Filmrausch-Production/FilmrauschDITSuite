@@ -193,6 +193,11 @@ namespace FilmrauschDITSuite.Core.Models
         public string WatchFolderName { get; init; } = "Manual";
         public string SourcePath { get; init; } = string.Empty;
         public string OutputPath { get; init; } = string.Empty;
+        /// <summary>
+        /// Optional additional destination paths (e.g. secondary backup drives on multi-target offload)
+        /// where the finished proxy is mirrored immediately after a single transcode pass.
+        /// </summary>
+        public System.Collections.Generic.List<string> AdditionalMirrorOutputPaths { get; init; } = new();
         public string SourceFileName => Path.GetFileName(SourcePath);
         public string OutputFileName => Path.GetFileName(OutputPath);
         public ProxyWatchFolder SettingsSnapshot { get; init; } = new();

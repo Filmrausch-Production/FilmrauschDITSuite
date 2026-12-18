@@ -152,10 +152,50 @@ namespace FilmrauschDITSuite.Core.Models
         public string ShootDateIso { get; set; } = DateTime.Now.ToString("yyyy-MM-dd");
         public string OperatorName { get; set; } = string.Empty;
 
+        // Post-Offload Automatic Proxy Generation (queued into Proxy Generator — paused by default)
+        public bool AutoGenerateProxies { get; set; } = false;
+        public OffloadProxyTargetMode AutoProxyTargetMode { get; set; } = OffloadProxyTargetMode.AllBackups;
+        public List<string> AutoProxySelectedDestinationRoots { get; set; } = new();
+        public string AutoProxyCustomLocationRoot { get; set; } = string.Empty;
+        public bool AutoProxyIncludeProxySubfolder { get; set; } = true;
+        public ProxyCodecPreset AutoProxyCodecPreset { get; set; } = ProxyCodecPreset.H264Editorial;
+        public ProxyResolutionMode AutoProxyResolutionMode { get; set; } = ProxyResolutionMode.HD1080p;
+        public int AutoProxyBitrateMbps { get; set; } = 8;
+        public bool AutoProxyUseGpu { get; set; } = true;
+        public string AutoProxyLutPath { get; set; } = string.Empty;
+        public bool AutoProxyBurnInTimecode { get; set; } = false;
+        public bool AutoProxyBurnInClipName { get; set; } = false;
+        public bool AutoProxyQueueToCloud { get; set; } = false;
+
         [JsonIgnore]
         public string EffectiveJobName => !string.IsNullOrWhiteSpace(CustomOffloadName)
             ? CustomOffloadName.Trim()
             : $"Offload {CameraLabel}_{RollLabel} (1→{DestinationRoots.Count})";
+    }
+
+    public enum OffloadProxyTargetMode
+    {
+        AllBackups = 0,
+        SelectedBackups = 1,
+        CustomLocation = 2
+    }
+
+    public sealed class OffloadProxyTargetOption : INotifyPropertyChanged
+    {
+        private bool _isSelected = true;
+        public string RootPath { get; init; } = string.Empty;
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected == value) return;
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
 
     public sealed class OffloadDestinationCheck

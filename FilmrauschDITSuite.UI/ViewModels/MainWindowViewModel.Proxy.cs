@@ -36,10 +36,187 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _proxyBrawBadgeColor = "#71717A";
         [ObservableProperty] private string _proxyArriRedBadge = "ARRI/RED: Optional";
 
-        // Queue summary & pause
-        [ObservableProperty] private string _proxyQueueSummary = "0 encoding • 0 queued • 0 completed";
-        [ObservableProperty] private bool _isProxyPaused = false;
-        [ObservableProperty] private string _proxyPauseButtonText = "Pause Queue";
+        // Queue summary & pause (PAUSED by default so card offloads run at full speed)
+        [ObservableProperty] private string _proxyQueueSummary = "PAUSED • 0 encoding • 0 queued • 0 completed";
+        [ObservableProperty] private bool _isProxyPaused = true;
+        [ObservableProperty] private string _proxyPauseButtonText = "Resume Queue";
+
+        // --- OFFLOAD TAB: ONE-BUTTON AUTO-PROXY CONFIGURATION ---
+        [ObservableProperty] private bool _isOffloadAutoProxyDrawerOpen = false;
+        [ObservableProperty] private bool _offloadAutoGenerateProxies = false;
+        public string OffloadAutoProxyButtonText => OffloadAutoGenerateProxies ? "Auto-Proxy: ON" : "Auto-Proxy: OFF";
+        public string OffloadAutoProxyButtonBorder => OffloadAutoGenerateProxies ? "#10B981" : "#2A2A2A";
+        public string OffloadAutoProxyButtonForeground => OffloadAutoGenerateProxies ? "#10B981" : "#E8ECEF";
+
+        [ObservableProperty] private string _selectedOffloadProxyTargetModeOption = "All Backup Drives (<Target>\\...\\Proxy\\)";
+        public string[] OffloadProxyTargetModeOptions { get; } =
+        {
+            "All Backup Drives (<Target>\\...\\Proxy\\)",
+            "Selected Backup Drives Only",
+            "Custom Proxy Location (Mirrored — Originals Untouched)"
+        };
+        [ObservableProperty] private bool _isOffloadProxySelectedBackupsMode = false;
+        [ObservableProperty] private bool _isOffloadProxyCustomLocationMode = false;
+        public ObservableCollection<OffloadProxyTargetOption> OffloadProxyTargetChoices { get; } = new();
+
+        [ObservableProperty] private string _offloadAutoProxyCustomLocationRoot = string.Empty;
+        [ObservableProperty] private bool _offloadAutoProxyIncludeSubfolder = true;
+        [ObservableProperty] private string _selectedOffloadProxyCodecOption = "H.264 1080p Editorial (.mp4)";
+        [ObservableProperty] private string _selectedOffloadProxyResolutionOption = "1080p (1920x1080)";
+        [ObservableProperty] private int _offloadAutoProxyBitrateMbps = 8;
+        [ObservableProperty] private bool _offloadAutoProxyUseGpu = true;
+        [ObservableProperty] private string _offloadAutoProxyLutPath = string.Empty;
+        [ObservableProperty] private bool _offloadAutoProxyBurnInTimecode = false;
+        [ObservableProperty] private bool _offloadAutoProxyBurnInClipName = false;
+        [ObservableProperty] private bool _offloadAutoProxyQueueToCloud = false;
+
+        partial void OnOffloadAutoGenerateProxiesChanged(bool value)
+        {
+            OnPropertyChanged(nameof(OffloadAutoProxyButtonText));
+            OnPropertyChanged(nameof(OffloadAutoProxyButtonBorder));
+            OnPropertyChanged(nameof(OffloadAutoProxyButtonForeground));
+        }
+
+        partial void OnSelectedOffloadProxyTargetModeOptionChanged(string value)
+        {
+            IsOffloadProxySelectedBackupsMode = value != null && value.StartsWith("Selected", StringComparison.OrdinalIgnoreCase);
+            IsOffloadProxyCustomLocationMode = value != null && value.StartsWith("Custom", StringComparison.OrdinalIgnoreCase);
+            if (IsOffloadProxySelectedBackupsMode) SyncOffloadProxyTargetChoices();
+        }
+
+        [RelayCommand]
+        private void ToggleOffloadAutoProxyDrawer()
+        {
+            IsOffloadAutoProxyDrawerOpen = !IsOffloadAutoProxyDrawerOpen;
+            if (IsOffloadAutoProxyDrawerOpen)
+            {
+                IsOffloadSettingsDrawerOpen = false;
+                SyncOffloadProxyTargetChoices();
+            }
+        }
+
+        private void SyncOffloadProxyTargetChoices()
+        {
+            var prevStates = OffloadProxyTargetChoices.ToDictionary(x => x.RootPath, x => x.IsSelected, StringComparer.OrdinalIgnoreCase);
+            OffloadProxyTargetChoices.Clear();
+            foreach (var root in OffloadDestinationRoots)
+            {
+                bool isChecked = !prevStates.TryGetValue(root, out bool saved) || saved;
+                OffloadProxyTargetChoices.Add(new OffloadProxyTargetOption { RootPath = root, IsSelected = isChecked });
+            }
+        }
+
+        private void PopulateOffloadRequestAutoProxy(OffloadRequest req)
+        {
+            req.AutoGenerateProxies = OffloadAutoGenerateProxies;
+            if (!OffloadAutoGenerateProxies) return;
+
+            req.AutoProxyTargetMode = IsOffloadProxyCustomLocationMode
+                ? OffloadProxyTargetMode.CustomLocation
+                : (IsOffloadProxySelectedBackupsMode ? OffloadProxyTargetMode.SelectedBackups : OffloadProxyTargetMode.AllBackups);
+
+            req.AutoProxySelectedDestinationRoots = OffloadProxyTargetChoices
+                .Where(c => c.IsSelected)
+                .Select(c => c.RootPath)
+                .ToList();
+            req.AutoProxyCustomLocationRoot = OffloadAutoProxyCustomLocationRoot.Trim();
+            req.AutoProxyIncludeProxySubfolder = OffloadAutoProxyIncludeSubfolder;
+            req.AutoProxyCodecPreset = OptionToCodec(SelectedOffloadProxyCodecOption);
+            req.AutoProxyResolutionMode = OptionToResolution(SelectedOffloadProxyResolutionOption);
+            req.AutoProxyBitrateMbps = Math.Clamp(OffloadAutoProxyBitrateMbps, 1, 100);
+            req.AutoProxyUseGpu = OffloadAutoProxyUseGpu;
+            req.AutoProxyLutPath = OffloadAutoProxyLutPath.Trim();
+            req.AutoProxyBurnInTimecode = OffloadAutoProxyBurnInTimecode;
+            req.AutoProxyBurnInClipName = OffloadAutoProxyBurnInClipName;
+            req.AutoProxyQueueToCloud = OffloadAutoProxyQueueToCloud;
+        }
+
+        private void EnqueuePostOffloadProxies(OffloadRequest req)
+        {
+            if (!req.AutoGenerateProxies || req.DestinationRoots.Count == 0) return;
+
+            string resolvedSubPath = OffloadTokenResolver.ResolveRelativePath(req);
+            string primaryOffloadFolder = Path.Combine(req.DestinationRoots[0], resolvedSubPath);
+            if (!Directory.Exists(primaryOffloadFolder)) return;
+
+            var settingsTemplate = new ProxyWatchFolder
+            {
+                Id = $"offload_{req.RollLabel}",
+                Name = req.EffectiveJobName,
+                ProjectId = req.ProjectId,
+                SourceFolderPath = primaryOffloadFolder,
+                CodecPreset = req.AutoProxyCodecPreset,
+                ResolutionMode = req.AutoProxyResolutionMode,
+                BitrateMbps = req.AutoProxyBitrateMbps,
+                UseHardwareAcceleration = req.AutoProxyUseGpu,
+                LutCubePath = req.AutoProxyLutPath,
+                BurnInTimecode = req.AutoProxyBurnInTimecode,
+                BurnInClipName = req.AutoProxyBurnInClipName,
+                AutoQueueToCloudDelivery = req.AutoProxyQueueToCloud,
+                OutputMode = req.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation
+                    ? ProxyOutputLocationMode.DedicatedProxyRootMirrored
+                    : ProxyOutputLocationMode.BesideOriginalsProxySubfolder,
+                CustomOutputRoot = req.AutoProxyCustomLocationRoot,
+                IncludeProxySubfolderInMirror = req.AutoProxyIncludeProxySubfolder
+            };
+
+            string ext = ProxyWatchFolder.GetOutputExtension(req.AutoProxyCodecPreset);
+            var targetRoots = req.AutoProxyTargetMode switch
+            {
+                OffloadProxyTargetMode.SelectedBackups => req.DestinationRoots
+                    .Where(r => req.AutoProxySelectedDestinationRoots.Any(s => string.Equals(s, r, StringComparison.OrdinalIgnoreCase)))
+                    .ToList(),
+                OffloadProxyTargetMode.AllBackups => req.DestinationRoots.ToList(),
+                _ => new List<string>()
+            };
+
+            int queuedCount = 0;
+            foreach (var clipPath in Directory.EnumerateFiles(primaryOffloadFolder, "*", SearchOption.AllDirectories))
+            {
+                if (!ProxyTranscodeEngine.IsSupportedVideoFile(clipPath)) continue;
+                string? parentName = Path.GetFileName(Path.GetDirectoryName(clipPath));
+                if (string.Equals(parentName, "Proxy", StringComparison.OrdinalIgnoreCase)) continue;
+
+                string relToRoll = Path.GetRelativePath(primaryOffloadFolder, clipPath);
+                string relDir = Path.GetDirectoryName(relToRoll) ?? string.Empty;
+                string proxyFileName = Path.GetFileNameWithoutExtension(clipPath) + ext;
+
+                if (req.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation &&
+                    !string.IsNullOrWhiteSpace(req.AutoProxyCustomLocationRoot))
+                {
+                    string customBase = Path.Combine(Path.GetFullPath(req.AutoProxyCustomLocationRoot), resolvedSubPath);
+                    string outDir = string.IsNullOrEmpty(relDir) ? customBase : Path.Combine(customBase, relDir);
+                    if (req.AutoProxyIncludeProxySubfolder) outDir = Path.Combine(outDir, "Proxy");
+                    string customOut = Path.Combine(outDir, proxyFileName);
+
+                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: customOut) != null)
+                        queuedCount++;
+                }
+                else
+                {
+                    if (targetRoots.Count == 0) continue;
+                    var outputs = targetRoots.Select(root =>
+                    {
+                        string rollDir = Path.Combine(root, resolvedSubPath);
+                        string clipDir = string.IsNullOrEmpty(relDir) ? rollDir : Path.Combine(rollDir, relDir);
+                        return Path.Combine(clipDir, "Proxy", proxyFileName);
+                    }).ToList();
+
+                    string primaryOut = outputs[0];
+                    var mirrors = outputs.Skip(1).ToList();
+                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: primaryOut, additionalMirrorOutputs: mirrors) != null)
+                        queuedCount++;
+                }
+            }
+
+            if (queuedCount > 0)
+            {
+                string pausedNote = _proxyEngine.IsPaused ? " (queue paused — click 'Resume Queue' in Proxy Generator to render)" : string.Empty;
+                string cloudNote = req.AutoProxyQueueToCloud ? " + Auto-Cloud Delivery" : string.Empty;
+                Dispatcher.UIThread.Post(() =>
+                    ShowGlobalStatus($"Auto-Proxy: queued {queuedCount} clip(s) from '{req.EffectiveJobName}'{cloudNote}{pausedNote}."));
+            }
+        }
 
         // Inline Watch Folder Editor (zero popup windows!)
         [ObservableProperty] private bool _isProxyEditorOpen = false;
@@ -144,6 +321,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _allProxyWatchFolders.Clear();
             _allProxyWatchFolders.AddRange(_stateManager.LoadProxyWatchFolders());
             RefreshVisibleProxyWatchFolders();
+            OffloadDestinationRoots.CollectionChanged += (_, _) => SyncOffloadProxyTargetChoices();
+            SyncOffloadProxyTargetChoices();
 
             // Probe decoders/GPU off the UI thread so startup stays snappy
             _ = Task.Run(() =>
@@ -245,7 +424,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             int queued = ProxyJobQueue.Count(j => j.Status == ProxyJobStatus.Queued);
             int done = ProxyJobQueue.Count(j => j.Status == ProxyJobStatus.Completed);
             int failed = ProxyJobQueue.Count(j => j.Status == ProxyJobStatus.Failed);
-            ProxyQueueSummary = $"{encoding} encoding • {queued} queued • {done} completed" +
+            string prefix = IsProxyPaused ? "PAUSED • " : string.Empty;
+            ProxyQueueSummary = $"{prefix}{encoding} encoding • {queued} queued • {done} completed" +
                                 (failed > 0 ? $" • {failed} failed" : string.Empty);
         }
 
@@ -528,6 +708,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             IsProxyPaused = !IsProxyPaused;
             _proxyEngine.SetPaused(IsProxyPaused);
             ProxyPauseButtonText = IsProxyPaused ? "Resume Queue" : "Pause Queue";
+            UpdateProxyQueueSummary();
         }
 
         [RelayCommand]

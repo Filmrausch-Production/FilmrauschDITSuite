@@ -38,7 +38,7 @@ namespace FilmrauschDITSuite.IO.Media
         private readonly Task _workerTask;
 
         private CancellationTokenSource? _activeJobCts;
-        private volatile bool _isPaused;
+        private volatile bool _isPaused = true; // Paused by default so DIT offloads stay at full I/O & CPU/GPU speed
         private volatile bool _isProcessingJob;
         private ProxyDecoderCapabilities? _cachedCapabilities;
 
@@ -183,7 +183,12 @@ namespace FilmrauschDITSuite.IO.Media
             return enqueued;
         }
 
-        public ProxyJobItem? TryEnqueueClip(string sourceClipPath, ProxyWatchFolder settings, string? sourceRootOverride = null)
+        public ProxyJobItem? TryEnqueueClip(
+            string sourceClipPath,
+            ProxyWatchFolder settings,
+            string? sourceRootOverride = null,
+            string? explicitOutputPath = null,
+            IEnumerable<string>? additionalMirrorOutputs = null)
         {
             if (string.IsNullOrWhiteSpace(sourceClipPath) || !File.Exists(sourceClipPath))
                 return null;
@@ -192,10 +197,22 @@ namespace FilmrauschDITSuite.IO.Media
                 return null;
 
             string fullSource = Path.GetFullPath(sourceClipPath);
-            string outputPath = settings.ResolveProxyOutputPath(fullSource, sourceRootOverride);
+            string outputPath = !string.IsNullOrWhiteSpace(explicitOutputPath)
+                ? Path.GetFullPath(explicitOutputPath)
+                : settings.ResolveProxyOutputPath(fullSource, sourceRootOverride);
 
-            // Smart Skip: already has an up-to-date, non-empty proxy
-            if (IsProxyUpToDate(fullSource, outputPath))
+            var mirrors = additionalMirrorOutputs != null
+                ? additionalMirrorOutputs
+                    .Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(Path.GetFullPath)
+                    .Where(p => !string.Equals(p, outputPath, StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList()
+                : new List<string>();
+
+            // Smart Skip: primary + all mirrors already have up-to-date, non-empty proxies
+            if (IsProxyUpToDate(fullSource, outputPath) &&
+                mirrors.All(m => IsProxyUpToDate(fullSource, m)))
                 return null;
 
             // Active-Write Safety: never transcode a clip still being copied or offloaded
@@ -216,9 +233,10 @@ namespace FilmrauschDITSuite.IO.Media
                 WatchFolderName = string.IsNullOrWhiteSpace(settings.Name) ? "Manual" : settings.Name,
                 SourcePath = fullSource,
                 OutputPath = outputPath,
+                AdditionalMirrorOutputPaths = mirrors,
                 SettingsSnapshot = snapshot,
                 Status = ProxyJobStatus.Queued,
-                StatusDetail = "Queued"
+                StatusDetail = _isPaused ? "Queued (Paused)" : "Queued"
             };
 
             _queue.Writer.TryWrite(job);
@@ -525,14 +543,16 @@ namespace FilmrauschDITSuite.IO.Media
             }
 
             File.Move(tempOut, job.OutputPath, overwrite: true);
+            int mirroredCount = MirrorCompletedProxy(job.OutputPath, job.AdditionalMirrorOutputPaths);
             var outInfo = new FileInfo(job.OutputPath);
             job.OutputSizeBytes = outInfo.Length;
             job.EncoderUsed = result.encoderUsed;
             job.ProgressPercent = 100;
             job.CompletedUtc = DateTime.UtcNow;
             job.Status = ProxyJobStatus.Completed;
-            job.StatusDetail = $"Done ({FormatBytes(outInfo.Length)} • {result.encoderUsed})";
-            LogMessage?.Invoke($"[Proxy] Completed '{job.OutputFileName}' via {result.encoderUsed} ({FormatBytes(outInfo.Length)})");
+            string mirrorNote = mirroredCount > 0 ? $" • +{mirroredCount} backup(s)" : string.Empty;
+            job.StatusDetail = $"Done ({FormatBytes(outInfo.Length)} • {result.encoderUsed}{mirrorNote})";
+            LogMessage?.Invoke($"[Proxy] Completed '{job.OutputFileName}' via {result.encoderUsed} ({FormatBytes(outInfo.Length)}{mirrorNote})");
         }
 
         private async Task<(bool Ok, string Error, string EncoderUsed)> RunFfmpegTranscodeAsync(
@@ -952,14 +972,16 @@ namespace FilmrauschDITSuite.IO.Media
                 }
 
                 File.Move(tempOut, job.OutputPath, overwrite: true);
+                int mirroredCount = MirrorCompletedProxy(job.OutputPath, job.AdditionalMirrorOutputPaths);
                 var outInfo = new FileInfo(job.OutputPath);
                 job.OutputSizeBytes = outInfo.Length;
                 job.EncoderUsed = $"BRAW + {result.EncoderUsed}";
                 job.ProgressPercent = 100;
                 job.CompletedUtc = DateTime.UtcNow;
                 job.Status = ProxyJobStatus.Completed;
-                job.StatusDetail = $"Done ({FormatBytes(outInfo.Length)} • BRAW + {result.EncoderUsed})";
-                LogMessage?.Invoke($"[Proxy] Completed BRAW '{job.OutputFileName}' via {result.EncoderUsed} ({FormatBytes(outInfo.Length)})");
+                string mirrorNote = mirroredCount > 0 ? $" • +{mirroredCount} backup(s)" : string.Empty;
+                job.StatusDetail = $"Done ({FormatBytes(outInfo.Length)} • BRAW + {result.EncoderUsed}{mirrorNote})";
+                LogMessage?.Invoke($"[Proxy] Completed BRAW '{job.OutputFileName}' via {result.EncoderUsed} ({FormatBytes(outInfo.Length)}{mirrorNote})");
             }
             finally
             {
@@ -1140,6 +1162,31 @@ namespace FilmrauschDITSuite.IO.Media
                 psi.ArgumentList.Add("-timecode");
                 psi.ArgumentList.Add(startTimecode);
             }
+        }
+
+        private int MirrorCompletedProxy(string primaryProxyPath, List<string> mirrorPaths)
+        {
+            if (mirrorPaths == null || mirrorPaths.Count == 0 || !File.Exists(primaryProxyPath))
+                return 0;
+
+            int copied = 0;
+            foreach (var target in mirrorPaths)
+            {
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(target)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    string tmp = target + ".fr_proxy_tmp";
+                    File.Copy(primaryProxyPath, tmp, overwrite: true);
+                    File.Move(tmp, target, overwrite: true);
+                    copied++;
+                }
+                catch (Exception ex)
+                {
+                    LogMessage?.Invoke($"[Proxy] Warning: Could not mirror proxy to '{target}': {ex.Message}");
+                }
+            }
+            return copied;
         }
 
         private static string? LocateBlackmagicRawDll()

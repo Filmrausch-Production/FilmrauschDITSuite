@@ -1032,6 +1032,8 @@ namespace FilmrauschDITSuite.TestRunner
 
                     // 3. If ffmpeg is available, run a real end-to-end transcode + Extract + Delete test
                     using var proxyEngine = new ProxyTranscodeEngine();
+                    Assert(proxyEngine.IsPaused, "Expected ProxyTranscodeEngine to start PAUSED by default.");
+                    proxyEngine.SetPaused(false);
                     var caps = proxyEngine.DetectCapabilities();
                     if (caps.HasFfmpeg)
                     {

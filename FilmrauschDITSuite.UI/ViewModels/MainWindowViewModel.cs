@@ -2445,6 +2445,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                         });
                                     }
 
+                                    if (req.AutoGenerateProxies && auditRecord.FilesFailed == 0)
+                                    {
+                                        EnqueuePostOffloadProxies(req);
+                                    }
+
                                     // Check if any Watchdog-active Sync Profile covers one of the offload destinations
                                     bool requireConfirmPostOffload = _stateManager.LoadSettings().RequireSyncConfirmation;
                                     var activeWatchdogProfiles = _allSyncProfiles.Where(p => p.IsWatchdogActive).ToList();
@@ -3883,6 +3888,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             var req = BuildCurrentOffloadRequest();
             req.SkipExistingVerified = skipExistingVerified;
+            PopulateOffloadRequestAutoProxy(req);
             HasActiveTransfer = true;
 
             var job = new SyncJob
