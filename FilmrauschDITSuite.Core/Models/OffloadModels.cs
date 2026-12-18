@@ -157,6 +157,7 @@ namespace FilmrauschDITSuite.Core.Models
         public OffloadProxyTargetMode AutoProxyTargetMode { get; set; } = OffloadProxyTargetMode.AllBackups;
         public List<string> AutoProxySelectedDestinationRoots { get; set; } = new();
         public string AutoProxyCustomLocationRoot { get; set; } = string.Empty;
+        public List<string> AutoProxyAdditionalLocations { get; set; } = new();
         public bool AutoProxyIncludeProxySubfolder { get; set; } = true;
         public ProxyCodecPreset AutoProxyCodecPreset { get; set; } = ProxyCodecPreset.H264Editorial;
         public ProxyResolutionMode AutoProxyResolutionMode { get; set; } = ProxyResolutionMode.HD1080p;
@@ -166,6 +167,7 @@ namespace FilmrauschDITSuite.Core.Models
         public bool AutoProxyBurnInTimecode { get; set; } = false;
         public bool AutoProxyBurnInClipName { get; set; } = false;
         public bool AutoProxyQueueToCloud { get; set; } = false;
+        public List<string> AutoProxyCloudTargetIds { get; set; } = new();
 
         [JsonIgnore]
         public string EffectiveJobName => !string.IsNullOrWhiteSpace(CustomOffloadName)

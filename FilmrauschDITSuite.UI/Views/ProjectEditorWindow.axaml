@@ -73,7 +73,7 @@
 									</Grid>
 
 									<!-- Table Column Header -->
-									<Grid ColumnDefinitions="82, 10, *, 10, 140, 34" Margin="4,4,4,0">
+									<Grid ColumnDefinitions="120, 10, *, 10, 140, 34" Margin="4,4,4,0">
 										<TextBlock Grid.Column="0" Text="DAY #" FontSize="10" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="0.8"/>
 										<TextBlock Grid.Column="2" Text="TITLE / LOCATION" FontSize="10" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="0.8"/>
 										<TextBlock Grid.Column="4" Text="DATE (OPTIONAL)" FontSize="10" FontWeight="Bold" Foreground="#71717A" LetterSpacing="0.8"/>
@@ -84,17 +84,18 @@
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:ShootDayScheduleRow">
 												<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="6,5" Margin="0,0,0,5">
-													<Grid ColumnDefinitions="76, 10, *, 10, 140, 34">
-														<NumericUpDown Grid.Column="0" Value="{Binding DayNumber}" Minimum="1" Maximum="999" Increment="1" FormatString="00"
+													<Grid ColumnDefinitions="114, 10, *, 10, 140, 34">
+														<NumericUpDown Grid.Column="0" Value="{Binding DayNumberValue}" Minimum="1" Maximum="999" Increment="1" FormatString="00"
+                                                                       MinWidth="112" HorizontalAlignment="Stretch"
                                                                        Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" FontSize="12"/>
 														<TextBox Grid.Column="2" Text="{Binding Title}" PlaceholderText="e.g., Studio A — Interviews"
-                                                                 Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A" FontSize="12"/>
+                                                                 Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A" FontSize="12" VerticalAlignment="Center"/>
 														<TextBox Grid.Column="4" Text="{Binding DateIso}" PlaceholderText="YYYY-MM-DD"
-                                                                 Background="#0A1118" Foreground="#A1A1AA" BorderBrush="#2A2A2A" FontSize="12"/>
+                                                                 Background="#0A1118" Foreground="#A1A1AA" BorderBrush="#2A2A2A" FontSize="12" VerticalAlignment="Center"/>
 														<Button Grid.Column="5" Content="✕"
                                                                 Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).RemoveProjectShootDayRowCommand}"
                                                                 CommandParameter="{Binding}"
-                                                                Background="Transparent" Foreground="#EF4444" FontSize="11.5" Padding="6,2" HorizontalAlignment="Center"/>
+                                                                Background="Transparent" Foreground="#EF4444" FontSize="11.5" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 													</Grid>
 												</Border>
 											</DataTemplate>
@@ -322,14 +323,34 @@
 											</StackPanel>
 										</Border>
 
-										<Border IsVisible="{Binding IsOffloadProxyCustomLocationMode}" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12,10">
+										<!-- Multiple Additional / Custom Proxy Locations (always available, even alongside All/Selected Backup Drives!) -->
+										<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12,10">
 											<StackPanel Spacing="8">
-												<TextBlock Text="CUSTOM PROXY LOCATION (MIRRORS PROJECT FOLDER STRUCTURE WITHOUT ORIGINALS)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
 												<Grid ColumnDefinitions="*, Auto, Auto">
-													<TextBox Grid.Column="0" Text="{Binding OffloadAutoProxyCustomLocationRoot}" PlaceholderText="e.g., E:\Shuttle_Proxies or G:\My Drive\Proxies" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-													<Button Grid.Column="1" Content="Browse..." Click="BrowseOffloadAutoProxyLocation_Click" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" Padding="12,6" CornerRadius="4" Margin="8,0,12,0"/>
-													<CheckBox Grid.Column="2" IsChecked="{Binding OffloadAutoProxyIncludeSubfolder}" Content="\Proxy\ subfolder" Foreground="#A1A1AA" FontSize="11.5" VerticalAlignment="Center"/>
+													<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+														<TextBlock Text="ADDITIONAL / CUSTOM PROXY LOCATIONS (MULTIPLE ALLOWED)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+														<TextBlock Text="Mirrors your Project Folder Structure without copying originals — works standalone OR alongside All/Selected Backup Drives." FontSize="10.5" Foreground="#71717A" TextWrapping="Wrap"/>
+													</StackPanel>
+													<CheckBox Grid.Column="1" IsChecked="{Binding OffloadAutoProxyIncludeSubfolder}" Content="\Proxy\ subfolder" Foreground="#A1A1AA" FontSize="11" VerticalAlignment="Center" Margin="10,0,10,0"/>
+													<Button Grid.Column="2" Content="+ Add Location..." Click="BrowseOffloadAutoProxyLocation_Click"
+                                                            Background="#9EC3E8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,5" CornerRadius="4" VerticalAlignment="Center"/>
 												</Grid>
+
+												<ItemsControl ItemsSource="{Binding OffloadAutoProxyAdditionalLocations}">
+													<ItemsControl.ItemTemplate>
+														<DataTemplate>
+															<Border Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,5">
+																<Grid ColumnDefinitions="*, Auto">
+																	<TextBlock Grid.Column="0" Text="{Binding}" FontSize="12" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+																	<Button Grid.Column="1" Content="✕"
+                                                                            Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).RemoveOffloadAutoProxyLocationCommand}"
+                                                                            CommandParameter="{Binding}"
+                                                                            Background="Transparent" Foreground="#EF4444" FontSize="11.5" Padding="6,2"/>
+																</Grid>
+															</Border>
+														</DataTemplate>
+													</ItemsControl.ItemTemplate>
+												</ItemsControl>
 											</StackPanel>
 										</Border>
 
@@ -345,8 +366,32 @@
 											<CheckBox IsChecked="{Binding OffloadAutoProxyUseGpu}" Content="GPU Acceleration" Foreground="#10B981" FontSize="12" Margin="0,0,16,6"/>
 											<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInTimecode}" Content="Burn-In Timecode" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,6"/>
 											<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInClipName}" Content="Burn-In Clip Name" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,6"/>
-											<CheckBox IsChecked="{Binding OffloadAutoProxyQueueToCloud}" Content="Auto-Upload to Cloud Delivery (1:1 Project Folder Structure)" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,6"/>
 										</WrapPanel>
+
+										<!-- Cloud Auto-Upload Guard & Target Folder Selector -->
+										<Border Background="#05080C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="6" Padding="12,10">
+											<StackPanel Spacing="8">
+												<CheckBox IsChecked="{Binding OffloadAutoProxyQueueToCloud}"
+                                                          IsEnabled="{Binding HasAvailableProjectCloudTargets}"
+                                                          Content="Auto-Upload generated proxies to Cloud Delivery (1:1 Project Folder Structure)"
+                                                          Foreground="#38BDF8" FontWeight="SemiBold" FontSize="12"/>
+
+												<TextBlock IsVisible="{Binding HasNoAvailableProjectCloudTargets}"
+                                                           Text="Add at least one Cloud Delivery location in the Cloud Delivery tab first to enable Auto-Upload."
+                                                           FontSize="11" Foreground="#F59E0B" TextWrapping="Wrap"/>
+
+												<StackPanel IsVisible="{Binding OffloadAutoProxyQueueToCloud}" Spacing="5" Margin="20,2,0,0">
+													<TextBlock Text="SELECT CLOUD DELIVERY FOLDER(S) FOR AUTO-UPLOAD:" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+													<ItemsControl ItemsSource="{Binding OffloadAutoProxyCloudTargetChoices}">
+														<ItemsControl.ItemTemplate>
+															<DataTemplate x:DataType="models:OffloadProxyTargetOption">
+																<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding LabelOrPath}" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,0,4"/>
+															</DataTemplate>
+														</ItemsControl.ItemTemplate>
+													</ItemsControl>
+												</StackPanel>
+											</StackPanel>
+										</Border>
 
 										<Border Background="#05080C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="6" Padding="10,8">
 											<TextBlock Text="Tip: Cloud Delivery automatically mirrors your Project Folder Structure 1:1 online (e.g., Dreharbeiten/261218_StudioA/A001/Proxy/clip.mp4). The Proxy queue starts paused so card offloads stay at full speed."

@@ -136,6 +136,7 @@ namespace FilmrauschDITSuite.Core.Models
         public OffloadProxyTargetMode OffloadAutoProxyTargetMode { get; set; } = OffloadProxyTargetMode.AllBackups;
         public List<string> OffloadAutoProxySelectedRoots { get; set; } = new();
         public string OffloadAutoProxyCustomLocationRoot { get; set; } = string.Empty;
+        public List<string> OffloadAutoProxyAdditionalLocations { get; set; } = new();
         public bool OffloadAutoProxyIncludeProxySubfolder { get; set; } = true;
         public ProxyCodecPreset OffloadAutoProxyCodecPreset { get; set; } = ProxyCodecPreset.H264Editorial;
         public ProxyResolutionMode OffloadAutoProxyResolution { get; set; } = ProxyResolutionMode.HD1080p;
@@ -145,6 +146,7 @@ namespace FilmrauschDITSuite.Core.Models
         public bool OffloadAutoProxyBurnInTimecode { get; set; } = false;
         public bool OffloadAutoProxyBurnInClipName { get; set; } = false;
         public bool OffloadAutoProxyQueueToCloud { get; set; } = false;
+        public List<string> OffloadAutoProxyCloudTargetIds { get; set; } = new();
 
         public List<ProjectCameraMemory> CameraMemories { get; set; } = new();
 
@@ -374,6 +376,8 @@ namespace FilmrauschDITSuite.Core.Models
             candidateRoots.AddRange(OffloadDestinationRoots);
             if (!string.IsNullOrWhiteSpace(OffloadAutoProxyCustomLocationRoot))
                 candidateRoots.Add(OffloadAutoProxyCustomLocationRoot);
+            if (OffloadAutoProxyAdditionalLocations != null)
+                candidateRoots.AddRange(OffloadAutoProxyAdditionalLocations);
 
             // Match longest root first so nested project folders beat drive roots
             foreach (var rawRoot in candidateRoots
@@ -530,7 +534,19 @@ namespace FilmrauschDITSuite.Core.Models
                 if (_dayNumber == clamped) return;
                 _dayNumber = clamped;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DayNumber)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DayNumberValue)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DayNumberDisplay)));
+            }
+        }
+
+        [JsonIgnore]
+        public decimal? DayNumberValue
+        {
+            get => _dayNumber;
+            set
+            {
+                if (value.HasValue)
+                    DayNumber = (int)Math.Round(value.Value);
             }
         }
 

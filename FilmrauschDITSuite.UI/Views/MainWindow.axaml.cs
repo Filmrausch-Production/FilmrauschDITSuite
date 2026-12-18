@@ -869,8 +869,15 @@ namespace FilmrauschDITSuite.UI.Views
 
         private void FolderNode_PointerReleased(object? sender, PointerReleasedEventArgs e)
         {
+            var clickedNode = _pressedFolderNode;
+            bool wasDrag = _isDraggingFolderNode;
             _pressedFolderNode = null;
             _lastFolderPressArgs = null;
+
+            if (clickedNode != null && !wasDrag && DataContext is MainWindowViewModel vm)
+            {
+                vm.ToggleFolderNodeExpandCommand.Execute(clickedNode);
+            }
         }
 
         private void FolderNode_OpenExplorer_Click(object? sender, RoutedEventArgs e)

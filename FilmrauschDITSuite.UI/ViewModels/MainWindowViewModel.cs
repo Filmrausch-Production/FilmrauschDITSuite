@@ -1205,6 +1205,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OffloadAutoGenerateProxies = false;
             SelectedOffloadProxyTargetModeOption = OffloadProxyTargetModeOptions[0];
             OffloadAutoProxyCustomLocationRoot = string.Empty;
+            OffloadAutoProxyAdditionalLocations.Clear();
             OffloadAutoProxyIncludeSubfolder = true;
             SelectedOffloadProxyCodecOption = CodecToOption(ProxyCodecPreset.H264Editorial);
             SelectedOffloadProxyResolutionOption = ResolutionToOption(ProxyResolutionMode.HD1080p);
@@ -1214,6 +1215,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OffloadAutoProxyBurnInTimecode = false;
             OffloadAutoProxyBurnInClipName = false;
             OffloadAutoProxyQueueToCloud = false;
+            SyncOffloadAutoProxyCloudTargetChoices(Array.Empty<string>());
             EditProjectOffloadVerificationMode = VerificationModes[0];
             EditProjectOffloadSkipExisting = true;
             EditProjectOffloadDoubleVerify = false;
@@ -1311,6 +1313,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectOffloadDestinations.Clear();
             foreach (var d in ActiveProject.OffloadDestinationRoots) EditProjectOffloadDestinations.Add(d);
             SyncOffloadProxyTargetChoices();
+            SyncOffloadAutoProxyCloudTargetChoices(ActiveProject.OffloadAutoProxyCloudTargetIds);
             EditProjectOffloadVerificationMode = MatchVerificationOption(ActiveProject.OffloadVerificationMode);
             EditProjectOffloadSkipExisting = ActiveProject.OffloadSkipExistingVerified;
             EditProjectOffloadDoubleVerify = ActiveProject.OffloadDoubleVerifySource;
@@ -3299,7 +3302,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 .Where(c => c.IsSelected)
                 .Select(c => c.RootPath)
                 .ToList();
-            project.OffloadAutoProxyCustomLocationRoot = OffloadAutoProxyCustomLocationRoot?.Trim() ?? string.Empty;
+            project.OffloadAutoProxyCustomLocationRoot = OffloadAutoProxyAdditionalLocations.FirstOrDefault() ?? OffloadAutoProxyCustomLocationRoot?.Trim() ?? string.Empty;
+            project.OffloadAutoProxyAdditionalLocations = OffloadAutoProxyAdditionalLocations
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
             project.OffloadAutoProxyIncludeProxySubfolder = OffloadAutoProxyIncludeSubfolder;
             project.OffloadAutoProxyCodecPreset = OptionToCodec(SelectedOffloadProxyCodecOption);
             project.OffloadAutoProxyResolution = OptionToResolution(SelectedOffloadProxyResolutionOption);
@@ -3308,7 +3315,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
             project.OffloadAutoProxyUseGpu = OffloadAutoProxyUseGpu;
             project.OffloadAutoProxyBurnInTimecode = OffloadAutoProxyBurnInTimecode;
             project.OffloadAutoProxyBurnInClipName = OffloadAutoProxyBurnInClipName;
-            project.OffloadAutoProxyQueueToCloud = OffloadAutoProxyQueueToCloud;
+            var selectedCloudIds = OffloadAutoProxyCloudTargetChoices
+                .Where(c => c.IsSelected)
+                .Select(c => c.RootPath)
+                .ToList();
+            project.OffloadAutoProxyQueueToCloud = OffloadAutoProxyQueueToCloud && selectedCloudIds.Count > 0;
+            project.OffloadAutoProxyCloudTargetIds = selectedCloudIds;
         }
 
         private void LoadOffloadAutoProxyFromProject(DitProject project)
@@ -3321,6 +3333,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 _ => OffloadProxyTargetModeOptions[0]
             };
             OffloadAutoProxyCustomLocationRoot = project.OffloadAutoProxyCustomLocationRoot ?? string.Empty;
+            OffloadAutoProxyAdditionalLocations.Clear();
+            if (project.OffloadAutoProxyAdditionalLocations != null)
+            {
+                foreach (var loc in project.OffloadAutoProxyAdditionalLocations)
+                    if (!string.IsNullOrWhiteSpace(loc)) OffloadAutoProxyAdditionalLocations.Add(loc);
+            }
+            if (!string.IsNullOrWhiteSpace(project.OffloadAutoProxyCustomLocationRoot) &&
+                !OffloadAutoProxyAdditionalLocations.Any(p => string.Equals(p, project.OffloadAutoProxyCustomLocationRoot, StringComparison.OrdinalIgnoreCase)))
+            {
+                OffloadAutoProxyAdditionalLocations.Add(project.OffloadAutoProxyCustomLocationRoot);
+            }
             OffloadAutoProxyIncludeSubfolder = project.OffloadAutoProxyIncludeProxySubfolder;
             SelectedOffloadProxyCodecOption = CodecToOption(project.OffloadAutoProxyCodecPreset);
             SelectedOffloadProxyResolutionOption = ResolutionToOption(project.OffloadAutoProxyResolution);
@@ -3329,7 +3352,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OffloadAutoProxyUseGpu = project.OffloadAutoProxyUseGpu;
             OffloadAutoProxyBurnInTimecode = project.OffloadAutoProxyBurnInTimecode;
             OffloadAutoProxyBurnInClipName = project.OffloadAutoProxyBurnInClipName;
-            OffloadAutoProxyQueueToCloud = project.OffloadAutoProxyQueueToCloud;
+            SyncOffloadAutoProxyCloudTargetChoices(project.OffloadAutoProxyCloudTargetIds);
+            OffloadAutoProxyQueueToCloud = project.OffloadAutoProxyQueueToCloud && HasAvailableProjectCloudTargets;
 
             SyncOffloadProxyTargetChoices();
             if (project.OffloadAutoProxySelectedRoots.Count > 0)
@@ -4241,6 +4265,18 @@ namespace FilmrauschDITSuite.UI.ViewModels
             return double.TryParse(digits, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 0;
         }
 
+        [RelayCommand]
+        private async Task DisconnectRcloneAccountAsync(string? remoteName)
+        {
+            if (string.IsNullOrWhiteSpace(remoteName)) return;
+            var (ok, msg) = await _rcloneService.RemoveRemoteAsync(remoteName);
+            RefreshRcloneStatus();
+            if (string.Equals(EditCloudRcloneRemote, remoteName, StringComparison.OrdinalIgnoreCase))
+                EditCloudRcloneRemote = ConnectedRcloneRemotes.FirstOrDefault() ?? string.Empty;
+            ShowGlobalStatus(msg);
+            if (!ok) Console.WriteLine($"[Cloud] {msg}");
+        }
+
         private void LoadCloudDeliveryState()
         {
             var settings = _stateManager.LoadSettings();
@@ -4283,6 +4319,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     CloudTargets.Add(t);
             }
             HasNoCloudTargets = CloudTargets.Count == 0;
+            SyncOffloadAutoProxyCloudTargetChoices();
         }
 
         [RelayCommand]

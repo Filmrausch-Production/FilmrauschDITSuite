@@ -87,15 +87,18 @@ namespace FilmrauschDITSuite.UI.Views
 
             var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Select Custom Proxy Output Root Folder",
-                AllowMultiple = false
+                Title = "Select Additional / Custom Proxy Output Folder(s)",
+                AllowMultiple = true
             });
 
-            if (folders != null && folders.Count > 0)
+            if (folders != null)
             {
-                string? local = folders[0].TryGetLocalPath();
-                if (!string.IsNullOrWhiteSpace(local))
-                    vm.OffloadAutoProxyCustomLocationRoot = local;
+                foreach (var f in folders)
+                {
+                    string? local = f.TryGetLocalPath();
+                    if (!string.IsNullOrWhiteSpace(local))
+                        vm.AddOffloadAutoProxyLocation(local);
+                }
             }
         }
 

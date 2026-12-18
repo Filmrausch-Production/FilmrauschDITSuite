@@ -138,6 +138,48 @@ namespace FilmrauschDITSuite.IO.Cloud
         }
 
         /// <summary>
+        /// Permanently removes a saved OAuth remote account from Filmrausch's isolated rclone.conf.
+        /// </summary>
+        public async Task<(bool Success, string Message)> RemoveRemoteAsync(string remoteName, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(remoteName))
+                return (false, "No account name specified.");
+            if (!IsAvailable)
+                return (false, "rclone is not installed.");
+
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = _rclonePath!,
+                    WorkingDirectory = Path.GetTempPath(),
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("--config");
+                psi.ArgumentList.Add(ConfigPath);
+                psi.ArgumentList.Add("config");
+                psi.ArgumentList.Add("delete");
+                psi.ArgumentList.Add(remoteName.Trim().TrimEnd(':'));
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return (false, "Failed to start rclone.");
+                string stderr = await proc.StandardError.ReadToEndAsync(ct);
+                await proc.WaitForExitAsync(ct);
+
+                if (proc.ExitCode == 0)
+                    return (true, $"Signed out and removed cloud account '{remoteName}'.");
+                return (false, $"Could not remove account '{remoteName}': {stderr.Trim()}");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Error removing account '{remoteName}': {ex.Message}");
+            }
+        }
+
+        /// <summary>
         /// Launches rclone's built-in OAuth browser login flow for Google Drive, Dropbox, or OneDrive.
         /// Opens the user's browser once and saves the auto-refreshing token in Filmrausch's rclone.conf.
         /// </summary>

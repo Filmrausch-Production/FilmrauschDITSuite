@@ -58,6 +58,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _isOffloadProxySelectedBackupsMode = false;
         [ObservableProperty] private bool _isOffloadProxyCustomLocationMode = false;
         public ObservableCollection<OffloadProxyTargetOption> OffloadProxyTargetChoices { get; } = new();
+        public ObservableCollection<string> OffloadAutoProxyAdditionalLocations { get; } = new();
+        public ObservableCollection<OffloadProxyTargetOption> OffloadAutoProxyCloudTargetChoices { get; } = new();
+        public bool HasAvailableProjectCloudTargets => OffloadAutoProxyCloudTargetChoices.Count > 0;
+        public bool HasNoAvailableProjectCloudTargets => OffloadAutoProxyCloudTargetChoices.Count == 0;
 
         [ObservableProperty] private string _offloadAutoProxyCustomLocationRoot = string.Empty;
         [ObservableProperty] private bool _offloadAutoProxyIncludeSubfolder = true;
@@ -109,6 +113,52 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
+        public void AddOffloadAutoProxyLocation(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            string full;
+            try { full = Path.GetFullPath(path.Trim()); } catch { full = path.Trim(); }
+            if (!OffloadAutoProxyAdditionalLocations.Any(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase)))
+                OffloadAutoProxyAdditionalLocations.Add(full);
+        }
+
+        [RelayCommand]
+        private void RemoveOffloadAutoProxyLocation(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var match = OffloadAutoProxyAdditionalLocations.FirstOrDefault(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            if (match != null) OffloadAutoProxyAdditionalLocations.Remove(match);
+        }
+
+        private void SyncOffloadAutoProxyCloudTargetChoices(IEnumerable<string>? preselectedIds = null)
+        {
+            var prevStates = OffloadAutoProxyCloudTargetChoices.ToDictionary(x => x.RootPath, x => x.IsSelected, StringComparer.OrdinalIgnoreCase);
+            var preSet = preselectedIds != null
+                ? new HashSet<string>(preselectedIds.Where(s => !string.IsNullOrWhiteSpace(s)), StringComparer.OrdinalIgnoreCase)
+                : null;
+
+            OffloadAutoProxyCloudTargetChoices.Clear();
+            foreach (var t in CloudTargets.Where(t => t.IsEnabled))
+            {
+                bool isChecked = preSet != null
+                    ? (preSet.Count == 0 || preSet.Contains(t.TargetId))
+                    : (!prevStates.TryGetValue(t.TargetId, out bool saved) || saved);
+
+                OffloadAutoProxyCloudTargetChoices.Add(new OffloadProxyTargetOption
+                {
+                    RootPath = t.TargetId,
+                    DisplayLabel = $"{t.Name}  —  {t.EndpointSummary}",
+                    IsSelected = isChecked
+                });
+            }
+
+            if (OffloadAutoProxyCloudTargetChoices.Count == 0)
+                OffloadAutoProxyQueueToCloud = false;
+
+            OnPropertyChanged(nameof(HasAvailableProjectCloudTargets));
+            OnPropertyChanged(nameof(HasNoAvailableProjectCloudTargets));
+        }
+
         private void PopulateOffloadRequestAutoProxy(OffloadRequest req)
         {
             req.AutoGenerateProxies = OffloadAutoGenerateProxies;
@@ -123,6 +173,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 .Select(c => c.RootPath)
                 .ToList();
             req.AutoProxyCustomLocationRoot = OffloadAutoProxyCustomLocationRoot.Trim();
+            req.AutoProxyAdditionalLocations = OffloadAutoProxyAdditionalLocations
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
             req.AutoProxyIncludeProxySubfolder = OffloadAutoProxyIncludeSubfolder;
             req.AutoProxyCodecPreset = OptionToCodec(SelectedOffloadProxyCodecOption);
             req.AutoProxyResolutionMode = OptionToResolution(SelectedOffloadProxyResolutionOption);
@@ -131,7 +185,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
             req.AutoProxyLutPath = OffloadAutoProxyLutPath.Trim();
             req.AutoProxyBurnInTimecode = OffloadAutoProxyBurnInTimecode;
             req.AutoProxyBurnInClipName = OffloadAutoProxyBurnInClipName;
-            req.AutoProxyQueueToCloud = OffloadAutoProxyQueueToCloud;
+            var selectedCloudIds = OffloadAutoProxyCloudTargetChoices
+                .Where(c => c.IsSelected)
+                .Select(c => c.RootPath)
+                .ToList();
+            req.AutoProxyQueueToCloud = OffloadAutoProxyQueueToCloud && selectedCloudIds.Count > 0;
+            req.AutoProxyCloudTargetIds = selectedCloudIds;
         }
 
         private void EnqueuePostOffloadProxies(OffloadRequest req)
@@ -156,6 +215,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 BurnInTimecode = req.AutoProxyBurnInTimecode,
                 BurnInClipName = req.AutoProxyBurnInClipName,
                 AutoQueueToCloudDelivery = req.AutoProxyQueueToCloud,
+                AutoCloudTargetIds = req.AutoProxyCloudTargetIds.ToList(),
                 OutputMode = req.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation
                     ? ProxyOutputLocationMode.DedicatedProxyRootMirrored
                     : ProxyOutputLocationMode.BesideOriginalsProxySubfolder,
@@ -164,7 +224,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             };
 
             string ext = ProxyWatchFolder.GetOutputExtension(req.AutoProxyCodecPreset);
-            var targetRoots = req.AutoProxyTargetMode switch
+            var backupTargetRoots = req.AutoProxyTargetMode switch
             {
                 OffloadProxyTargetMode.SelectedBackups => req.DestinationRoots
                     .Where(r => req.AutoProxySelectedDestinationRoots.Any(s => string.Equals(s, r, StringComparison.OrdinalIgnoreCase)))
@@ -172,6 +232,20 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 OffloadProxyTargetMode.AllBackups => req.DestinationRoots.ToList(),
                 _ => new List<string>()
             };
+
+            // Combine all additional/custom proxy locations (supports multiple locations alongside All/Selected Backups OR standalone!)
+            var additionalProxyRoots = new List<string>();
+            if (req.AutoProxyAdditionalLocations != null)
+            {
+                foreach (var loc in req.AutoProxyAdditionalLocations)
+                    if (!string.IsNullOrWhiteSpace(loc)) additionalProxyRoots.Add(Path.GetFullPath(loc));
+            }
+            if (!string.IsNullOrWhiteSpace(req.AutoProxyCustomLocationRoot))
+            {
+                string legacyFull = Path.GetFullPath(req.AutoProxyCustomLocationRoot);
+                if (!additionalProxyRoots.Any(p => string.Equals(p, legacyFull, StringComparison.OrdinalIgnoreCase)))
+                    additionalProxyRoots.Add(legacyFull);
+            }
 
             int queuedCount = 0;
             foreach (var clipPath in Directory.EnumerateFiles(primaryOffloadFolder, "*", SearchOption.AllDirectories))
@@ -188,36 +262,39 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 string cloudRelDir = string.IsNullOrEmpty(relDir)
                     ? resolvedSubPath.Replace('\\', '/').Trim('/')
                     : $"{resolvedSubPath.Replace('\\', '/').Trim('/')}/{relDir.Replace('\\', '/').Trim('/')}";
-                string cloudRelPath = req.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation && !req.AutoProxyIncludeProxySubfolder
+                bool useProxySubInCloud = backupTargetRoots.Count > 0 || req.AutoProxyIncludeProxySubfolder;
+                string cloudRelPath = !useProxySubInCloud
                     ? (string.IsNullOrEmpty(cloudRelDir) ? proxyFileName : $"{cloudRelDir}/{proxyFileName}")
                     : (string.IsNullOrEmpty(cloudRelDir) ? $"Proxy/{proxyFileName}" : $"{cloudRelDir}/Proxy/{proxyFileName}");
 
-                if (req.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation &&
-                    !string.IsNullOrWhiteSpace(req.AutoProxyCustomLocationRoot))
+                var allOutputs = new List<string>();
+
+                // 1. Backup drives (<Target>\<ResolvedProjectPath>\...\Proxy\<clip>)
+                foreach (var root in backupTargetRoots)
                 {
-                    string customBase = Path.Combine(Path.GetFullPath(req.AutoProxyCustomLocationRoot), resolvedSubPath);
+                    string rollDir = Path.Combine(root, resolvedSubPath);
+                    string clipDir = string.IsNullOrEmpty(relDir) ? rollDir : Path.Combine(rollDir, relDir);
+                    allOutputs.Add(Path.Combine(clipDir, "Proxy", proxyFileName));
+                }
+
+                // 2. Additional / Custom proxy locations (mirrors project folder structure without originals!)
+                foreach (var customRoot in additionalProxyRoots)
+                {
+                    string customBase = Path.Combine(customRoot, resolvedSubPath);
                     string outDir = string.IsNullOrEmpty(relDir) ? customBase : Path.Combine(customBase, relDir);
                     if (req.AutoProxyIncludeProxySubfolder) outDir = Path.Combine(outDir, "Proxy");
-                    string customOut = Path.Combine(outDir, proxyFileName);
-
-                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: customOut, projectRelativeCloudPath: cloudRelPath) != null)
-                        queuedCount++;
+                    allOutputs.Add(Path.Combine(outDir, proxyFileName));
                 }
-                else
-                {
-                    if (targetRoots.Count == 0) continue;
-                    var outputs = targetRoots.Select(root =>
-                    {
-                        string rollDir = Path.Combine(root, resolvedSubPath);
-                        string clipDir = string.IsNullOrEmpty(relDir) ? rollDir : Path.Combine(rollDir, relDir);
-                        return Path.Combine(clipDir, "Proxy", proxyFileName);
-                    }).ToList();
 
-                    string primaryOut = outputs[0];
-                    var mirrors = outputs.Skip(1).ToList();
-                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: primaryOut, additionalMirrorOutputs: mirrors, projectRelativeCloudPath: cloudRelPath) != null)
-                        queuedCount++;
-                }
+                var distinctOutputs = allOutputs
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (distinctOutputs.Count == 0) continue;
+
+                string primaryOut = distinctOutputs[0];
+                var mirrors = distinctOutputs.Skip(1).ToList();
+                if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: primaryOut, additionalMirrorOutputs: mirrors, projectRelativeCloudPath: cloudRelPath) != null)
+                    queuedCount++;
             }
 
             if (queuedCount > 0)
