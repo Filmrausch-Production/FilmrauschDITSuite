@@ -305,7 +305,7 @@ namespace FilmrauschDITSuite.IO.Reporting
 
                                         string actionColor = f.ActionKind switch
                                         {
-                                            "Deleted" => "#DC2626",
+                                            "Deleted" or "Mismatch" or "Missing" or "Error" => "#DC2626",
                                             "SkippedLocked" or "Failed" => "#B45309",
                                             "Moved" => "#1D4ED8",
                                             _ => verifiedGreen

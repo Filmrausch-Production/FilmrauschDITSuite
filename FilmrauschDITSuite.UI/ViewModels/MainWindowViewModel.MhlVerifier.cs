@@ -8,7 +8,9 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FilmrauschDITSuite.Core.Models;
+using FilmrauschDITSuite.IO.Media;
 using FilmrauschDITSuite.IO.MHL;
+using FilmrauschDITSuite.IO.Sync;
 
 namespace FilmrauschDITSuite.UI.ViewModels
 {
@@ -162,6 +164,179 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ReloadTransferHistory();
             }
             catch { }
+        }
+
+        [RelayCommand]
+        private async Task VerifyAndSealProfileAsync(SyncProfile? profile)
+        {
+            if (profile == null) return;
+            if (IsMhlVerifying)
+            {
+                ShowGlobalStatus("A verification job is already running.");
+                return;
+            }
+
+            var activeVols = ActiveVolumes.ToList();
+            var onlinePeers = profile.PeerFolders
+                .Select(p =>
+                {
+                    profile.PeerVolumeSerials.TryGetValue(p, out string? serial);
+                    return FilmrauschDITSuite.Hardware.VolumeManager.RemapPathRoot(p, serial, activeVols);
+                })
+                .Where(Directory.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (onlinePeers.Count < 2)
+            {
+                ShowGlobalStatus($"Verify & Seal requires at least 2 online peer folders for '{profile.Name}' (currently {onlinePeers.Count} online).");
+                return;
+            }
+
+            var ownerProj = !string.IsNullOrEmpty(profile.ProjectId)
+                ? Projects.FirstOrDefault(p => string.Equals(p.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase))
+                : (HasRealActiveProject ? ActiveProject : null);
+
+            var appSettings = _stateManager.LoadSettings();
+            var ignoreList = new System.Collections.Generic.List<string>();
+            if (!string.IsNullOrWhiteSpace(appSettings.GlobalIgnores))
+                ignoreList.AddRange(appSettings.GlobalIgnores.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            if (ownerProj != null && !string.IsNullOrWhiteSpace(ownerProj.CustomIgnores))
+            {
+                if (ownerProj.ExcludeMode == ExcludeRuleMode.Override) ignoreList.Clear();
+                ignoreList.AddRange(ownerProj.CustomIgnores.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+            if (!string.IsNullOrWhiteSpace(profile.Ignore))
+            {
+                if (profile.IgnoreMode == ExcludeRuleMode.Override) ignoreList.Clear();
+                ignoreList.AddRange(profile.Ignore.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+
+            string verifyAlgo = !string.IsNullOrWhiteSpace(profile.VerificationMode)
+                ? profile.VerificationMode
+                : appSettings.DefaultHashAlgo;
+
+            MhlVerifyFolderPath = string.Join("  ⇄  ", onlinePeers);
+            IsMhlVerifierModalOpen = true;
+            IsMhlVerifying = true;
+            HasMhlVerifyResult = false;
+            MhlVerifyProgressPercent = 0;
+            MhlVerifyItems.Clear();
+            MhlVerifyStatusText = $"Scanning & hashing all files across {onlinePeers.Count} peer(s) for '{profile.Name}'...";
+
+            _mhlVerifyCts?.Dispose();
+            _mhlVerifyCts = new CancellationTokenSource();
+            var ct = _mhlVerifyCts.Token;
+            var startedUtc = DateTime.UtcNow;
+
+            var progress = new Progress<PeerVerifyProgress>(p =>
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    MhlVerifyProgressPercent = p.PercentComplete;
+                    MhlVerifyStatusText = $"Hashing ({p.FilesProcessed}/{p.TotalFiles}) • {p.SpeedMBps:F0} MB/s • {p.CurrentFile}";
+                });
+            });
+
+            try
+            {
+                var engine = new MultiPeerVerifyEngine();
+                var result = await Task.Run(() => engine.VerifyAndSealPeersAsync(
+                    profile.Name, onlinePeers, verifyAlgo, ignoreList, progress, ct), ct);
+                var completedUtc = DateTime.UtcNow;
+
+                MhlVerifyProgressPercent = 100;
+                MhlVerifyVerdictTitle = result.IsPerfectMatch
+                    ? $"100% PERFECT MATCH — SEALED WITH ASC-MHL v2.0 ({result.MhlPaths.Count} DRIVE(S))"
+                    : $"DISCREPANCY DETECTED — {result.MismatchCount} MISMATCH • {result.MissingCount} MISSING";
+                MhlVerifyVerdictColor = result.IsPerfectMatch ? "#10B981" : "#EF4444";
+                MhlVerifySummaryLine = $"{result.SummaryLine} • {TransferFileRecord.FormatBytes(result.TotalBytesHashed)} hashed in {(completedUtc - startedUtc).TotalSeconds:F1}s";
+                MhlVerifyStatusText = "Complete — full report with video stills logged to Reports & History (PDF / CSV ready).";
+
+                MhlVerifyItems.Clear();
+                foreach (var rec in result.FileRecords
+                    .OrderBy(f => f.ActionKind == "Mismatch" ? 0 : f.ActionKind == "Missing" ? 1 : f.ActionKind == "Error" ? 2 : 3)
+                    .ThenBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase))
+                {
+                    MhlVerifyItems.Add(new MhlFileVerificationItem
+                    {
+                        RelativePath = rec.RelativePath,
+                        FullPath = rec.SourcePath,
+                        ExpectedSizeBytes = rec.SizeBytes,
+                        ActualSizeBytes = rec.SizeBytes,
+                        Algorithm = rec.HashAlgorithm,
+                        ExpectedHash = rec.HashValue,
+                        ActualHash = rec.HashValue,
+                        Status = rec.ActionKind switch
+                        {
+                            "Verified" => MhlFileVerificationStatus.VerifiedOk,
+                            "Mismatch" => MhlFileVerificationStatus.HashMismatch,
+                            "Missing" => MhlFileVerificationStatus.Missing,
+                            _ => MhlFileVerificationStatus.Error
+                        },
+                        Detail = rec.Status
+                    });
+                }
+                HasMhlVerifyResult = true;
+
+                // Persist full TransferRecord with every verified file so Reports & History exports complete PDF (with 4-frame stills!) & CSV
+                var auditRecord = new TransferRecord
+                {
+                    ProjectId = ownerProj?.ProjectId ?? string.Empty,
+                    ProjectName = ownerProj?.Name ?? "Global",
+                    ShootDayNumber = ownerProj?.ShootDayNumber ?? 0,
+                    ShootDayDateIso = ownerProj?.ActiveShootDayDateIso ?? DateTime.Now.ToString("yyyy-MM-dd"),
+                    ProductionCompany = ownerProj?.ProductionCompany ?? string.Empty,
+                    Client = ownerProj?.Client ?? string.Empty,
+                    Director = ownerProj?.Director ?? string.Empty,
+                    Cinematographer = ownerProj?.Cinematographer ?? string.Empty,
+                    DitOperator = !string.IsNullOrWhiteSpace(ownerProj?.DitOperator) ? ownerProj.DitOperator : OperatorName,
+                    CustomLogoPath = ownerProj?.CustomLogoPath ?? string.Empty,
+                    ProfileId = profile.SyncID,
+                    JobName = $"Verify & Seal — {profile.Name}",
+                    JobType = "Peer Verify & Seal",
+                    StartedUtc = startedUtc,
+                    CompletedUtc = completedUtc,
+                    DurationSeconds = Math.Max(0, (completedUtc - startedUtc).TotalSeconds),
+                    VerificationMode = verifyAlgo,
+                    MhlPaths = result.MhlPaths,
+                    FilesCopied = result.VerifiedCount,
+                    FilesFailed = result.MismatchCount + result.MissingCount + result.ErrorCount,
+                    TotalBytesTransferred = result.TotalBytesHashed,
+                    Status = result.IsPerfectMatch ? "Completed" : "Failed",
+                    Files = result.FileRecords
+                };
+
+                _stateManager.SaveTransferRecord(auditRecord);
+                ReloadTransferHistory();
+
+                // Background pre-warm 4-frame video contact strips & camera metadata into local NVMe MediaCache
+                // so Daily PDF Report exports with full stills for every verified clip (including native .braw)!
+                var clipsToWarm = result.FileRecords
+                    .Where(f => f.IsVideoClip && File.Exists(f.SourcePath))
+                    .Select(f => (FilePath: f.SourcePath, ContentHash: (string?)f.HashValue))
+                    .ToList();
+                if (clipsToWarm.Count > 0)
+                {
+                    var warmCache = new MediaCacheService();
+                    var warmProbe = new MediaProbeService();
+                    _ = warmCache.PreWarmClipsAsync(clipsToWarm, warmProbe);
+                }
+
+                ShowGlobalStatus($"Verify & Seal '{profile.Name}': {result.SummaryLine} — ready for PDF/CSV export in Reports & History!");
+            }
+            catch (OperationCanceledException)
+            {
+                MhlVerifyStatusText = "Multi-Peer Verify & Seal cancelled by operator.";
+            }
+            catch (Exception ex)
+            {
+                MhlVerifyStatusText = $"Verify & Seal error: {ex.Message}";
+            }
+            finally
+            {
+                IsMhlVerifying = false;
+            }
         }
     }
 }

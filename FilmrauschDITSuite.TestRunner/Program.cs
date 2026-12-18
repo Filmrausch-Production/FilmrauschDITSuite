@@ -1325,6 +1325,75 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine($"      -> PASS: ASC-MHL v2.0 Verifier passed clean seal & caught 1-byte bit-flip, missing clip, and unlisted extra file!");
                 }
 
+                // =====================================================================
+                // TEST 22: MULTI-PEER VERIFY & SEAL (FULL HASH MATCH, ASC-MHL, PDF/CSV & DISCREPANCY)
+                // =====================================================================
+                Console.WriteLine("[22/22] Testing Multi-Peer Verify & Seal (Exact Match, ASC-MHL Seal, PDF/CSV Report & Discrepancy Detection)...");
+                {
+                    string p22PeerA = Path.Combine(testRoot, "P22_PeerA");
+                    string p22PeerB = Path.Combine(testRoot, "P22_PeerB");
+                    Directory.CreateDirectory(Path.Combine(p22PeerA, "Day01"));
+                    Directory.CreateDirectory(Path.Combine(p22PeerB, "Day01"));
+
+                    string a1 = Path.Combine(p22PeerA, "Day01", "A001_C001.mov");
+                    string a2 = Path.Combine(p22PeerA, "Day01", "Sound_01.wav");
+                    WriteRandomFile(a1, 48 * 1024);
+                    WriteRandomFile(a2, 16 * 1024);
+                    File.Copy(a1, Path.Combine(p22PeerB, "Day01", "A001_C001.mov"));
+                    File.Copy(a2, Path.Combine(p22PeerB, "Day01", "Sound_01.wav"));
+
+                    var peerVerifier = new FilmrauschDITSuite.IO.Sync.MultiPeerVerifyEngine();
+                    var exactResult = await peerVerifier.VerifyAndSealPeersAsync("Docu Mirror", new[] { p22PeerA, p22PeerB }, "xxHash3-64 (Next-Gen Ultra-Fast)");
+                    Assert(exactResult.IsPerfectMatch && exactResult.VerifiedCount == 2 && exactResult.MismatchCount == 0 && exactResult.MissingCount == 0,
+                        $"Expected perfect match, got: {exactResult.SummaryLine}");
+                    Assert(exactResult.MhlPaths.Count == 2 && exactResult.MhlPaths.All(File.Exists),
+                        "Expected fresh ASC-MHL v2.0 receipt written to both peers.");
+
+                    // Verify full PDF & CSV export from the Peer Verify & Seal record
+                    var verifyRec = new TransferRecord
+                    {
+                        ProjectName = "DocuVerifyTest",
+                        ShootDayNumber = 1,
+                        ShootDayDateIso = DateTime.Now.ToString("yyyy-MM-dd"),
+                        JobName = "Verify & Seal — Docu Mirror",
+                        JobType = "Peer Verify & Seal",
+                        VerificationMode = "xxHash3-64",
+                        FilesCopied = exactResult.VerifiedCount,
+                        TotalBytesTransferred = exactResult.TotalBytesHashed,
+                        Status = "Completed",
+                        MhlPaths = exactResult.MhlPaths,
+                        Files = exactResult.FileRecords
+                    };
+                    string p22Pdf = Path.Combine(testRoot, "P22_VerifyReport.pdf");
+                    string p22Csv = Path.Combine(testRoot, "P22_VerifyReport.csv");
+                    var exporter = new DailyReportExporter();
+                    exporter.ExportDailyPdf(new[] { verifyRec }, new DailyReportOptions
+                    {
+                        ProjectName = "DocuVerifyTest",
+                        ShootDayDisplay = "Day 01",
+                        ShootDateDisplay = DateTime.Now.ToString("dd.MM.yyyy"),
+                        DitOperator = "Test DIT",
+                        IncludeFileDetails = true,
+                        IncludeFourFrameStrips = false
+                    }, p22Pdf);
+                    exporter.ExportCsv(new[] { verifyRec }, p22Csv);
+                    Assert(File.Exists(p22Pdf) && new FileInfo(p22Pdf).Length > 1000, "Peer Verify PDF report was not generated.");
+                    Assert(File.Exists(p22Csv) && File.ReadAllText(p22Csv).Contains("Peer Verify & Seal"), "Peer Verify CSV report missing expected rows.");
+
+                    // Now corrupt 1 byte on Peer B and add an extra file only on Peer A
+                    string b1 = Path.Combine(p22PeerB, "Day01", "A001_C001.mov");
+                    byte[] bBytes = File.ReadAllBytes(b1);
+                    bBytes[42] ^= 0xFF;
+                    File.WriteAllBytes(b1, bBytes);
+                    File.WriteAllText(Path.Combine(p22PeerA, "Day01", "OnlyOnA.txt"), "missing on B");
+
+                    var diffResult = await peerVerifier.VerifyAndSealPeersAsync("Docu Mirror", new[] { p22PeerA, p22PeerB }, "xxHash3-64 (Next-Gen Ultra-Fast)");
+                    Assert(!diffResult.IsPerfectMatch && diffResult.MismatchCount == 1 && diffResult.MissingCount == 1 && diffResult.VerifiedCount == 1,
+                        $"Expected 1 verified / 1 mismatch / 1 missing, got: {diffResult.SummaryLine}");
+
+                    Console.WriteLine("      -> PASS: Multi-Peer Verify & Seal matched all peers, wrote ASC-MHL v2.0 seals, exported PDF/CSV & caught bit-flip + missing file!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

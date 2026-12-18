@@ -252,13 +252,17 @@
 					</ItemsControl>
 
 					<!-- Action Bar -->
-					<StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
-						<Button Content="Sync Now" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).SyncNowCommand}" CommandParameter="{Binding}" Background="#DFCA9B" Foreground="Black" FontWeight="SemiBold" Padding="15,7" CornerRadius="4"/>
-						<Button Content="Analyze (Dry Run)" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).AnalyzeDryRunCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#DFCA9B" BorderThickness="1" FontWeight="SemiBold" Padding="13,7" CornerRadius="4"/>
-						<Button Content="Edit" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" Padding="13,7" CornerRadius="4"/>
-						<Button Content="{Binding WatchdogButtonText}" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleWatchdogCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#71717A" BorderThickness="1" Padding="13,7" CornerRadius="4"/>
-						<Button Content="Delete" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).DeleteProfileCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#EF4444" BorderBrush="#71717A" BorderThickness="1" Padding="13,7" CornerRadius="4"/>
-					</StackPanel>
+					<WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+						<Button Content="Sync Now" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).SyncNowCommand}" CommandParameter="{Binding}" Background="#DFCA9B" Foreground="Black" FontWeight="SemiBold" Padding="15,7" CornerRadius="4" Margin="0,0,8,4"/>
+						<Button Content="Analyze (Dry Run)" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).AnalyzeDryRunCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#DFCA9B" BorderThickness="1" FontWeight="SemiBold" Padding="13,7" CornerRadius="4" Margin="0,0,8,4"/>
+						<Button Content="✓ Verify &amp; Seal"
+                                ToolTip.Tip="Hash every file across all online peers (no copying), verify 100% match, write ASC-MHL v2.0 seals, extract video stills &amp; log full PDF/CSV report"
+                                Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).VerifyAndSealProfileCommand}" CommandParameter="{Binding}"
+                                Background="#0A281E" Foreground="#10B981" BorderBrush="#10B981" BorderThickness="1" FontWeight="SemiBold" Padding="13,7" CornerRadius="4" Margin="0,0,8,4"/>
+						<Button Content="Edit" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" Padding="13,7" CornerRadius="4" Margin="0,0,8,4"/>
+						<Button Content="{Binding WatchdogButtonText}" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleWatchdogCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#71717A" BorderThickness="1" Padding="13,7" CornerRadius="4" Margin="0,0,8,4"/>
+						<Button Content="Delete" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).DeleteProfileCommand}" CommandParameter="{Binding}" Background="#0A1118" Foreground="#EF4444" BorderBrush="#71717A" BorderThickness="1" Padding="13,7" CornerRadius="4" Margin="0,0,0,4"/>
+					</WrapPanel>
 				</StackPanel>
 			</Border>
 		</DataTemplate>
