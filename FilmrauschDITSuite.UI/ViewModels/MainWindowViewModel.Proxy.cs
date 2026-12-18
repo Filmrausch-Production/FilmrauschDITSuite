@@ -606,11 +606,23 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _ = Task.Run(() =>
             {
                 var queued = _proxyEngine.ScanAndEnqueueWatchFolder(folder);
+                int alreadyInQueue = _proxyEngine.GetActiveOrQueuedCountForFolder(folder);
                 Dispatcher.UIThread.Post(() =>
                 {
-                    ShowGlobalStatus(queued.Count > 0
-                        ? $"Queued {queued.Count} clip(s) from '{folder.Name}' for proxy transcoding."
-                        : $"All clips in '{folder.Name}' already have up-to-date proxies.");
+                    if (queued.Count > 0)
+                    {
+                        string pausedNote = IsProxyPaused ? " (queue paused — click 'Resume Queue' to start)" : string.Empty;
+                        ShowGlobalStatus($"Queued {queued.Count} clip(s) from '{folder.Name}' for proxy transcoding{pausedNote}.");
+                    }
+                    else if (alreadyInQueue > 0)
+                    {
+                        ShowGlobalStatus($"{alreadyInQueue} clip(s) from '{folder.Name}' are already in the transcode queue" +
+                                         (IsProxyPaused ? " (paused — click 'Resume Queue' to render)." : "."));
+                    }
+                    else
+                    {
+                        ShowGlobalStatus($"All clips in '{folder.Name}' already have up-to-date proxies.");
+                    }
                 });
             });
         }

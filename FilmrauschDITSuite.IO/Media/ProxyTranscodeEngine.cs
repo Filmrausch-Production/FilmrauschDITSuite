@@ -277,7 +277,7 @@ namespace FilmrauschDITSuite.IO.Media
             {
                 if (!File.Exists(proxyOutputPath)) return false;
                 var proxyInfo = new FileInfo(proxyOutputPath);
-                if (proxyInfo.Length == 0) return false;
+                if (proxyInfo.Length < 1024) return false; // reject empty or truncated header leftovers
                 var srcInfo = new FileInfo(sourceClipPath);
                 return proxyInfo.LastWriteTimeUtc >= srcInfo.LastWriteTimeUtc;
             }
@@ -285,6 +285,13 @@ namespace FilmrauschDITSuite.IO.Media
             {
                 return false;
             }
+        }
+
+        public int GetActiveOrQueuedCountForFolder(ProxyWatchFolder folder)
+        {
+            if (folder == null || string.IsNullOrWhiteSpace(folder.SourceFolderPath)) return 0;
+            string root = Path.GetFullPath(folder.SourceFolderPath).TrimEnd('\\') + "\\";
+            return _activeJobs.Values.Count(j => j.SourcePath.StartsWith(root, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -533,55 +540,66 @@ namespace FilmrauschDITSuite.IO.Media
 
             Directory.CreateDirectory(Path.GetDirectoryName(job.OutputPath)!);
             string tempOut = job.OutputPath + ".fr_proxy_tmp" + Path.GetExtension(job.OutputPath);
+            bool movedToFinal = false;
 
             // Try GPU encoder first if requested & available; fall back to CPU automatically if GPU fails
             bool useGpu = job.SettingsSnapshot.UseHardwareAcceleration &&
                           ((job.SettingsSnapshot.CodecPreset == ProxyCodecPreset.H264Editorial && !string.IsNullOrEmpty(caps.PreferredH264GpuEncoder)) ||
                            (job.SettingsSnapshot.CodecPreset == ProxyCodecPreset.H265Compact && !string.IsNullOrEmpty(caps.PreferredHevcGpuEncoder)));
 
-            (bool ok, string err, string encoderUsed) result;
-            if (useGpu)
+            try
             {
-                result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: true, ct);
-                if (!result.ok && !ct.IsCancellationRequested)
+                (bool ok, string err, string encoderUsed) result;
+                if (useGpu)
                 {
-                    LogMessage?.Invoke($"[Proxy] GPU encode ({result.encoderUsed}) failed on '{job.SourceFileName}', retrying on CPU...");
-                    try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
+                    result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: true, ct);
+                    if (!result.ok && !ct.IsCancellationRequested)
+                    {
+                        LogMessage?.Invoke($"[Proxy] GPU encode ({result.encoderUsed}) failed on '{job.SourceFileName}', retrying on CPU...");
+                        CleanupTempFileWithRetry(tempOut);
+                        result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: false, ct);
+                    }
+                }
+                else
+                {
                     result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: false, ct);
                 }
-            }
-            else
-            {
-                result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: false, ct);
-            }
 
-            if (ct.IsCancellationRequested)
-            {
-                try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
-                job.Status = ProxyJobStatus.Cancelled;
-                job.StatusDetail = "Cancelled";
-                return;
-            }
+                if (ct.IsCancellationRequested)
+                {
+                    job.Status = ProxyJobStatus.Cancelled;
+                    job.StatusDetail = "Cancelled";
+                    return;
+                }
 
-            if (!result.ok || !File.Exists(tempOut) || new FileInfo(tempOut).Length == 0)
-            {
-                try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
-                job.Status = ProxyJobStatus.Failed;
-                job.StatusDetail = string.IsNullOrWhiteSpace(result.err) ? "ffmpeg exited with error" : result.err;
-                return;
-            }
+                if (!result.ok || !File.Exists(tempOut) || new FileInfo(tempOut).Length < 1024)
+                {
+                    job.Status = ProxyJobStatus.Failed;
+                    job.StatusDetail = string.IsNullOrWhiteSpace(result.err) ? "ffmpeg exited with error" : result.err;
+                    return;
+                }
 
-            File.Move(tempOut, job.OutputPath, overwrite: true);
-            int mirroredCount = MirrorCompletedProxy(job.OutputPath, job.AdditionalMirrorOutputPaths);
-            var outInfo = new FileInfo(job.OutputPath);
-            job.OutputSizeBytes = outInfo.Length;
-            job.EncoderUsed = result.encoderUsed;
-            job.ProgressPercent = 100;
-            job.CompletedUtc = DateTime.UtcNow;
-            job.Status = ProxyJobStatus.Completed;
-            string mirrorNote = mirroredCount > 0 ? $" • +{mirroredCount} backup(s)" : string.Empty;
-            job.StatusDetail = $"Done ({FormatBytes(outInfo.Length)} • {result.encoderUsed}{mirrorNote})";
-            LogMessage?.Invoke($"[Proxy] Completed '{job.OutputFileName}' via {result.encoderUsed} ({FormatBytes(outInfo.Length)}{mirrorNote})");
+                File.Move(tempOut, job.OutputPath, overwrite: true);
+                movedToFinal = true;
+                int mirroredCount = MirrorCompletedProxy(job.OutputPath, job.AdditionalMirrorOutputPaths);
+                var outInfo = new FileInfo(job.OutputPath);
+                job.OutputSizeBytes = outInfo.Length;
+                job.EncoderUsed = result.encoderUsed;
+                job.ProgressPercent = 100;
+                job.CompletedUtc = DateTime.UtcNow;
+                job.Status = ProxyJobStatus.Completed;
+                string mirrorNote = mirroredCount > 0 ? $" • +{mirroredCount} backup(s)" : string.Empty;
+                job.StatusDetail = $"Done ({FormatBytes(outInfo.Length)} • {result.encoderUsed}{mirrorNote})";
+                LogMessage?.Invoke($"[Proxy] Completed '{job.OutputFileName}' via {result.encoderUsed} ({FormatBytes(outInfo.Length)}{mirrorNote})");
+            }
+            finally
+            {
+                if (!movedToFinal)
+                {
+                    CleanupTempFileWithRetry(tempOut);
+                    TryRemoveEmptyProxyFolder(Path.GetDirectoryName(job.OutputPath));
+                }
+            }
         }
 
         private async Task<(bool Ok, string Error, string EncoderUsed)> RunFfmpegTranscodeAsync(
@@ -969,6 +987,7 @@ namespace FilmrauschDITSuite.IO.Media
 
             Directory.CreateDirectory(Path.GetDirectoryName(job.OutputPath)!);
             string tempOut = job.OutputPath + ".fr_proxy_tmp" + Path.GetExtension(job.OutputPath);
+            bool movedToFinal = false;
 
             bool useGpu = job.SettingsSnapshot.UseHardwareAcceleration &&
                           ((job.SettingsSnapshot.CodecPreset == ProxyCodecPreset.H264Editorial && !string.IsNullOrEmpty(caps.PreferredH264GpuEncoder)) ||
@@ -980,27 +999,26 @@ namespace FilmrauschDITSuite.IO.Media
                 if (!result.Ok && useGpu && !ct.IsCancellationRequested)
                 {
                     LogMessage?.Invoke($"[Proxy] GPU encode ({result.EncoderUsed}) failed for BRAW '{job.SourceFileName}', retrying on CPU...");
-                    try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
+                    CleanupTempFileWithRetry(tempOut);
                     result = await RunBrawPipedEncodeAsync(caps, job, info, scale, hasAudio ? tempWav : null, tempOut, allowGpu: false, ct);
                 }
 
                 if (ct.IsCancellationRequested)
                 {
-                    try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
                     job.Status = ProxyJobStatus.Cancelled;
                     job.StatusDetail = "Cancelled";
                     return;
                 }
 
-                if (!result.Ok || !File.Exists(tempOut) || new FileInfo(tempOut).Length == 0)
+                if (!result.Ok || !File.Exists(tempOut) || new FileInfo(tempOut).Length < 1024)
                 {
-                    try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
                     job.Status = ProxyJobStatus.Failed;
                     job.StatusDetail = string.IsNullOrWhiteSpace(result.Error) ? "BRAW transcode failed" : result.Error;
                     return;
                 }
 
                 File.Move(tempOut, job.OutputPath, overwrite: true);
+                movedToFinal = true;
                 int mirroredCount = MirrorCompletedProxy(job.OutputPath, job.AdditionalMirrorOutputPaths);
                 var outInfo = new FileInfo(job.OutputPath);
                 job.OutputSizeBytes = outInfo.Length;
@@ -1014,7 +1032,12 @@ namespace FilmrauschDITSuite.IO.Media
             }
             finally
             {
-                try { if (File.Exists(tempWav)) File.Delete(tempWav); } catch { }
+                if (!movedToFinal)
+                {
+                    CleanupTempFileWithRetry(tempOut);
+                    TryRemoveEmptyProxyFolder(Path.GetDirectoryName(job.OutputPath));
+                }
+                CleanupTempFileWithRetry(tempWav);
             }
         }
 
@@ -1210,6 +1233,39 @@ namespace FilmrauschDITSuite.IO.Media
                 psi.ArgumentList.Add("-timecode");
                 psi.ArgumentList.Add(startTimecode);
             }
+        }
+
+        private static void CleanupTempFileWithRetry(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    if (!File.Exists(path)) return;
+                    File.Delete(path);
+                    return;
+                }
+                catch
+                {
+                    Thread.Sleep(120);
+                }
+            }
+        }
+
+        private static void TryRemoveEmptyProxyFolder(string? dir)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(dir) &&
+                    string.Equals(Path.GetFileName(dir), "Proxy", StringComparison.OrdinalIgnoreCase) &&
+                    Directory.Exists(dir) &&
+                    !Directory.EnumerateFileSystemEntries(dir).Any())
+                {
+                    Directory.Delete(dir);
+                }
+            }
+            catch { }
         }
 
         private int MirrorCompletedProxy(string primaryProxyPath, List<string> mirrorPaths)
