@@ -273,6 +273,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
+        private void OpenCloudDeliveryNewTarget()
+        {
+            NavigateTo("Cloud");
+            StartNewCloudTargetCommand.Execute(null);
+        }
+
+        [RelayCommand]
         private async Task RunManualHousekeepingAsync()
         {
             if (IsRunningHousekeeping) return;
