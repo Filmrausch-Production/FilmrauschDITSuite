@@ -558,6 +558,155 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        // --- PROXY GENERATOR BROWSE & DRAG-DROP HANDLERS ---
+
+        private async void BrowseProxySourceFolder_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Source Media Folder for Proxy Watch Folder",
+                AllowMultiple = false
+            });
+            string? local = results?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                vm.EditProxySourceFolder = local;
+            }
+        }
+
+        private async void BrowseProxyOutputRoot_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Dedicated Proxy Output Root (Originals Will Never Be Copied Here)",
+                AllowMultiple = false
+            });
+            string? local = results?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                vm.EditProxyCustomOutputRoot = local;
+            }
+        }
+
+        private async void BrowseQuickProxyOutputRoot_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Dedicated Proxy Destination Folder",
+                AllowMultiple = false
+            });
+            string? local = results?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                vm.QuickProxyCustomOutputRoot = local;
+            }
+        }
+
+        private async void BrowseProxyLut_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Select .cube 3D LUT File",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("3D LUT (.cube)") { Patterns = new[] { "*.cube" } },
+                    FilePickerFileTypes.All
+                }
+            });
+            string? local = results?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                vm.EditProxyLutPath = local;
+            }
+        }
+
+        private async void BrowseQuickProxyFolder_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Folder of Video Clips to Transcode into Proxies",
+                AllowMultiple = true
+            });
+            if (results != null)
+            {
+                var paths = results.Select(r => r.TryGetLocalPath()).Where(p => !string.IsNullOrWhiteSpace(p)).Cast<string>().ToList();
+                if (paths.Count > 0) vm.EnqueueQuickProxyPaths(paths);
+            }
+        }
+
+        private async void ExtractProxiesForFolder_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            if (sender is not Button { Tag: ProxyWatchFolder folder }) return;
+
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = $"Extract Proxies from '{folder.Name}' Into Destination Folder",
+                AllowMultiple = false
+            });
+            string? local = results?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                await vm.ExtractProxiesToFolderAsync(folder, local);
+            }
+        }
+
+        private void ProxyDropZone_DragEnter(object? sender, DragEventArgs e)
+        {
+            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = Brush.Parse("#1A170E");
+        }
+
+        private void ProxyDropZone_DragLeave(object? sender, DragEventArgs e)
+        {
+            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = Brush.Parse("#0A1118");
+        }
+
+        private void ProxyDropZone_Drop(object? sender, DragEventArgs e)
+        {
+            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = Brush.Parse("#0A1118");
+            if (DataContext is not MainWindowViewModel vm) return;
+
+            string? text = e.DataTransfer.TryGetText();
+            if (TryParseVolumeDragPayload(text, out _, out string driveRoot))
+            {
+                vm.EnqueueQuickProxyPaths(new[] { driveRoot });
+                e.Handled = true;
+                return;
+            }
+
+            var items = e.DataTransfer.TryGetFiles();
+            if (items != null)
+            {
+                var paths = items.Select(i => i.TryGetLocalPath()).Where(p => !string.IsNullOrWhiteSpace(p)).Cast<string>().ToList();
+                if (paths.Count > 0) vm.EnqueueQuickProxyPaths(paths);
+                e.Handled = true;
+            }
+        }
+
         private static bool TryParseVolumeDragPayload(string? text, out string hybridKey, out string driveLetter)
         {
             hybridKey = string.Empty;

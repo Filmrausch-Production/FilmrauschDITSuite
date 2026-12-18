@@ -11,6 +11,7 @@ using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
 using FilmrauschDITSuite.IO.Cloud;
+using FilmrauschDITSuite.IO.Media;
 using FilmrauschDITSuite.IO.Offload;
 using FilmrauschDITSuite.IO.Reporting;
 
@@ -967,6 +968,119 @@ namespace FilmrauschDITSuite.TestRunner
                         Assert(!Directory.EnumerateFiles(baseDir, "*SKIP*", SearchOption.AllDirectories).Any(), "Unchecked file A001_C005_SKIP.braw should NOT have been offloaded!");
                     }
                     Console.WriteLine("      -> PASS: Selected 4/5 files routed to separate context folders with per-folder 000 counters verified on both drives!");
+                }
+
+                // =====================================================================
+                // TEST 17: PROXY GENERATOR OUTPUT LOCATION MODES, TRANSCODE & UTILITIES
+                // =====================================================================
+                Console.WriteLine("[17/17] Testing Proxy Generator Output Modes (Beside Originals vs Dedicated Mirrored Root)...");
+                {
+                    string p17Root = Path.Combine(testRoot, "ProxyTest17");
+                    string p17Source = Path.Combine(p17Root, "Originals");
+                    string p17Sub = Path.Combine(p17Source, "Day01", "CamA_A001");
+                    string p17Dedicated = Path.Combine(p17Root, "Shuttle_Proxies");
+                    string p17Extracted = Path.Combine(p17Root, "Extracted_Delivery");
+                    Directory.CreateDirectory(p17Sub);
+
+                    string clipPath = Path.Combine(p17Sub, "A001_C001.mov");
+
+                    // 1. Verify Output Path Resolution for all modes
+                    var besideCfg = new ProxyWatchFolder
+                    {
+                        SourceFolderPath = p17Source,
+                        OutputMode = ProxyOutputLocationMode.BesideOriginalsProxySubfolder,
+                        CodecPreset = ProxyCodecPreset.H264Editorial
+                    };
+                    string besideOut = besideCfg.ResolveProxyOutputPath(clipPath);
+                    Assert(string.Equals(besideOut, Path.Combine(p17Sub, "Proxy", "A001_C001.mp4"), StringComparison.OrdinalIgnoreCase),
+                        $"Beside Originals path mismatch: {besideOut}");
+
+                    var mirrorWithProxyCfg = new ProxyWatchFolder
+                    {
+                        Name = "Test Dedicated Mirror",
+                        SourceFolderPath = p17Source,
+                        OutputMode = ProxyOutputLocationMode.DedicatedProxyRootMirrored,
+                        CustomOutputRoot = p17Dedicated,
+                        IncludeProxySubfolderInMirror = true,
+                        CodecPreset = ProxyCodecPreset.H264Editorial,
+                        ResolutionMode = ProxyResolutionMode.HD720p,
+                        BitrateMbps = 2,
+                        UseHardwareAcceleration = false // deterministic CPU encode in CI
+                    };
+                    string mirrorOut = mirrorWithProxyCfg.ResolveProxyOutputPath(clipPath);
+                    Assert(string.Equals(mirrorOut, Path.Combine(p17Dedicated, "Day01", "CamA_A001", "Proxy", "A001_C001.mp4"), StringComparison.OrdinalIgnoreCase),
+                        $"Dedicated Mirror (+Proxy) path mismatch: {mirrorOut}");
+
+                    var mirrorDirectCfg = new ProxyWatchFolder
+                    {
+                        SourceFolderPath = p17Source,
+                        OutputMode = ProxyOutputLocationMode.DedicatedProxyRootMirrored,
+                        CustomOutputRoot = p17Dedicated,
+                        IncludeProxySubfolderInMirror = false,
+                        CodecPreset = ProxyCodecPreset.ProRes422Proxy
+                    };
+                    string mirrorDirectOut = mirrorDirectCfg.ResolveProxyOutputPath(clipPath);
+                    Assert(string.Equals(mirrorDirectOut, Path.Combine(p17Dedicated, "Day01", "CamA_A001", "A001_C001.mov"), StringComparison.OrdinalIgnoreCase),
+                        $"Dedicated Mirror (direct) path mismatch: {mirrorDirectOut}");
+
+                    // 2. If ffmpeg is available, run a real end-to-end transcode + Extract + Delete test
+                    using var proxyEngine = new ProxyTranscodeEngine();
+                    var caps = proxyEngine.DetectCapabilities();
+                    if (caps.HasFfmpeg)
+                    {
+                        // Generate a tiny 1-second 320x180 test clip via ffmpeg
+                        var genPsi = new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = caps.FfmpegPath,
+                            WorkingDirectory = Path.GetTempPath(),
+                            RedirectStandardError = true,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        };
+                        genPsi.ArgumentList.Add("-y");
+                        genPsi.ArgumentList.Add("-f"); genPsi.ArgumentList.Add("lavfi");
+                        genPsi.ArgumentList.Add("-i"); genPsi.ArgumentList.Add("testsrc=duration=1:size=320x180:rate=25");
+                        genPsi.ArgumentList.Add("-c:v"); genPsi.ArgumentList.Add("libx264");
+                        genPsi.ArgumentList.Add("-pix_fmt"); genPsi.ArgumentList.Add("yuv420p");
+                        genPsi.ArgumentList.Add(clipPath);
+
+                        using (var gp = System.Diagnostics.Process.Start(genPsi)!)
+                        {
+                            gp.BeginErrorReadLine();
+                            gp.WaitForExit(15000);
+                            Assert(gp.ExitCode == 0 && File.Exists(clipPath), "Failed to generate synthetic test clip via ffmpeg.");
+                        }
+
+                        var tcs = new TaskCompletionSource<ProxyJobItem>();
+                        proxyEngine.JobCompleted += j => tcs.TrySetResult(j);
+
+                        var queued = proxyEngine.ScanAndEnqueueWatchFolder(mirrorWithProxyCfg);
+                        Assert(queued.Count == 1, $"Expected 1 proxy job enqueued, got {queued.Count}");
+
+                        var completed = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                        Assert(completed.Status == ProxyJobStatus.Completed, $"Proxy transcode failed: {completed.StatusDetail}");
+                        Assert(File.Exists(mirrorOut) && new FileInfo(mirrorOut).Length > 0, "Expected non-empty proxy in Dedicated Mirrored Root.");
+                        Assert(!Directory.Exists(Path.Combine(p17Sub, "Proxy")), "Source folder must NOT have a \\Proxy\\ subfolder in Dedicated Mirror mode!");
+                        Assert(!File.Exists(Path.Combine(p17Dedicated, "Day01", "CamA_A001", "A001_C001.mov")), "Original footage must NEVER be copied into Dedicated Proxy Root!");
+
+                        // Smart Skip check
+                        Assert(ProxyTranscodeEngine.IsProxyUpToDate(clipPath, mirrorOut), "Expected IsProxyUpToDate to return true.");
+                        Assert(proxyEngine.ScanAndEnqueueWatchFolder(mirrorWithProxyCfg).Count == 0, "Expected Smart Skip to enqueue 0 duplicate jobs.");
+
+                        // Extract Proxies check
+                        var (extractedCount, extractedBytes) = await proxyEngine.ExtractProxiesAsync(mirrorWithProxyCfg, p17Extracted);
+                        Assert(extractedCount == 1 && extractedBytes > 0, $"ExtractProxies failed: count={extractedCount}, bytes={extractedBytes}");
+
+                        // Delete Proxies check (camera original must remain untouched)
+                        int deletedCount = proxyEngine.DeleteProxies(mirrorWithProxyCfg);
+                        Assert(deletedCount == 1 && !File.Exists(mirrorOut), "DeleteProxies did not remove generated proxy.");
+                        Assert(File.Exists(clipPath), "DeleteProxies must NEVER touch camera originals!");
+                        Console.WriteLine($"      -> PASS: Real ffmpeg transcode ({caps.GpuSummary}), Dedicated Mirror isolation, Smart Skip, Extract & Safe Delete verified!");
+                    }
+                    else
+                    {
+                        Console.WriteLine("      -> PASS: Output path resolution for Beside Originals & Dedicated Mirrored Root verified (ffmpeg not on PATH).");
+                    }
                 }
 
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");

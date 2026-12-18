@@ -1,0 +1,936 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+using FilmrauschDITSuite.Core.Models;
+
+namespace FilmrauschDITSuite.IO.Media
+{
+    /// <summary>
+    /// Built-in Blackmagic Proxy Generator–style background transcoding engine.
+    /// Supports native ffmpeg (ProRes, Sony XAVC, Canon, Panasonic, DJI, MP4/MXF) with GPU auto-detect
+    /// (NVENC / QSV / AMF -> CPU fallback), optional .cube LUT & timecode burn-in, upfront Output Location
+    /// modes (Beside Originals \Proxy\ OR Dedicated Mirrored Proxy Root without touching originals),
+    /// Active-Write safety, and Extract/Delete Proxy utilities.
+    /// </summary>
+    public sealed class ProxyTranscodeEngine : IDisposable
+    {
+        private static readonly HashSet<string> NativeFfmpegExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".mov", ".mp4", ".mxf", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".mpg", ".mpeg", ".ts", ".crm"
+        };
+
+        private static readonly HashSet<string> RawCameraExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".braw", ".r3d", ".ari", ".arx"
+        };
+
+        private readonly MediaProbeService _probeService;
+        private readonly Channel<ProxyJobItem> _queue = Channel.CreateUnbounded<ProxyJobItem>();
+        private readonly ConcurrentDictionary<string, byte> _activeSourcePaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly CancellationTokenSource _engineCts = new();
+        private readonly Task _workerTask;
+
+        private CancellationTokenSource? _activeJobCts;
+        private volatile bool _isPaused;
+        private volatile bool _isProcessingJob;
+        private ProxyDecoderCapabilities? _cachedCapabilities;
+
+        public event Action<ProxyJobItem>? JobEnqueued;
+        public event Action<ProxyJobItem>? JobCompleted;
+        public event Action<string>? LogMessage;
+
+        public bool IsPaused => _isPaused;
+        public bool IsBusy => _isProcessingJob || !_activeSourcePaths.IsEmpty;
+
+        public ProxyTranscodeEngine(MediaProbeService? probeService = null)
+        {
+            _probeService = probeService ?? new MediaProbeService();
+            _workerTask = Task.Run(() => WorkerLoopAsync(_engineCts.Token));
+        }
+
+        public static bool IsSupportedVideoFile(string filePath)
+        {
+            string ext = Path.GetExtension(filePath);
+            return NativeFfmpegExtensions.Contains(ext) || RawCameraExtensions.Contains(ext);
+        }
+
+        public ProxyDecoderCapabilities DetectCapabilities(bool forceRefresh = false)
+        {
+            if (_cachedCapabilities != null && !forceRefresh)
+                return _cachedCapabilities;
+
+            string ffmpeg = LocateExecutable("ffmpeg.exe", "ffmpeg") ?? string.Empty;
+            bool hasFfmpeg = !string.IsNullOrEmpty(ffmpeg);
+
+            string h264Gpu = string.Empty;
+            string hevcGpu = string.Empty;
+            string gpuSummary = hasFfmpeg ? "CPU (libx264)" : "ffmpeg not found";
+
+            if (hasFfmpeg)
+            {
+                string encoders = QueryFfmpegEncoders(ffmpeg);
+                if (encoders.Contains("h264_nvenc", StringComparison.OrdinalIgnoreCase))
+                {
+                    h264Gpu = "h264_nvenc";
+                    hevcGpu = encoders.Contains("hevc_nvenc", StringComparison.OrdinalIgnoreCase) ? "hevc_nvenc" : string.Empty;
+                    gpuSummary = "NVIDIA NVENC (GPU)";
+                }
+                else if (encoders.Contains("h264_qsv", StringComparison.OrdinalIgnoreCase))
+                {
+                    h264Gpu = "h264_qsv";
+                    hevcGpu = encoders.Contains("hevc_qsv", StringComparison.OrdinalIgnoreCase) ? "hevc_qsv" : string.Empty;
+                    gpuSummary = "Intel QuickSync (GPU)";
+                }
+                else if (encoders.Contains("h264_amf", StringComparison.OrdinalIgnoreCase))
+                {
+                    h264Gpu = "h264_amf";
+                    hevcGpu = encoders.Contains("hevc_amf", StringComparison.OrdinalIgnoreCase) ? "hevc_amf" : string.Empty;
+                    gpuSummary = "AMD AMF (GPU)";
+                }
+            }
+
+            string brawDll = LocateBlackmagicRawDll() ?? string.Empty;
+            string artCmd = LocateExecutable("art-cmd.exe", "art-cmd") ?? string.Empty;
+            string redline = LocateExecutable("REDline.exe", "REDline") ?? string.Empty;
+
+            _cachedCapabilities = new ProxyDecoderCapabilities
+            {
+                HasFfmpeg = hasFfmpeg,
+                FfmpegPath = ffmpeg,
+                PreferredH264GpuEncoder = h264Gpu,
+                PreferredHevcGpuEncoder = hevcGpu,
+                GpuSummary = gpuSummary,
+                HasBrawDll = !string.IsNullOrEmpty(brawDll),
+                BrawDllPath = brawDll,
+                HasArriArtCmd = !string.IsNullOrEmpty(artCmd),
+                ArriArtCmdPath = artCmd,
+                HasRedline = !string.IsNullOrEmpty(redline),
+                RedlinePath = redline
+            };
+            return _cachedCapabilities;
+        }
+
+        public void SetPaused(bool paused) => _isPaused = paused;
+
+        public void CancelCurrentJob()
+        {
+            try { _activeJobCts?.Cancel(); } catch { }
+        }
+
+        /// <summary>
+        /// Scans a watch folder (recursively, skipping \Proxy\ and hidden system/undo folders) and enqueues
+        /// any new or updated video clips that are not actively being written.
+        /// </summary>
+        public List<ProxyJobItem> ScanAndEnqueueWatchFolder(ProxyWatchFolder folder)
+        {
+            var enqueued = new List<ProxyJobItem>();
+            if (folder == null || string.IsNullOrWhiteSpace(folder.SourceFolderPath) || !Directory.Exists(folder.SourceFolderPath))
+                return enqueued;
+
+            string sourceRoot = Path.GetFullPath(folder.SourceFolderPath);
+            string? customRoot = folder.OutputMode == ProxyOutputLocationMode.DedicatedProxyRootMirrored &&
+                                 !string.IsNullOrWhiteSpace(folder.CustomOutputRoot)
+                ? Path.GetFullPath(folder.CustomOutputRoot)
+                : null;
+
+            foreach (string clipPath in EnumerateSourceVideoFiles(sourceRoot, customRoot))
+            {
+                var job = TryEnqueueClip(clipPath, folder, sourceRoot);
+                if (job != null) enqueued.Add(job);
+            }
+
+            folder.LastScanUtc = DateTime.UtcNow;
+            return enqueued;
+        }
+
+        /// <summary>
+        /// Enqueues a single clip or all clips inside a dropped folder using the provided settings snapshot.
+        /// </summary>
+        public List<ProxyJobItem> EnqueuePaths(IEnumerable<string> paths, ProxyWatchFolder settingsTemplate)
+        {
+            var enqueued = new List<ProxyJobItem>();
+            foreach (var rawPath in paths)
+            {
+                if (string.IsNullOrWhiteSpace(rawPath)) continue;
+                if (File.Exists(rawPath))
+                {
+                    string root = Path.GetDirectoryName(Path.GetFullPath(rawPath)) ?? string.Empty;
+                    var job = TryEnqueueClip(rawPath, settingsTemplate, root);
+                    if (job != null) enqueued.Add(job);
+                }
+                else if (Directory.Exists(rawPath))
+                {
+                    string root = Path.GetFullPath(rawPath);
+                    string? customRoot = settingsTemplate.OutputMode == ProxyOutputLocationMode.DedicatedProxyRootMirrored &&
+                                         !string.IsNullOrWhiteSpace(settingsTemplate.CustomOutputRoot)
+                        ? Path.GetFullPath(settingsTemplate.CustomOutputRoot)
+                        : null;
+
+                    foreach (var clip in EnumerateSourceVideoFiles(root, customRoot))
+                    {
+                        var job = TryEnqueueClip(clip, settingsTemplate, root);
+                        if (job != null) enqueued.Add(job);
+                    }
+                }
+            }
+            return enqueued;
+        }
+
+        public ProxyJobItem? TryEnqueueClip(string sourceClipPath, ProxyWatchFolder settings, string? sourceRootOverride = null)
+        {
+            if (string.IsNullOrWhiteSpace(sourceClipPath) || !File.Exists(sourceClipPath))
+                return null;
+
+            if (!IsSupportedVideoFile(sourceClipPath))
+                return null;
+
+            string fullSource = Path.GetFullPath(sourceClipPath);
+            string outputPath = settings.ResolveProxyOutputPath(fullSource, sourceRootOverride);
+
+            // Smart Skip: already has an up-to-date, non-empty proxy
+            if (IsProxyUpToDate(fullSource, outputPath))
+                return null;
+
+            // Active-Write Safety: never transcode a clip still being copied or offloaded
+            if (MultiFolderSyncEngine.IsFileActivelyBeingWritten(fullSource))
+            {
+                LogMessage?.Invoke($"[Proxy] Deferred '{Path.GetFileName(fullSource)}' — file is still being written.");
+                return null;
+            }
+
+            // Avoid duplicate queue entries for the same source file
+            if (!_activeSourcePaths.TryAdd(fullSource, 0))
+                return null;
+
+            var snapshot = CloneSettings(settings);
+            var job = new ProxyJobItem
+            {
+                WatchFolderId = settings.Id,
+                WatchFolderName = string.IsNullOrWhiteSpace(settings.Name) ? "Manual" : settings.Name,
+                SourcePath = fullSource,
+                OutputPath = outputPath,
+                SettingsSnapshot = snapshot,
+                Status = ProxyJobStatus.Queued,
+                StatusDetail = "Queued"
+            };
+
+            _queue.Writer.TryWrite(job);
+            JobEnqueued?.Invoke(job);
+            return job;
+        }
+
+        public static bool IsProxyUpToDate(string sourceClipPath, string proxyOutputPath)
+        {
+            try
+            {
+                if (!File.Exists(proxyOutputPath)) return false;
+                var proxyInfo = new FileInfo(proxyOutputPath);
+                if (proxyInfo.Length == 0) return false;
+                var srcInfo = new FileInfo(sourceClipPath);
+                return proxyInfo.LastWriteTimeUtc >= srcInfo.LastWriteTimeUtc;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Collects all generated proxies belonging to a Watch Folder into a clean delivery folder,
+        /// preserving relative subfolder structure (just like Blackmagic Proxy Generator's "Extract Proxies").
+        /// </summary>
+        public async Task<(int Copied, long TotalBytes)> ExtractProxiesAsync(
+            ProxyWatchFolder folder,
+            string destinationRoot,
+            CancellationToken ct = default)
+        {
+            if (folder == null || string.IsNullOrWhiteSpace(destinationRoot))
+                return (0, 0);
+
+            string destFull = Path.GetFullPath(destinationRoot);
+            Directory.CreateDirectory(destFull);
+
+            var proxyFiles = FindExistingProxiesForWatchFolder(folder);
+            int copied = 0;
+            long totalBytes = 0;
+
+            string baseRoot = folder.OutputMode == ProxyOutputLocationMode.DedicatedProxyRootMirrored &&
+                              !string.IsNullOrWhiteSpace(folder.CustomOutputRoot)
+                ? Path.GetFullPath(folder.CustomOutputRoot)
+                : Path.GetFullPath(folder.SourceFolderPath);
+
+            foreach (var proxyFile in proxyFiles)
+            {
+                ct.ThrowIfCancellationRequested();
+                string rel = Path.GetRelativePath(baseRoot, proxyFile);
+                string target = Path.Combine(destFull, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+
+                await using var src = new FileStream(proxyFile, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, useAsync: true);
+                await using var dst = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, useAsync: true);
+                await src.CopyToAsync(dst, ct);
+
+                copied++;
+                totalBytes += src.Length;
+            }
+
+            return (copied, totalBytes);
+        }
+
+        /// <summary>
+        /// Safely deletes generated proxies for a Watch Folder without ever touching camera originals.
+        /// </summary>
+        public int DeleteProxies(ProxyWatchFolder folder)
+        {
+            if (folder == null) return 0;
+            var proxyFiles = FindExistingProxiesForWatchFolder(folder);
+            int deleted = 0;
+
+            foreach (var pf in proxyFiles)
+            {
+                try
+                {
+                    File.Delete(pf);
+                    deleted++;
+
+                    // Remove now-empty \Proxy\ subfolder if applicable
+                    string? parent = Path.GetDirectoryName(pf);
+                    if (!string.IsNullOrEmpty(parent) &&
+                        string.Equals(Path.GetFileName(parent), "Proxy", StringComparison.OrdinalIgnoreCase) &&
+                        Directory.Exists(parent) &&
+                        !Directory.EnumerateFileSystemEntries(parent).Any())
+                    {
+                        Directory.Delete(parent);
+                    }
+                }
+                catch { }
+            }
+
+            return deleted;
+        }
+
+        public List<string> FindExistingProxiesForWatchFolder(ProxyWatchFolder folder)
+        {
+            var results = new List<string>();
+            if (folder == null) return results;
+
+            if (folder.OutputMode == ProxyOutputLocationMode.DedicatedProxyRootMirrored)
+            {
+                if (string.IsNullOrWhiteSpace(folder.CustomOutputRoot) || !Directory.Exists(folder.CustomOutputRoot))
+                    return results;
+
+                foreach (var file in SafeEnumerateFiles(Path.GetFullPath(folder.CustomOutputRoot)))
+                {
+                    string ext = Path.GetExtension(file);
+                    if (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
+                        ext.Equals(".mov", StringComparison.OrdinalIgnoreCase) ||
+                        ext.Equals(".mxf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        results.Add(file);
+                    }
+                }
+                return results;
+            }
+
+            // Beside Originals: only collect files strictly inside a "Proxy" subfolder
+            if (string.IsNullOrWhiteSpace(folder.SourceFolderPath) || !Directory.Exists(folder.SourceFolderPath))
+                return results;
+
+            foreach (var file in SafeEnumerateFiles(Path.GetFullPath(folder.SourceFolderPath)))
+            {
+                string? parentName = Path.GetFileName(Path.GetDirectoryName(file));
+                if (string.Equals(parentName, "Proxy", StringComparison.OrdinalIgnoreCase))
+                {
+                    results.Add(file);
+                }
+            }
+            return results;
+        }
+
+        private async Task WorkerLoopAsync(CancellationToken engineToken)
+        {
+            try
+            {
+                await foreach (var job in _queue.Reader.ReadAllAsync(engineToken))
+                {
+                    while (_isPaused && !engineToken.IsCancellationRequested)
+                    {
+                        await Task.Delay(250, engineToken);
+                    }
+
+                    _isProcessingJob = true;
+                    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(engineToken);
+                    _activeJobCts = linkedCts;
+
+                    try
+                    {
+                        await ProcessSingleJobAsync(job, linkedCts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        job.Status = ProxyJobStatus.Cancelled;
+                        job.StatusDetail = "Cancelled";
+                    }
+                    catch (Exception ex)
+                    {
+                        job.Status = ProxyJobStatus.Failed;
+                        job.StatusDetail = ex.Message;
+                        LogMessage?.Invoke($"[Proxy] Failed '{job.SourceFileName}': {ex.Message}");
+                    }
+                    finally
+                    {
+                        _activeJobCts = null;
+                        _isProcessingJob = false;
+                        _activeSourcePaths.TryRemove(job.SourcePath, out _);
+                        JobCompleted?.Invoke(job);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal shutdown
+            }
+        }
+
+        private async Task ProcessSingleJobAsync(ProxyJobItem job, CancellationToken ct)
+        {
+            if (!File.Exists(job.SourcePath))
+            {
+                job.Status = ProxyJobStatus.Failed;
+                job.StatusDetail = "Source file no longer exists";
+                return;
+            }
+
+            // Re-check Active-Write right before starting
+            if (MultiFolderSyncEngine.IsFileActivelyBeingWritten(job.SourcePath))
+            {
+                job.Status = ProxyJobStatus.Skipped;
+                job.StatusDetail = "Skipped (still being written)";
+                return;
+            }
+
+            // Re-check Smart Skip
+            if (IsProxyUpToDate(job.SourcePath, job.OutputPath))
+            {
+                job.Status = ProxyJobStatus.Skipped;
+                job.StatusDetail = "Already up to date";
+                job.ProgressPercent = 100;
+                return;
+            }
+
+            var caps = DetectCapabilities();
+            string ext = Path.GetExtension(job.SourcePath);
+
+            if (ext.Equals(".braw", StringComparison.OrdinalIgnoreCase))
+            {
+                job.Status = ProxyJobStatus.Failed;
+                job.StatusDetail = caps.HasBrawDll
+                    ? "BRAW SDK header bridge pending — BlackmagicRawAPI.dll detected"
+                    : "BlackmagicRawAPI.dll not found (install DaVinci Resolve or Blackmagic RAW Player)";
+                return;
+            }
+
+            if (ext.Equals(".ari", StringComparison.OrdinalIgnoreCase) || ext.Equals(".arx", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!caps.HasArriArtCmd)
+                {
+                    job.Status = ProxyJobStatus.Failed;
+                    job.StatusDetail = "ARRI Reference Tool (art-cmd) not installed";
+                    return;
+                }
+            }
+
+            if (ext.Equals(".r3d", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!caps.HasRedline)
+                {
+                    job.Status = ProxyJobStatus.Failed;
+                    job.StatusDetail = "REDline CLI not installed";
+                    return;
+                }
+            }
+
+            if (!caps.HasFfmpeg)
+            {
+                job.Status = ProxyJobStatus.Failed;
+                job.StatusDetail = "ffmpeg not found in PATH";
+                return;
+            }
+
+            job.Status = ProxyJobStatus.Transcoding;
+            job.StatusDetail = "Probing metadata...";
+            job.ProgressPercent = 0;
+
+            var meta = _probeService.ProbeVideoMetadata(job.SourcePath);
+            double durationSec = meta?.DurationSeconds ?? 0;
+            string startTimecode = !string.IsNullOrWhiteSpace(meta?.TimeCode) && meta.TimeCode != "00:00:00:00"
+                ? meta.TimeCode
+                : string.Empty;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(job.OutputPath)!);
+            string tempOut = job.OutputPath + ".fr_proxy_tmp" + Path.GetExtension(job.OutputPath);
+
+            // Try GPU encoder first if requested & available; fall back to CPU automatically if GPU fails
+            bool useGpu = job.SettingsSnapshot.UseHardwareAcceleration &&
+                          ((job.SettingsSnapshot.CodecPreset == ProxyCodecPreset.H264Editorial && !string.IsNullOrEmpty(caps.PreferredH264GpuEncoder)) ||
+                           (job.SettingsSnapshot.CodecPreset == ProxyCodecPreset.H265Compact && !string.IsNullOrEmpty(caps.PreferredHevcGpuEncoder)));
+
+            (bool ok, string err, string encoderUsed) result;
+            if (useGpu)
+            {
+                result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: true, ct);
+                if (!result.ok && !ct.IsCancellationRequested)
+                {
+                    LogMessage?.Invoke($"[Proxy] GPU encode ({result.encoderUsed}) failed on '{job.SourceFileName}', retrying on CPU...");
+                    try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
+                    result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: false, ct);
+                }
+            }
+            else
+            {
+                result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: false, ct);
+            }
+
+            if (ct.IsCancellationRequested)
+            {
+                try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
+                job.Status = ProxyJobStatus.Cancelled;
+                job.StatusDetail = "Cancelled";
+                return;
+            }
+
+            if (!result.ok || !File.Exists(tempOut) || new FileInfo(tempOut).Length == 0)
+            {
+                try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
+                job.Status = ProxyJobStatus.Failed;
+                job.StatusDetail = string.IsNullOrWhiteSpace(result.err) ? "ffmpeg exited with error" : result.err;
+                return;
+            }
+
+            File.Move(tempOut, job.OutputPath, overwrite: true);
+            var outInfo = new FileInfo(job.OutputPath);
+            job.OutputSizeBytes = outInfo.Length;
+            job.EncoderUsed = result.encoderUsed;
+            job.ProgressPercent = 100;
+            job.CompletedUtc = DateTime.UtcNow;
+            job.Status = ProxyJobStatus.Completed;
+            job.StatusDetail = $"Done ({FormatBytes(outInfo.Length)} • {result.encoderUsed})";
+            LogMessage?.Invoke($"[Proxy] Completed '{job.OutputFileName}' via {result.encoderUsed} ({FormatBytes(outInfo.Length)})");
+        }
+
+        private async Task<(bool Ok, string Error, string EncoderUsed)> RunFfmpegTranscodeAsync(
+            ProxyDecoderCapabilities caps,
+            ProxyJobItem job,
+            string tempOutputPath,
+            double durationSec,
+            string startTimecode,
+            bool allowGpu,
+            CancellationToken ct)
+        {
+            var settings = job.SettingsSnapshot;
+            string encoder = ResolveVideoEncoder(caps, settings.CodecPreset, allowGpu);
+            job.EncoderUsed = encoder;
+            job.StatusDetail = $"Encoding ({encoder})...";
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = caps.FfmpegPath,
+                WorkingDirectory = Path.GetTempPath(), // Velopack safety: never lock app current\ folder
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            psi.ArgumentList.Add("-y");
+            psi.ArgumentList.Add("-nostdin");
+            psi.ArgumentList.Add("-v");
+            psi.ArgumentList.Add("error");
+            psi.ArgumentList.Add("-progress");
+            psi.ArgumentList.Add("pipe:1");
+            psi.ArgumentList.Add("-i");
+            psi.ArgumentList.Add(job.SourcePath);
+
+            // Map primary video + all audio streams (skip data/subtitle streams that break MP4 muxing)
+            psi.ArgumentList.Add("-map");
+            psi.ArgumentList.Add("0:v:0");
+            psi.ArgumentList.Add("-map");
+            psi.ArgumentList.Add("0:a?");
+
+            // Build video filter chain: scale -> optional .cube LUT -> optional burn-ins -> pixel format
+            string vf = BuildVideoFilterChain(settings, job.SourceFileName, startTimecode);
+            if (!string.IsNullOrWhiteSpace(vf))
+            {
+                psi.ArgumentList.Add("-vf");
+                psi.ArgumentList.Add(vf);
+            }
+
+            // Video codec & bitrate parameters
+            int bitrate = Math.Clamp(settings.BitrateMbps, 1, 100);
+            psi.ArgumentList.Add("-c:v");
+            psi.ArgumentList.Add(encoder);
+
+            switch (settings.CodecPreset)
+            {
+                case ProxyCodecPreset.H264Editorial:
+                    psi.ArgumentList.Add("-b:v");
+                    psi.ArgumentList.Add($"{bitrate}M");
+                    psi.ArgumentList.Add("-maxrate");
+                    psi.ArgumentList.Add($"{bitrate * 2}M");
+                    psi.ArgumentList.Add("-bufsize");
+                    psi.ArgumentList.Add($"{bitrate * 2}M");
+                    psi.ArgumentList.Add("-pix_fmt");
+                    psi.ArgumentList.Add("yuv420p");
+                    if (encoder == "libx264")
+                    {
+                        psi.ArgumentList.Add("-preset");
+                        psi.ArgumentList.Add("veryfast");
+                    }
+                    else if (encoder == "h264_nvenc")
+                    {
+                        psi.ArgumentList.Add("-preset");
+                        psi.ArgumentList.Add("p4");
+                    }
+                    psi.ArgumentList.Add("-c:a");
+                    psi.ArgumentList.Add("aac");
+                    psi.ArgumentList.Add("-b:a");
+                    psi.ArgumentList.Add("192k");
+                    psi.ArgumentList.Add("-movflags");
+                    psi.ArgumentList.Add("+faststart");
+                    break;
+
+                case ProxyCodecPreset.H265Compact:
+                    psi.ArgumentList.Add("-b:v");
+                    psi.ArgumentList.Add($"{bitrate}M");
+                    psi.ArgumentList.Add("-pix_fmt");
+                    psi.ArgumentList.Add("yuv420p");
+                    psi.ArgumentList.Add("-tag:v");
+                    psi.ArgumentList.Add("hvc1");
+                    if (encoder == "libx265")
+                    {
+                        psi.ArgumentList.Add("-preset");
+                        psi.ArgumentList.Add("veryfast");
+                    }
+                    psi.ArgumentList.Add("-c:a");
+                    psi.ArgumentList.Add("aac");
+                    psi.ArgumentList.Add("-b:a");
+                    psi.ArgumentList.Add("160k");
+                    psi.ArgumentList.Add("-movflags");
+                    psi.ArgumentList.Add("+faststart");
+                    break;
+
+                case ProxyCodecPreset.ProRes422Proxy:
+                    psi.ArgumentList.Add("-profile:v");
+                    psi.ArgumentList.Add("0"); // ProRes 422 Proxy
+                    psi.ArgumentList.Add("-vendor");
+                    psi.ArgumentList.Add("apl0");
+                    psi.ArgumentList.Add("-pix_fmt");
+                    psi.ArgumentList.Add("yuv422p10le");
+                    psi.ArgumentList.Add("-c:a");
+                    psi.ArgumentList.Add("pcm_s16le");
+                    break;
+
+                case ProxyCodecPreset.DnxhrLb:
+                    psi.ArgumentList.Add("-profile:v");
+                    psi.ArgumentList.Add("dnxhr_lb");
+                    psi.ArgumentList.Add("-pix_fmt");
+                    psi.ArgumentList.Add("yuv422p");
+                    psi.ArgumentList.Add("-c:a");
+                    psi.ArgumentList.Add("pcm_s16le");
+                    break;
+            }
+
+            if (!string.IsNullOrWhiteSpace(startTimecode))
+            {
+                psi.ArgumentList.Add("-timecode");
+                psi.ArgumentList.Add(startTimecode);
+            }
+
+            psi.ArgumentList.Add(tempOutputPath);
+
+            using var proc = Process.Start(psi);
+            if (proc == null)
+                return (false, "Could not launch ffmpeg process", encoder);
+
+            var stderrBuffer = new List<string>();
+            proc.ErrorDataReceived += (_, e) =>
+            {
+                if (!string.IsNullOrWhiteSpace(e.Data) && stderrBuffer.Count < 12)
+                    stderrBuffer.Add(e.Data.Trim());
+            };
+            proc.BeginErrorReadLine();
+
+            using var reg = ct.Register(() =>
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+            });
+
+            // Parse -progress pipe:1 key=value lines
+            while (await proc.StandardOutput.ReadLineAsync(ct) is { } line)
+            {
+
+                if (line.StartsWith("fps=", StringComparison.OrdinalIgnoreCase) &&
+                    double.TryParse(line.AsSpan(4), NumberStyles.Float, CultureInfo.InvariantCulture, out double fps))
+                {
+                    job.CurrentFps = fps;
+                }
+                else if (durationSec > 0.05 &&
+                         line.StartsWith("out_time_us=", StringComparison.OrdinalIgnoreCase) &&
+                         long.TryParse(line.AsSpan(12), NumberStyles.Integer, CultureInfo.InvariantCulture, out long us) &&
+                         us >= 0)
+                {
+                    double pct = (us / 1_000_000.0) / durationSec * 100.0;
+                    job.ProgressPercent = Math.Min(99.5, pct);
+                }
+            }
+
+            await proc.WaitForExitAsync(ct);
+            bool ok = proc.ExitCode == 0;
+            string err = stderrBuffer.Count > 0 ? string.Join(" | ", stderrBuffer) : string.Empty;
+            return (ok, err, encoder);
+        }
+
+        private static string ResolveVideoEncoder(ProxyDecoderCapabilities caps, ProxyCodecPreset preset, bool allowGpu) => preset switch
+        {
+            ProxyCodecPreset.H264Editorial => (allowGpu && !string.IsNullOrEmpty(caps.PreferredH264GpuEncoder))
+                ? caps.PreferredH264GpuEncoder
+                : "libx264",
+            ProxyCodecPreset.H265Compact => (allowGpu && !string.IsNullOrEmpty(caps.PreferredHevcGpuEncoder))
+                ? caps.PreferredHevcGpuEncoder
+                : "libx265",
+            ProxyCodecPreset.ProRes422Proxy => "prores_ks",
+            ProxyCodecPreset.DnxhrLb => "dnxhd",
+            _ => "libx264"
+        };
+
+        private static string BuildVideoFilterChain(ProxyWatchFolder settings, string clipName, string startTimecode)
+        {
+            var filters = new List<string>();
+
+            // 1. Resolution scale (preserve aspect ratio, guarantee even dimensions for H.264/HEVC/ProRes)
+            string scaleFilter = settings.ResolutionMode switch
+            {
+                ProxyResolutionMode.HD1080p => "scale='min(1920,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                ProxyResolutionMode.HD720p => "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                ProxyResolutionMode.HalfSource => "scale=trunc(iw/4)*2:trunc(ih/4)*2",
+                ProxyResolutionMode.QuarterSource => "scale=trunc(iw/8)*2:trunc(ih/8)*2",
+                _ => "scale='min(1920,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2"
+            };
+            filters.Add(scaleFilter);
+
+            // 2. Optional .cube 3D LUT
+            if (!string.IsNullOrWhiteSpace(settings.LutCubePath) && File.Exists(settings.LutCubePath))
+            {
+                string escapedLut = EscapeFfmpegFilterPath(settings.LutCubePath);
+                filters.Add($"lut3d=file='{escapedLut}'");
+            }
+
+            // 3. Optional Clip Name / Timecode Burn-In
+            string fontPath = FindSystemMonospaceFont();
+            if (!string.IsNullOrEmpty(fontPath))
+            {
+                string escapedFont = EscapeFfmpegFilterPath(fontPath);
+                if (settings.BurnInClipName)
+                {
+                    string safeClip = EscapeFfmpegDrawtext(clipName);
+                    filters.Add($"drawtext=fontfile='{escapedFont}':text='{safeClip}':x=24:y=20:fontsize=22:fontcolor=white@0.85:box=1:boxcolor=black@0.45:boxborderw=6");
+                }
+                if (settings.BurnInTimecode)
+                {
+                    string tc = !string.IsNullOrWhiteSpace(startTimecode) ? startTimecode : "00:00:00:00";
+                    string escapedTc = tc.Replace(":", "\\:");
+                    filters.Add($"drawtext=fontfile='{escapedFont}':timecode='{escapedTc}':rate=25:x=(w-tw)/2:y=h-th-24:fontsize=26:fontcolor=white@0.9:box=1:boxcolor=black@0.5:boxborderw=6");
+                }
+            }
+
+            return string.Join(",", filters);
+        }
+
+        private static string EscapeFfmpegFilterPath(string path)
+            => path.Replace("\\", "/").Replace(":", "\\:").Replace("'", "\\'");
+
+        private static string EscapeFfmpegDrawtext(string text)
+            => text.Replace("\\", "\\\\").Replace(":", "\\:").Replace("'", "\\'");
+
+        private static string FindSystemMonospaceFont()
+        {
+            string[] candidates =
+            {
+                @"C:\Windows\Fonts\consola.ttf",
+                @"C:\Windows\Fonts\arial.ttf",
+                @"C:\Windows\Fonts\segoeui.ttf"
+            };
+            return candidates.FirstOrDefault(File.Exists) ?? string.Empty;
+        }
+
+        private static IEnumerable<string> EnumerateSourceVideoFiles(string rootDir, string? excludedOutputRoot)
+        {
+            var stack = new Stack<string>();
+            stack.Push(rootDir);
+
+            while (stack.Count > 0)
+            {
+                string current = stack.Pop();
+                if (!string.IsNullOrEmpty(excludedOutputRoot) &&
+                    current.StartsWith(excludedOutputRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string dirName = Path.GetFileName(current);
+                if (!string.Equals(current, rootDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.Equals(dirName, "Proxy", StringComparison.OrdinalIgnoreCase) ||
+                        dirName.StartsWith(".filmrausch", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(dirName, "System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(dirName, "$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+
+                IEnumerable<string> files;
+                try { files = Directory.EnumerateFiles(current); } catch { continue; }
+                foreach (var f in files)
+                {
+                    if (f.Contains(".fr_proxy_tmp", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (IsSupportedVideoFile(f)) yield return f;
+                }
+
+                IEnumerable<string> subdirs;
+                try { subdirs = Directory.EnumerateDirectories(current); } catch { continue; }
+                foreach (var sub in subdirs) stack.Push(sub);
+            }
+        }
+
+        private static IEnumerable<string> SafeEnumerateFiles(string rootDir)
+        {
+            var stack = new Stack<string>();
+            stack.Push(rootDir);
+            while (stack.Count > 0)
+            {
+                string cur = stack.Pop();
+                IEnumerable<string> files;
+                try { files = Directory.EnumerateFiles(cur); } catch { continue; }
+                foreach (var f in files) yield return f;
+
+                IEnumerable<string> dirs;
+                try { dirs = Directory.EnumerateDirectories(cur); } catch { continue; }
+                foreach (var d in dirs) stack.Push(d);
+            }
+        }
+
+        private static ProxyWatchFolder CloneSettings(ProxyWatchFolder src) => new()
+        {
+            Id = src.Id,
+            Name = src.Name,
+            ProjectId = src.ProjectId,
+            SourceFolderPath = src.SourceFolderPath,
+            OutputMode = src.OutputMode,
+            CustomOutputRoot = src.CustomOutputRoot,
+            IncludeProxySubfolderInMirror = src.IncludeProxySubfolderInMirror,
+            CodecPreset = src.CodecPreset,
+            ResolutionMode = src.ResolutionMode,
+            BitrateMbps = src.BitrateMbps,
+            UseHardwareAcceleration = src.UseHardwareAcceleration,
+            LutCubePath = src.LutCubePath,
+            BurnInTimecode = src.BurnInTimecode,
+            BurnInClipName = src.BurnInClipName,
+            AutoWatch = src.AutoWatch,
+            AutoQueueToCloudDelivery = src.AutoQueueToCloudDelivery
+        };
+
+        private static string QueryFfmpegEncoders(string ffmpegPath)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = ffmpegPath,
+                    WorkingDirectory = Path.GetTempPath(),
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("-hide_banner");
+                psi.ArgumentList.Add("-encoders");
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return string.Empty;
+                proc.BeginErrorReadLine();
+                string output = proc.StandardOutput.ReadToEnd();
+                if (!proc.WaitForExit(5000))
+                {
+                    try { proc.Kill(); } catch { }
+                    return string.Empty;
+                }
+                return output;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private static string? LocateBlackmagicRawDll()
+        {
+            string[] candidates =
+            {
+                Path.Combine(AppContext.BaseDirectory, "BlackmagicRawAPI.dll"),
+                @"C:\Program Files\Blackmagic Design\DaVinci Resolve\BlackmagicRawAPI.dll",
+                @"C:\Program Files\Blackmagic Design\Blackmagic RAW\Blackmagic RAW Player\BlackmagicRawAPI.dll",
+                @"C:\Program Files\Blackmagic Design\Blackmagic RAW\Blackmagic RAW SDK\Win\Libraries\BlackmagicRawAPI.dll"
+            };
+            return candidates.FirstOrDefault(File.Exists);
+        }
+
+        private static string? LocateExecutable(params string[] names)
+        {
+            foreach (var name in names)
+            {
+                string local = Path.Combine(AppContext.BaseDirectory, name);
+                if (File.Exists(local)) return local;
+            }
+
+            string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+            foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                foreach (var name in names)
+                {
+                    try
+                    {
+                        string candidate = Path.Combine(dir.Trim(), name);
+                        if (File.Exists(candidate)) return candidate;
+                    }
+                    catch { }
+                }
+            }
+            return null;
+        }
+
+        private static string FormatBytes(long bytes)
+        {
+            if (bytes >= 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024 * 1024):F2} GB";
+            if (bytes >= 1024L * 1024) return $"{bytes / (1024.0 * 1024):F1} MB";
+            if (bytes >= 1024L) return $"{bytes / 1024.0:F0} KB";
+            return $"{bytes} B";
+        }
+
+        public void Dispose()
+        {
+            try { _queue.Writer.TryComplete(); } catch { }
+            try { _activeJobCts?.Cancel(); } catch { }
+            try { _engineCts.Cancel(); } catch { }
+            try { _workerTask.Wait(1500); } catch { }
+            _engineCts.Dispose();
+        }
+    }
+}

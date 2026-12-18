@@ -287,7 +287,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _exitConfirmDetails = string.Empty;
 
         public bool HasAnyRunningOrQueuedWork
-            => HasActiveTransfer || CurrentJob != null || PipelineQueue.Count > 0 || _cloudActiveCts != null;
+            => HasActiveTransfer || CurrentJob != null || PipelineQueue.Count > 0 || _cloudActiveCts != null || _proxyEngine.IsBusy;
 
         public void PromptExitDuringTransfer()
         {
@@ -298,6 +298,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 activeParts.Add($"{PipelineQueue.Count} queued job(s) waiting");
             if (_cloudActiveCts != null)
                 activeParts.Add("Cloud upload currently running");
+            if (_proxyEngine.IsBusy)
+                activeParts.Add("Proxy transcoding currently running");
 
             string detail = activeParts.Count > 0
                 ? string.Join("  •  ", activeParts)
@@ -326,6 +328,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             HasExitConfirmOverlay = false;
             try { _activeTransferCts?.Cancel(); } catch { }
             try { _cloudActiveCts?.Cancel(); } catch { }
+            try { _proxyEngine.CancelCurrentJob(); } catch { }
             await Task.Delay(300);
             RequestForceExitApplication?.Invoke();
         }
@@ -741,6 +744,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             LoadSavedProfiles();
             LoadSavedOffloadPresets();
             LoadCloudDeliveryState();
+            InitializeProxyGenerator();
             RemapSavedProfilesToActiveVolumes();
             RebuildFilteredProfileLists();
             ReloadTransferHistory();
@@ -986,6 +990,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             RebuildFilteredProfileLists();
             RebuildOffloadPresetsList();
             RebuildCloudTargetsList();
+            RefreshVisibleProxyWatchFolders();
             ReloadTransferHistory();
             UpdateOffloadPreview();
         }
@@ -1367,6 +1372,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             IsProfilesViewVisible = (page == "Profiles");
             IsReportsViewVisible = (page == "Reports");
             IsCloudViewVisible = (page == "Cloud");
+            IsProxyViewVisible = (page == "Proxy");
         }
 
         [RelayCommand]
@@ -3878,6 +3884,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _activeTransferCts?.Cancel();
             _cloudActiveCts?.Cancel();
             _cloudEngine.Dispose();
+            DisposeProxyGenerator();
             _watchdogManager.Dispose();
         }
 

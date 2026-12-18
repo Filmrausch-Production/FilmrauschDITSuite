@@ -154,6 +154,10 @@ namespace FilmrauschDITSuite.Core.Engine
         public void SaveCloudQueue(List<CloudUploadItem> items) => SaveJson("CloudQueue.json", items);
         public List<CloudUploadItem> LoadCloudQueue() => LoadJson<List<CloudUploadItem>>("CloudQueue.json") ?? new List<CloudUploadItem>();
 
+        // --- PROXY GENERATOR WATCH FOLDERS ---
+        public void SaveProxyWatchFolders(List<ProxyWatchFolder> folders) => SaveJson("ProxyWatchFolders.json", folders);
+        public List<ProxyWatchFolder> LoadProxyWatchFolders() => LoadJson<List<ProxyWatchFolder>>("ProxyWatchFolders.json") ?? new List<ProxyWatchFolder>();
+
         // --- PERSISTENT TRANSFER HISTORY LEDGER (FOR REPORTS & DAILY PDF EXPORTS) ---
         private string GetHistoryDirectory()
         {
