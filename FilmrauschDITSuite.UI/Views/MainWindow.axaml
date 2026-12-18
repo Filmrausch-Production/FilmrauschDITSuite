@@ -464,7 +464,7 @@
 														<Border Grid.Column="0" Background="#DFCA9B" CornerRadius="5,0,0,5"/>
 														<StackPanel Grid.Column="1" Spacing="2" Margin="10,7">
 															<Grid ColumnDefinitions="*, Auto">
-																<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
+																<TextBlock Grid.Column="0" Text="{Binding DisplayNameWithScope}" FontSize="11.5" FontWeight="SemiBold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
 																<TextBlock Grid.Column="1" Text="{Binding ProviderBadge}" FontSize="9" FontWeight="Bold" Foreground="#9EC3E8" Margin="6,0,0,0"/>
 															</Grid>
 															<TextBlock Text="{Binding EndpointSummary}" FontSize="9.5" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>

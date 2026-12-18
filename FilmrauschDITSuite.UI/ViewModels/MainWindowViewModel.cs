@@ -4327,7 +4327,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         private void RebuildCloudTargetsList()
         {
-            string? activeId = ActiveProject?.ProjectId;
+            // Strict Project Isolation (Option A):
+            // - Real project active: show that project's targets + [GLOBAL] targets
+            // - No Project active: show ONLY [GLOBAL] targets (never leak private project targets!)
+            string? activeId = HasRealActiveProject ? ActiveProject?.ProjectId : null;
             CloudTargets.Clear();
             foreach (var t in _allCloudTargets)
             {

@@ -147,7 +147,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 OffloadAutoProxyCloudTargetChoices.Add(new OffloadProxyTargetOption
                 {
                     RootPath = t.TargetId,
-                    DisplayLabel = $"{t.Name}  —  {t.EndpointSummary}",
+                    DisplayLabel = $"{t.DisplayNameWithScope}  —  {t.EndpointSummary}",
                     IsSelected = isChecked
                 });
             }
@@ -1029,13 +1029,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ? new HashSet<string>(preselectedIds, StringComparer.OrdinalIgnoreCase)
                 : null;
             SyncCloudTargetChoices.Clear();
-            foreach (var ct in _allCloudTargets)
+            foreach (var ct in CloudTargets)
             {
                 bool isChecked = selectedSet == null || selectedSet.Count == 0 || selectedSet.Contains(ct.TargetId);
                 SyncCloudTargetChoices.Add(new OffloadProxyTargetOption
                 {
                     RootPath = ct.TargetId,
-                    DisplayLabel = $"{ct.Name}  ({ct.ProviderBadge})",
+                    DisplayLabel = $"{ct.DisplayNameWithScope}  ({ct.ProviderBadge})",
                     IsSelected = isChecked
                 });
             }
@@ -1197,6 +1197,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 var allowedIds = profile.AutoCloudTargetIds;
                 var enabledTargets = _allCloudTargets
                     .Where(t => t.IsEnabled &&
+                                (t.IsGlobal || (!string.IsNullOrEmpty(profile.ProjectId) &&
+                                                string.Equals(t.ProjectId, profile.ProjectId, StringComparison.OrdinalIgnoreCase))) &&
                                 (allowedIds == null || allowedIds.Count == 0 ||
                                  allowedIds.Any(id => string.Equals(id, t.TargetId, StringComparison.OrdinalIgnoreCase))))
                     .ToList();

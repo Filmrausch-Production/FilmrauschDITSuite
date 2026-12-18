@@ -115,6 +115,7 @@ namespace FilmrauschDITSuite.Core.Models
         public bool IsEnabled { get => _isEnabled; set => SetField(ref _isEnabled, value); }
 
         [JsonIgnore] public bool IsGlobal => string.IsNullOrWhiteSpace(ProjectId);
+        [JsonIgnore] public string DisplayNameWithScope => IsGlobal ? $"[GLOBAL] {Name}" : Name;
 
         [JsonIgnore]
         public string ProviderBadge => ProviderType switch
