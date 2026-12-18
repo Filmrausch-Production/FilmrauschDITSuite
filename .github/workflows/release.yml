@@ -44,7 +44,7 @@ jobs:
         shell: pwsh
         run: dotnet build -c Release -p:Version=${{ steps.ver.outputs.version }}
 
-      - name: Run Automated Verification Suite (20/20 Quality Gate)
+      - name: Run Automated Verification Suite (22/22 Quality Gate)
         shell: pwsh
         run: dotnet run --project FilmrauschDITSuite.TestRunner -c Release --no-build -- --ci
 

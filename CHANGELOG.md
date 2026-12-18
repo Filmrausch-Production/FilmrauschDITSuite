@@ -3,6 +3,15 @@
 All notable changes to Filmrausch DIT Suite are documented in this file.
 GitHub Actions automatically publishes the matching version section into the GitHub Release notes, which are shown inside the in-app Update Window before downloading or installing.
 
+## [v1.1.1] - 2026-12-18
+### Added
+- **Standalone ASC-MHL v2.0 Seal Verifier**: Cryptographically verify any backup drive or shuttle folder against its `ascmhl/` chain (`xxh3`, `xxh64`, `xxh128`, `sha256`, `sha1`, `md5`), catching 1-byte corruption, missing files, and unlisted extra files — accessible via **`✓ Verify ASC-MHL`** in **Reports & History** or right-clicking any folder in the Hardware Bay, with automatic logbook recording.
+- **Multi-Peer `✓ Verify & Seal` for Sync Profiles**: Pure read-only forensic verification across all online peers of any Sync Profile — hashes every file on every drive, verifies 100% byte-for-byte equality, writes fresh ASC-MHL v2.0 receipts to every drive, pre-warms 4-frame video stills (including native `.braw`), and logs a complete run for **Daily PDF & CSV** certification.
+
+### Fixed
+- **Critical Drive-Letter Remapping Fix**: `VolumeManager.GetSerialForPath` now always inspects the live mounted drive first before falling back to the saved volume database — preventing a drive letter previously used by another drive (e.g. `E:\` → `F:\`) from being mis-remapped onto the wrong drive during Dry Run or Sync.
+- **ASC-MHL Creator Version**: Replaced the legacy hardcoded `v6.0.0` creator string in generated `.mhl` receipts with the live suite version.
+
 ## [v1.1.0] - 2026-12-18
 ### Added
 - **Bundled Native Blackmagic RAW (`.braw`) Decoder**: Ships unmodified Blackmagic RAW SDK runtime DLLs directly inside the suite (zero external software required) — unlocking **real 4-frame `.braw` contact strips & full camera metadata in Daily PDF Reports** and **real-time+ native `.braw` Proxy Transcoding** (8-frame pipelined AVX2 decoder with PCM audio).
