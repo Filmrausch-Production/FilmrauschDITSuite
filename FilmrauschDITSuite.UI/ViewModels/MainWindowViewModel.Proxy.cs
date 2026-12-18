@@ -98,8 +98,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void SyncOffloadProxyTargetChoices()
         {
             var prevStates = OffloadProxyTargetChoices.ToDictionary(x => x.RootPath, x => x.IsSelected, StringComparer.OrdinalIgnoreCase);
+            var sourceRoots = EditProjectOffloadDestinations.Count > 0
+                ? EditProjectOffloadDestinations
+                : OffloadDestinationRoots;
             OffloadProxyTargetChoices.Clear();
-            foreach (var root in OffloadDestinationRoots)
+            foreach (var root in sourceRoots)
             {
                 bool isChecked = !prevStates.TryGetValue(root, out bool saved) || saved;
                 OffloadProxyTargetChoices.Add(new OffloadProxyTargetOption { RootPath = root, IsSelected = isChecked });
@@ -181,6 +184,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 string relDir = Path.GetDirectoryName(relToRoll) ?? string.Empty;
                 string proxyFileName = Path.GetFileNameWithoutExtension(clipPath) + ext;
 
+                // Exact 1:1 project-relative cloud path (matches local drive folder tree)
+                string cloudRelDir = string.IsNullOrEmpty(relDir)
+                    ? resolvedSubPath.Replace('\\', '/').Trim('/')
+                    : $"{resolvedSubPath.Replace('\\', '/').Trim('/')}/{relDir.Replace('\\', '/').Trim('/')}";
+                string cloudRelPath = req.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation && !req.AutoProxyIncludeProxySubfolder
+                    ? (string.IsNullOrEmpty(cloudRelDir) ? proxyFileName : $"{cloudRelDir}/{proxyFileName}")
+                    : (string.IsNullOrEmpty(cloudRelDir) ? $"Proxy/{proxyFileName}" : $"{cloudRelDir}/Proxy/{proxyFileName}");
+
                 if (req.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation &&
                     !string.IsNullOrWhiteSpace(req.AutoProxyCustomLocationRoot))
                 {
@@ -189,7 +200,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     if (req.AutoProxyIncludeProxySubfolder) outDir = Path.Combine(outDir, "Proxy");
                     string customOut = Path.Combine(outDir, proxyFileName);
 
-                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: customOut) != null)
+                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: customOut, projectRelativeCloudPath: cloudRelPath) != null)
                         queuedCount++;
                 }
                 else
@@ -204,7 +215,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                     string primaryOut = outputs[0];
                     var mirrors = outputs.Skip(1).ToList();
-                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: primaryOut, additionalMirrorOutputs: mirrors) != null)
+                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, primaryOffloadFolder, explicitOutputPath: primaryOut, additionalMirrorOutputs: mirrors, projectRelativeCloudPath: cloudRelPath) != null)
                         queuedCount++;
                 }
             }
@@ -410,12 +421,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (enabledTargets.Count == 0) return;
 
             var fi = new FileInfo(job.OutputPath);
-            string customSub = NormalizeCloudSubFolder(job.SettingsSnapshot.AutoCloudCustomSubFolder);
-            string daySub = !string.IsNullOrEmpty(customSub)
-                ? customSub
-                : (HasRealActiveProject && ActiveProject != null
-                    ? $"{ActiveProject.Name}/Day{ActiveProject.ShootDayNumber:D2}/Proxies"
-                    : "Proxies");
+            string relativeKey = ResolveOneToOneCloudRelativePath(job, fi.Name);
 
             foreach (var target in enabledTargets)
             {
@@ -425,7 +431,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     TargetName = target.Name,
                     ProjectId = HasRealActiveProject ? (ActiveProject?.ProjectId ?? string.Empty) : string.Empty,
                     SourceFilePath = job.OutputPath,
-                    RelativeTargetKey = $"{daySub}/{fi.Name}",
+                    RelativeTargetKey = relativeKey,
                     FileName = fi.Name,
                     SizeBytes = fi.Length,
                     Status = CloudUploadStatus.Queued
@@ -435,7 +441,59 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             PersistCloudQueue();
             UpdateCloudQueueStats();
-            ShowGlobalStatus($"Auto-queued proxy '{fi.Name}' to {enabledTargets.Count} Cloud Delivery target(s).");
+            ShowGlobalStatus($"Auto-queued proxy '{fi.Name}' to {enabledTargets.Count} Cloud Delivery target(s) ({relativeKey}).");
+        }
+
+        private string ResolveOneToOneCloudRelativePath(ProxyJobItem job, string fallbackFileName)
+        {
+            string? relPath = null;
+
+            // 1. Explicit 1:1 project-relative cloud path (set by Offload Auto-Proxy / Sync Auto-Proxy)
+            if (!string.IsNullOrWhiteSpace(job.ProjectRelativeCloudPath))
+            {
+                relPath = job.ProjectRelativeCloudPath.Replace('\\', '/').Trim('/');
+            }
+
+            // 2. Match against Active Project's Backup Drives or Custom Proxy Root (1:1 local-to-online mirror)
+            if (string.IsNullOrEmpty(relPath) && HasRealActiveProject && ActiveProject != null)
+            {
+                relPath = ActiveProject.TryGetProjectRelativePath(job.OutputPath, OffloadDestinationRoots);
+            }
+
+            // 3. Preserve relative tree from Watch Folder's CustomOutputRoot or SourceFolder
+            if (string.IsNullOrEmpty(relPath))
+            {
+                string? anchorRoot = job.SettingsSnapshot.OutputMode == ProxyOutputLocationMode.DedicatedProxyRootMirrored &&
+                                     !string.IsNullOrWhiteSpace(job.SettingsSnapshot.CustomOutputRoot)
+                    ? job.SettingsSnapshot.CustomOutputRoot
+                    : job.SettingsSnapshot.SourceFolderPath;
+
+                if (!string.IsNullOrWhiteSpace(anchorRoot))
+                {
+                    try
+                    {
+                        string fullAnchor = Path.GetFullPath(anchorRoot).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                        string fullOut = Path.GetFullPath(job.OutputPath);
+                        if (fullOut.StartsWith(fullAnchor, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string candidate = Path.GetRelativePath(anchorRoot, fullOut).Replace('\\', '/').Trim('/');
+                            if (!string.IsNullOrWhiteSpace(candidate) && !candidate.StartsWith("..", StringComparison.Ordinal))
+                                relPath = candidate;
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            // 4. Final fallback for standalone single-file drops
+            if (string.IsNullOrEmpty(relPath))
+            {
+                relPath = $"Proxy/{fallbackFileName}";
+            }
+
+            // Optional custom subfolder prefix (preserves the full 1:1 tree underneath it)
+            string customSub = NormalizeCloudSubFolder(job.SettingsSnapshot.AutoCloudCustomSubFolder);
+            return string.IsNullOrEmpty(customSub) ? relPath : $"{customSub}/{relPath}";
         }
 
         private static string NormalizeCloudSubFolder(string? raw)
@@ -1036,8 +1094,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                 continue;
 
                             var fi = new FileInfo(localPath);
-                            string subPrefix = !string.IsNullOrEmpty(customSub) ? customSub : profile.Name;
-                            string relKey = $"{subPrefix}/{f.RelativePath.Replace('\\', '/').TrimStart('/')}";
+                            string? projRel = HasRealActiveProject ? ActiveProject?.TryGetProjectRelativePath(localPath, OffloadDestinationRoots) : null;
+                            string baseRel = !string.IsNullOrEmpty(projRel)
+                                ? projRel
+                                : f.RelativePath.Replace('\\', '/').TrimStart('/');
+                            string relKey = !string.IsNullOrEmpty(customSub)
+                                ? $"{customSub}/{baseRel}"
+                                : baseRel;
                             var item = new CloudUploadItem
                             {
                                 TargetId = target.TargetId,
@@ -1127,7 +1190,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     if (profile.AutoProxyIncludeProxySubfolder) outDir = Path.Combine(outDir, "Proxy");
                     string customOut = Path.Combine(outDir, proxyFileName);
 
-                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, onlinePeers[0], explicitOutputPath: customOut) != null)
+                    string? projRel = HasRealActiveProject ? ActiveProject?.TryGetProjectRelativePath(customOut, OffloadDestinationRoots) : null;
+                    string syncCloudRel = !string.IsNullOrEmpty(projRel)
+                        ? projRel
+                        : Path.GetRelativePath(customBase, customOut).Replace('\\', '/').Trim('/');
+
+                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, onlinePeers[0], explicitOutputPath: customOut, projectRelativeCloudPath: syncCloudRel) != null)
                         proxyQueued++;
                 }
                 else
@@ -1141,7 +1209,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                     string primaryOut = outputs[0];
                     var mirrors = outputs.Skip(1).ToList();
-                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, onlinePeers[0], explicitOutputPath: primaryOut, additionalMirrorOutputs: mirrors) != null)
+                    string? projRel = HasRealActiveProject ? ActiveProject?.TryGetProjectRelativePath(primaryOut, OffloadDestinationRoots) : null;
+                    string syncCloudRel = !string.IsNullOrEmpty(projRel)
+                        ? projRel
+                        : (string.IsNullOrEmpty(relDir) ? $"Proxy/{proxyFileName}" : $"{relDir.Replace('\\', '/').Trim('/')}/Proxy/{proxyFileName}");
+
+                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, onlinePeers[0], explicitOutputPath: primaryOut, additionalMirrorOutputs: mirrors, projectRelativeCloudPath: syncCloudRel) != null)
                         proxyQueued++;
                 }
             }

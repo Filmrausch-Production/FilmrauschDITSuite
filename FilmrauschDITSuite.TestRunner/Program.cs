@@ -1235,6 +1235,53 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine($"      -> PASS: Subfolder tree, Per-Sync Cloud Routing & Housekeeping ({report.Summary}) verified!");
                 }
 
+                // =====================================================================
+                // TEST 20: PROJECT-LEVEL OFFLOAD DEFAULTS, SHOOTING DAYS TABLE & 1:1 CLOUD PATHS
+                // =====================================================================
+                Console.WriteLine("[20/20] Testing Project-Level Offload Defaults, 3-Column Shooting Days Table & 1:1 Cloud Mirroring...");
+                {
+                    string p20Root = Path.Combine(testRoot, "P20_ProjectDrive");
+                    string p20CustomProxy = Path.Combine(testRoot, "P20_ProxyShuttle");
+                    var proj = new DitProject
+                    {
+                        Name = "FeldbergFilm",
+                        ShootDayNumber = 2,
+                        OffloadDestinationRoots = new List<string> { p20Root },
+                        OffloadFolderTemplate = "Dreharbeiten/{yy}{mm}{dd}_{ShootDayName}/{Cam}{Roll}",
+                        OffloadAutoGenerateProxies = true,
+                        OffloadAutoProxyCustomLocationRoot = p20CustomProxy,
+                        OffloadAutoProxyQueueToCloud = true
+                    };
+
+                    // 1. 3-Column Shooting Days Table round-trip
+                    proj.ApplyShootDayScheduleRows(new[]
+                    {
+                        new ShootDayScheduleRow { DayNumber = 1, Title = "Studio A", DateIso = "2026-12-17" },
+                        new ShootDayScheduleRow { DayNumber = 2, Title = "Wasserski Weihnachtssingen", DateIso = "2026-12-18" }
+                    });
+                    Assert(proj.ActiveShootDayName == "Wasserski Weihnachtssingen", $"Unexpected ActiveShootDayName: {proj.ActiveShootDayName}");
+                    Assert(proj.ActiveShootDayDateIso == "2026-12-18", $"Unexpected ActiveShootDayDateIso: {proj.ActiveShootDayDateIso}");
+                    var rebuiltRows = proj.BuildShootDayScheduleRows();
+                    Assert(rebuiltRows.Count == 2 && rebuiltRows[0].DayNumberDisplay == "01" && rebuiltRows[1].Title == "Wasserski Weihnachtssingen",
+                        "Shooting Days table round-trip mismatch.");
+
+                    // 2. 1:1 Local-to-Online Project Relative Path resolution (Backup Drive & Custom Proxy Root)
+                    string localProxy = Path.Combine(p20Root, "Dreharbeiten", "261218_Wasserski Weihnachtssingen", "A_BM4KFR027", "Proxy", "A_BM4KFR027_C001.mp4");
+                    string? cloudRel = proj.TryGetProjectRelativePath(localProxy);
+                    Assert(cloudRel == "Dreharbeiten/261218_Wasserski Weihnachtssingen/A_BM4KFR027/Proxy/A_BM4KFR027_C001.mp4",
+                        $"1:1 backup drive cloud path mismatch: {cloudRel}");
+
+                    string shuttleProxy = Path.Combine(p20CustomProxy, "Dreharbeiten", "261218_Wasserski Weihnachtssingen", "A_BM4KFR027", "Proxy", "A_BM4KFR027_C001.mp4");
+                    string? shuttleCloudRel = proj.TryGetProjectRelativePath(shuttleProxy);
+                    Assert(shuttleCloudRel == "Dreharbeiten/261218_Wasserski Weihnachtssingen/A_BM4KFR027/Proxy/A_BM4KFR027_C001.mp4",
+                        $"1:1 custom proxy root cloud path mismatch: {shuttleCloudRel}");
+
+                    string unrelated = Path.Combine(testRoot, "OtherDrive", "clip.mp4");
+                    Assert(proj.TryGetProjectRelativePath(unrelated) == null, "Unrelated path should return null.");
+
+                    Console.WriteLine("      -> PASS: Project Offload/Proxy defaults, 3-column Shooting Days table & 1:1 Local-to-Cloud paths verified!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

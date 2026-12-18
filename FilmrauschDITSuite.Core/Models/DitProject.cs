@@ -119,15 +119,33 @@ namespace FilmrauschDITSuite.Core.Models
             }
         }
 
-        // --- PROJECT-STORED OFFLOAD BACKUP LOCATIONS, SAFETY SETTINGS & PER-CAMERA MEMORY ---
+        // --- PROJECT-STORED OFFLOAD BACKUP LOCATIONS, NAMING, AUTO-PROXY & CARD SAFETY ---
         public List<string> OffloadDestinationRoots { get; set; } = new();
         public Dictionary<string, string> OffloadDestinationVolumeSerials { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public string OffloadFolderTemplate { get; set; } = string.Empty;
+        public List<RegexRenameRule> OffloadRenameRules { get; set; } = new();
         public string OffloadVerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
         public bool OffloadSkipExistingVerified { get; set; } = true;
         public bool OffloadDoubleVerifySource { get; set; } = false;
         public bool OffloadAutoEjectSource { get; set; } = false;
         public bool OffloadFakeFormatBeforeEject { get; set; } = false;
         public bool OffloadRequireTwoTargetsForFakeFormat { get; set; } = true;
+
+        // Project-persisted Offload Auto-Proxy & Cloud Delivery defaults
+        public bool OffloadAutoGenerateProxies { get; set; } = false;
+        public OffloadProxyTargetMode OffloadAutoProxyTargetMode { get; set; } = OffloadProxyTargetMode.AllBackups;
+        public List<string> OffloadAutoProxySelectedRoots { get; set; } = new();
+        public string OffloadAutoProxyCustomLocationRoot { get; set; } = string.Empty;
+        public bool OffloadAutoProxyIncludeProxySubfolder { get; set; } = true;
+        public ProxyCodecPreset OffloadAutoProxyCodecPreset { get; set; } = ProxyCodecPreset.H264Editorial;
+        public ProxyResolutionMode OffloadAutoProxyResolution { get; set; } = ProxyResolutionMode.HD1080p;
+        public int OffloadAutoProxyBitrateMbps { get; set; } = 8;
+        public string OffloadAutoProxyLutPath { get; set; } = string.Empty;
+        public bool OffloadAutoProxyUseGpu { get; set; } = true;
+        public bool OffloadAutoProxyBurnInTimecode { get; set; } = false;
+        public bool OffloadAutoProxyBurnInClipName { get; set; } = false;
+        public bool OffloadAutoProxyQueueToCloud { get; set; } = false;
+
         public List<ProjectCameraMemory> CameraMemories { get; set; } = new();
 
         // Pending auto-increment rollover (NOT persisted to disk until confirmed by first offload/sync!)
@@ -271,6 +289,114 @@ namespace FilmrauschDITSuite.Core.Models
             ShootDayNames = updated;
         }
 
+        /// <summary>
+        /// Builds a sorted 3-column Shooting Days schedule list combining <see cref="ShootDayNames"/>
+        /// and <see cref="ShootDayDates"/> for the Project Settings table editor.
+        /// </summary>
+        public List<ShootDayScheduleRow> BuildShootDayScheduleRows()
+        {
+            var dayNumbers = new SortedSet<int>();
+            foreach (var k in _shootDayNames.Keys) if (k >= 1) dayNumbers.Add(k);
+            foreach (var k in _shootDayDates.Keys) if (k >= 1) dayNumbers.Add(k);
+
+            var rows = new List<ShootDayScheduleRow>();
+            foreach (int day in dayNumbers)
+            {
+                _shootDayNames.TryGetValue(day, out string? title);
+                _shootDayDates.TryGetValue(day, out string? dateIso);
+                if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(dateIso)) continue;
+
+                rows.Add(new ShootDayScheduleRow
+                {
+                    DayNumber = day,
+                    Title = title?.Trim() ?? string.Empty,
+                    DateIso = dateIso?.Trim() ?? string.Empty
+                });
+            }
+            return rows;
+        }
+
+        /// <summary>
+        /// Persists rows from the 3-column Shooting Days table back into <see cref="ShootDayNames"/>
+        /// and <see cref="ShootDayDates"/> with full backward compatibility.
+        /// </summary>
+        public void ApplyShootDayScheduleRows(IEnumerable<ShootDayScheduleRow> rows)
+        {
+            var updatedNames = new Dictionary<int, string>();
+            var updatedDates = new Dictionary<int, string>();
+
+            foreach (var row in rows)
+            {
+                if (row == null) continue;
+                int day = Math.Max(1, row.DayNumber);
+                string title = row.Title?.Trim() ?? string.Empty;
+                string dateRaw = row.DateIso?.Trim() ?? string.Empty;
+
+                if (!string.IsNullOrWhiteSpace(title))
+                {
+                    updatedNames[day] = title;
+                }
+
+                if (!string.IsNullOrWhiteSpace(dateRaw) &&
+                    DateOnly.TryParseExact(dateRaw, "yyyy-MM-dd", out DateOnly parsedDate))
+                {
+                    updatedDates[day] = parsedDate.ToString("yyyy-MM-dd");
+                }
+            }
+
+            // Preserve current day's date if not explicitly listed in table
+            if (!updatedDates.ContainsKey(_shootDayNumber) &&
+                _shootDayDates.TryGetValue(_shootDayNumber, out string? existingActiveDate) &&
+                !string.IsNullOrWhiteSpace(existingActiveDate))
+            {
+                updatedDates[_shootDayNumber] = existingActiveDate;
+            }
+
+            ShootDayNames = updatedNames;
+            ShootDayDates = updatedDates;
+        }
+
+        /// <summary>
+        /// Given a local file path (e.g. a proxy, report, or clip on a backup drive), returns its
+        /// normalized forward-slash path relative to whichever Project Backup Drive or Custom Proxy Root
+        /// contains it — ensuring a 1:1 local-to-online folder structure in Cloud Delivery.
+        /// </summary>
+        public string? TryGetProjectRelativePath(string? fullLocalPath, IEnumerable<string>? additionalResolvedRoots = null)
+        {
+            if (string.IsNullOrWhiteSpace(fullLocalPath)) return null;
+
+            string normalizedFile;
+            try { normalizedFile = System.IO.Path.GetFullPath(fullLocalPath); }
+            catch { return null; }
+
+            var candidateRoots = new List<string>();
+            if (additionalResolvedRoots != null) candidateRoots.AddRange(additionalResolvedRoots);
+            candidateRoots.AddRange(OffloadDestinationRoots);
+            if (!string.IsNullOrWhiteSpace(OffloadAutoProxyCustomLocationRoot))
+                candidateRoots.Add(OffloadAutoProxyCustomLocationRoot);
+
+            // Match longest root first so nested project folders beat drive roots
+            foreach (var rawRoot in candidateRoots
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(r => { try { return System.IO.Path.GetFullPath(r).TrimEnd('\\', '/'); } catch { return string.Empty; } })
+                .Where(r => !string.IsNullOrEmpty(r))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(r => r.Length))
+            {
+                string prefix = rawRoot + System.IO.Path.DirectorySeparatorChar;
+                if (normalizedFile.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    string rel = System.IO.Path.GetRelativePath(rawRoot, normalizedFile)
+                        .Replace('\\', '/')
+                        .TrimStart('/');
+                    if (!string.IsNullOrWhiteSpace(rel) && !rel.StartsWith("..", StringComparison.Ordinal))
+                        return rel;
+                }
+            }
+
+            return null;
+        }
+
         public void ConfirmPendingShootDayRollover()
         {
             HasPendingShootDayRollover = false;
@@ -385,5 +511,54 @@ namespace FilmrauschDITSuite.Core.Models
 
         protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
             => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+
+    public sealed class ShootDayScheduleRow : INotifyPropertyChanged
+    {
+        private int _dayNumber = 1;
+        private string _title = string.Empty;
+        private string _dateIso = string.Empty;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public int DayNumber
+        {
+            get => _dayNumber;
+            set
+            {
+                int clamped = Math.Max(1, value);
+                if (_dayNumber == clamped) return;
+                _dayNumber = clamped;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DayNumber)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DayNumberDisplay)));
+            }
+        }
+
+        [JsonIgnore]
+        public string DayNumberDisplay => _dayNumber.ToString("D2");
+
+        public string Title
+        {
+            get => _title;
+            set
+            {
+                string v = value ?? string.Empty;
+                if (_title == v) return;
+                _title = v;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
+            }
+        }
+
+        public string DateIso
+        {
+            get => _dateIso;
+            set
+            {
+                string v = value ?? string.Empty;
+                if (_dateIso == v) return;
+                _dateIso = v;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DateIso)));
+            }
+        }
     }
 }

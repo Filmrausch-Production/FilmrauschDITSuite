@@ -215,7 +215,8 @@ namespace FilmrauschDITSuite.IO.Media
             ProxyWatchFolder settings,
             string? sourceRootOverride = null,
             string? explicitOutputPath = null,
-            IEnumerable<string>? additionalMirrorOutputs = null)
+            IEnumerable<string>? additionalMirrorOutputs = null,
+            string? projectRelativeCloudPath = null)
         {
             if (string.IsNullOrWhiteSpace(sourceClipPath) || !File.Exists(sourceClipPath))
                 return null;
@@ -257,6 +258,7 @@ namespace FilmrauschDITSuite.IO.Media
                 SourcePath = fullSource,
                 OutputPath = outputPath,
                 AdditionalMirrorOutputPaths = mirrors,
+                ProjectRelativeCloudPath = projectRelativeCloudPath?.Replace('\\', '/').TrimStart('/') ?? string.Empty,
                 SettingsSnapshot = snapshot,
                 Status = ProxyJobStatus.Queued,
                 StatusDetail = _isPaused ? "Queued (Paused)" : "Queued"

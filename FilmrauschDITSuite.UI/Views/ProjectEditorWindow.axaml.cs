@@ -79,6 +79,50 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        private async void BrowseOffloadAutoProxyLocation_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Custom Proxy Output Root Folder",
+                AllowMultiple = false
+            });
+
+            if (folders != null && folders.Count > 0)
+            {
+                string? local = folders[0].TryGetLocalPath();
+                if (!string.IsNullOrWhiteSpace(local))
+                    vm.OffloadAutoProxyCustomLocationRoot = local;
+            }
+        }
+
+        private async void BrowseOffloadAutoProxyLut_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Select 3D LUT (.cube)",
+                AllowMultiple = false,
+                FileTypeFilter = new List<FilePickerFileType>
+                {
+                    new("3D LUT") { Patterns = new[] { "*.cube" } }
+                }
+            });
+
+            if (files != null && files.Count > 0)
+            {
+                string? local = files[0].TryGetLocalPath();
+                if (!string.IsNullOrWhiteSpace(local))
+                    vm.OffloadAutoProxyLutPath = local;
+            }
+        }
+
         private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
 
         private void Save_Click(object? sender, RoutedEventArgs e)

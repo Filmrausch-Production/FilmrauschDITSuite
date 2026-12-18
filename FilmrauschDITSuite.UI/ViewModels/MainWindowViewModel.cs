@@ -378,7 +378,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _editProjectOperator = string.Empty;
         [ObservableProperty] private string _editProjectLogoPath = string.Empty;
         [ObservableProperty] private string _editProjectNotes = string.Empty;
+        [ObservableProperty] private int _editProjectSelectedTabIndex = 0;
         [ObservableProperty] private string _editProjectShootDayNamesText = string.Empty;
+        public ObservableCollection<ShootDayScheduleRow> EditProjectShootDays { get; } = new();
         [ObservableProperty] private ObservableCollection<string> _editProjectOffloadDestinations = new();
         [ObservableProperty] private string _editProjectOffloadVerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)";
         [ObservableProperty] private bool _editProjectOffloadSkipExisting = true;
@@ -1188,8 +1190,30 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectOperator = OperatorName;
             EditProjectLogoPath = string.Empty;
             EditProjectNotes = string.Empty;
+            EditProjectSelectedTabIndex = 0;
             EditProjectShootDayNamesText = string.Empty;
+            EditProjectShootDays.Clear();
+            EditProjectShootDays.Add(new ShootDayScheduleRow
+            {
+                DayNumber = 1,
+                Title = string.Empty,
+                DateIso = DateTime.Now.ToString("yyyy-MM-dd")
+            });
             EditProjectOffloadDestinations.Clear();
+            OffloadFolderTemplate = "{Project}/Day{ShootDay}/{Cam}_{Roll}";
+            OffloadRenameRules.Clear();
+            OffloadAutoGenerateProxies = false;
+            SelectedOffloadProxyTargetModeOption = OffloadProxyTargetModeOptions[0];
+            OffloadAutoProxyCustomLocationRoot = string.Empty;
+            OffloadAutoProxyIncludeSubfolder = true;
+            SelectedOffloadProxyCodecOption = CodecToOption(ProxyCodecPreset.H264Editorial);
+            SelectedOffloadProxyResolutionOption = ResolutionToOption(ProxyResolutionMode.HD1080p);
+            OffloadAutoProxyBitrateMbps = 8;
+            OffloadAutoProxyLutPath = string.Empty;
+            OffloadAutoProxyUseGpu = true;
+            OffloadAutoProxyBurnInTimecode = false;
+            OffloadAutoProxyBurnInClipName = false;
+            OffloadAutoProxyQueueToCloud = false;
             EditProjectOffloadVerificationMode = VerificationModes[0];
             EditProjectOffloadSkipExisting = true;
             EditProjectOffloadDoubleVerify = false;
@@ -1204,7 +1228,50 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void EditActiveProject()
+        private void AddProjectShootDayRow()
+        {
+            int nextDay = EditProjectShootDays.Count > 0
+                ? EditProjectShootDays.Max(r => r.DayNumber) + 1
+                : 1;
+
+            string nextDate = string.Empty;
+            var lastWithDate = EditProjectShootDays
+                .OrderByDescending(r => r.DayNumber)
+                .FirstOrDefault(r => DateOnly.TryParseExact(r.DateIso, "yyyy-MM-dd", out _));
+            if (lastWithDate != null && DateOnly.TryParseExact(lastWithDate.DateIso, "yyyy-MM-dd", out var parsedLast))
+            {
+                nextDate = parsedLast.AddDays(1).ToString("yyyy-MM-dd");
+            }
+            else if (nextDay == 1)
+            {
+                nextDate = DateTime.Now.ToString("yyyy-MM-dd");
+            }
+
+            EditProjectShootDays.Add(new ShootDayScheduleRow
+            {
+                DayNumber = nextDay,
+                Title = string.Empty,
+                DateIso = nextDate
+            });
+        }
+
+        [RelayCommand]
+        private void RemoveProjectShootDayRow(ShootDayScheduleRow? row)
+        {
+            if (row != null) EditProjectShootDays.Remove(row);
+        }
+
+        [RelayCommand]
+        private void EditActiveProjectOnTab(string? tabIndexStr)
+        {
+            int idx = int.TryParse(tabIndexStr, out int parsed) ? Math.Clamp(parsed, 0, 3) : 0;
+            OpenEditActiveProject(idx);
+        }
+
+        [RelayCommand]
+        private void EditActiveProject() => OpenEditActiveProject(0);
+
+        private void OpenEditActiveProject(int tabIndex)
         {
             if (IsNoProject(ActiveProject))
             {
@@ -1215,6 +1282,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _editingProjectId = ActiveProject!.ProjectId;
             ProjectEditorTitle = $"PROJECT SETTINGS — {ActiveProject.Name}";
             CanDeleteEditingProject = Projects.Count(p => !IsNoProject(p)) > 1;
+            EditProjectSelectedTabIndex = Math.Clamp(tabIndex, 0, 3);
             ClearProjectValidation();
 
             EditProjectName = ActiveProject.Name;
@@ -1228,8 +1296,21 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectLogoPath = ActiveProject.CustomLogoPath;
             EditProjectNotes = ActiveProject.Notes;
             EditProjectShootDayNamesText = ActiveProject.FormatShootDayNamesText();
+            EditProjectShootDays.Clear();
+            foreach (var row in ActiveProject.BuildShootDayScheduleRows())
+                EditProjectShootDays.Add(row);
+            if (EditProjectShootDays.Count == 0)
+            {
+                EditProjectShootDays.Add(new ShootDayScheduleRow
+                {
+                    DayNumber = ActiveProject.ShootDayNumber,
+                    Title = ActiveProject.ActiveShootDayName,
+                    DateIso = ActiveProject.ActiveShootDayDateIso
+                });
+            }
             EditProjectOffloadDestinations.Clear();
             foreach (var d in ActiveProject.OffloadDestinationRoots) EditProjectOffloadDestinations.Add(d);
+            SyncOffloadProxyTargetChoices();
             EditProjectOffloadVerificationMode = MatchVerificationOption(ActiveProject.OffloadVerificationMode);
             EditProjectOffloadSkipExisting = ActiveProject.OffloadSkipExistingVerified;
             EditProjectOffloadDoubleVerify = ActiveProject.OffloadDoubleVerifySource;
@@ -1287,7 +1368,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.Name = name;
                     existing.ShootDayNumber = dayNum;
                     existing.SetDateForShootDay(dayNum, string.IsNullOrWhiteSpace(EditProjectShootDayDateIso) ? DateTime.Now.ToString("yyyy-MM-dd") : EditProjectShootDayDateIso);
-                    existing.ApplyShootDayNamesText(EditProjectShootDayNamesText);
+                    existing.ApplyShootDayScheduleRows(EditProjectShootDays);
                     existing.ConfirmPendingShootDayRollover();
                     existing.ProductionCompany = EditProjectProduction?.Trim() ?? string.Empty;
                     existing.Client = EditProjectClient?.Trim() ?? string.Empty;
@@ -1298,12 +1379,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.Notes = EditProjectNotes?.Trim() ?? string.Empty;
                     existing.OffloadDestinationRoots = EditProjectOffloadDestinations.ToList();
                     existing.OffloadDestinationVolumeSerials = offloadSerials;
+                    existing.OffloadFolderTemplate = OffloadFolderTemplate?.Trim() ?? string.Empty;
+                    existing.OffloadRenameRules = OffloadRenameRules.ToList();
                     existing.OffloadVerificationMode = EditProjectOffloadVerificationMode;
                     existing.OffloadSkipExistingVerified = EditProjectOffloadSkipExisting;
                     existing.OffloadDoubleVerifySource = EditProjectOffloadDoubleVerify;
                     existing.OffloadAutoEjectSource = EditProjectOffloadAutoEject;
                     existing.OffloadFakeFormatBeforeEject = EditProjectOffloadFakeFormat;
                     existing.OffloadRequireTwoTargetsForFakeFormat = EditProjectOffloadRequireTwoTargets;
+                    SaveOffloadAutoProxyToProject(existing);
                     existing.ExcludeMode = excludeMode;
                     existing.CustomIgnores = EditProjectCustomIgnores?.Trim() ?? string.Empty;
                     existing.WatchdogPolicy = policy;
@@ -1336,6 +1420,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 Notes = EditProjectNotes?.Trim() ?? string.Empty,
                 OffloadDestinationRoots = EditProjectOffloadDestinations.ToList(),
                 OffloadDestinationVolumeSerials = offloadSerials,
+                OffloadFolderTemplate = OffloadFolderTemplate?.Trim() ?? string.Empty,
+                OffloadRenameRules = OffloadRenameRules.ToList(),
                 OffloadVerificationMode = EditProjectOffloadVerificationMode,
                 OffloadSkipExistingVerified = EditProjectOffloadSkipExisting,
                 OffloadDoubleVerifySource = EditProjectOffloadDoubleVerify,
@@ -1346,7 +1432,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 CustomIgnores = EditProjectCustomIgnores?.Trim() ?? string.Empty,
                 WatchdogPolicy = policy
             };
-            created.ApplyShootDayNamesText(EditProjectShootDayNamesText);
+            created.ApplyShootDayScheduleRows(EditProjectShootDays);
+            SaveOffloadAutoProxyToProject(created);
 
             Projects.Add(created);
             PersistRealProjects();
@@ -3155,6 +3242,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OffloadFakeFormatBeforeEject = project.OffloadFakeFormatBeforeEject;
             OffloadRequireTwoTargetsForFakeFormat = project.OffloadRequireTwoTargetsForFakeFormat;
 
+            // Load project-level Auto-Proxy defaults
+            LoadOffloadAutoProxyFromProject(project);
+
             OffloadKnownCameraNames.Clear();
             foreach (var mem in project.CameraMemories.OrderByDescending(m => m.LastUsedUtc))
             {
@@ -3167,15 +3257,89 @@ namespace FilmrauschDITSuite.UI.ViewModels
             {
                 OffloadCameraLabel = latestCam.CameraName;
                 OffloadCameraModel = latestCam.CameraModel;
-                if (!string.IsNullOrWhiteSpace(latestCam.FolderTokenTemplate))
-                    OffloadFolderTemplate = latestCam.FolderTokenTemplate;
                 if (!string.IsNullOrWhiteSpace(latestCam.LastRollLabel))
                     OffloadRollLabel = latestCam.LastRollLabel;
-                OffloadRenameRules.Clear();
-                foreach (var r in latestCam.RenameRules) OffloadRenameRules.Add(r);
             }
 
+            // Project-level Folder Structure Template & Rename Rules are the single source of truth
+            // (with seamless fallback to legacy per-camera memory if not yet migrated).
+            if (!string.IsNullOrWhiteSpace(project.OffloadFolderTemplate))
+            {
+                OffloadFolderTemplate = project.OffloadFolderTemplate;
+            }
+            else if (latestCam != null && !string.IsNullOrWhiteSpace(latestCam.FolderTokenTemplate))
+            {
+                OffloadFolderTemplate = latestCam.FolderTokenTemplate;
+            }
+
+            OffloadRenameRules.Clear();
+            var rulesSource = project.OffloadRenameRules.Count > 0
+                ? project.OffloadRenameRules
+                : (latestCam?.RenameRules ?? new List<RegexRenameRule>());
+            foreach (var r in rulesSource) OffloadRenameRules.Add(r);
+            OnPropertyChanged(nameof(OffloadRenameRulesBadgeText));
+
             _ = RunOffloadPreFlightAsync();
+        }
+
+        public string OffloadRenameRulesBadgeText => OffloadRenameRules.Count switch
+        {
+            0 => "Rename: Off",
+            1 => "1 Rename Rule",
+            _ => $"{OffloadRenameRules.Count} Rename Rules"
+        };
+
+        private void SaveOffloadAutoProxyToProject(DitProject project)
+        {
+            project.OffloadAutoGenerateProxies = OffloadAutoGenerateProxies;
+            project.OffloadAutoProxyTargetMode = IsOffloadProxyCustomLocationMode
+                ? OffloadProxyTargetMode.CustomLocation
+                : (IsOffloadProxySelectedBackupsMode ? OffloadProxyTargetMode.SelectedBackups : OffloadProxyTargetMode.AllBackups);
+            project.OffloadAutoProxySelectedRoots = OffloadProxyTargetChoices
+                .Where(c => c.IsSelected)
+                .Select(c => c.RootPath)
+                .ToList();
+            project.OffloadAutoProxyCustomLocationRoot = OffloadAutoProxyCustomLocationRoot?.Trim() ?? string.Empty;
+            project.OffloadAutoProxyIncludeProxySubfolder = OffloadAutoProxyIncludeSubfolder;
+            project.OffloadAutoProxyCodecPreset = OptionToCodec(SelectedOffloadProxyCodecOption);
+            project.OffloadAutoProxyResolution = OptionToResolution(SelectedOffloadProxyResolutionOption);
+            project.OffloadAutoProxyBitrateMbps = Math.Clamp(OffloadAutoProxyBitrateMbps, 1, 100);
+            project.OffloadAutoProxyLutPath = OffloadAutoProxyLutPath?.Trim() ?? string.Empty;
+            project.OffloadAutoProxyUseGpu = OffloadAutoProxyUseGpu;
+            project.OffloadAutoProxyBurnInTimecode = OffloadAutoProxyBurnInTimecode;
+            project.OffloadAutoProxyBurnInClipName = OffloadAutoProxyBurnInClipName;
+            project.OffloadAutoProxyQueueToCloud = OffloadAutoProxyQueueToCloud;
+        }
+
+        private void LoadOffloadAutoProxyFromProject(DitProject project)
+        {
+            OffloadAutoGenerateProxies = project.OffloadAutoGenerateProxies;
+            SelectedOffloadProxyTargetModeOption = project.OffloadAutoProxyTargetMode switch
+            {
+                OffloadProxyTargetMode.SelectedBackups => OffloadProxyTargetModeOptions[1],
+                OffloadProxyTargetMode.CustomLocation => OffloadProxyTargetModeOptions[2],
+                _ => OffloadProxyTargetModeOptions[0]
+            };
+            OffloadAutoProxyCustomLocationRoot = project.OffloadAutoProxyCustomLocationRoot ?? string.Empty;
+            OffloadAutoProxyIncludeSubfolder = project.OffloadAutoProxyIncludeProxySubfolder;
+            SelectedOffloadProxyCodecOption = CodecToOption(project.OffloadAutoProxyCodecPreset);
+            SelectedOffloadProxyResolutionOption = ResolutionToOption(project.OffloadAutoProxyResolution);
+            OffloadAutoProxyBitrateMbps = Math.Clamp(project.OffloadAutoProxyBitrateMbps, 1, 100);
+            OffloadAutoProxyLutPath = project.OffloadAutoProxyLutPath ?? string.Empty;
+            OffloadAutoProxyUseGpu = project.OffloadAutoProxyUseGpu;
+            OffloadAutoProxyBurnInTimecode = project.OffloadAutoProxyBurnInTimecode;
+            OffloadAutoProxyBurnInClipName = project.OffloadAutoProxyBurnInClipName;
+            OffloadAutoProxyQueueToCloud = project.OffloadAutoProxyQueueToCloud;
+
+            SyncOffloadProxyTargetChoices();
+            if (project.OffloadAutoProxySelectedRoots.Count > 0)
+            {
+                foreach (var choice in OffloadProxyTargetChoices)
+                {
+                    choice.IsSelected = project.OffloadAutoProxySelectedRoots.Any(r =>
+                        string.Equals(r, choice.RootPath, StringComparison.OrdinalIgnoreCase));
+                }
+            }
         }
 
         private bool _suppressCameraLookup;
@@ -3186,15 +3350,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 string.Equals(m.CameraName, cameraName.Trim(), StringComparison.OrdinalIgnoreCase));
             if (mem == null) return;
 
-            if (!string.IsNullOrWhiteSpace(mem.FolderTokenTemplate))
+            if (string.IsNullOrWhiteSpace(ActiveProject.OffloadFolderTemplate) && !string.IsNullOrWhiteSpace(mem.FolderTokenTemplate))
                 OffloadFolderTemplate = mem.FolderTokenTemplate;
             if (!string.IsNullOrWhiteSpace(mem.LastRollLabel))
                 OffloadRollLabel = mem.LastRollLabel;
             if (!string.IsNullOrWhiteSpace(mem.CameraModel))
                 OffloadCameraModel = mem.CameraModel;
 
-            OffloadRenameRules.Clear();
-            foreach (var r in mem.RenameRules) OffloadRenameRules.Add(r);
+            if (ActiveProject.OffloadRenameRules.Count == 0 && mem.RenameRules.Count > 0)
+            {
+                OffloadRenameRules.Clear();
+                foreach (var r in mem.RenameRules) OffloadRenameRules.Add(r);
+                OnPropertyChanged(nameof(OffloadRenameRulesBadgeText));
+            }
         }
 
         private void RecordCameraOffloadMemory(OffloadRequest req, string nextRoll)
@@ -3250,6 +3418,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 IncludeExtension = false,
                 IsEnabled = true
             });
+            OnPropertyChanged(nameof(OffloadRenameRulesBadgeText));
         }
 
         [RelayCommand]
@@ -3257,6 +3426,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (rule == null) return;
             OffloadRenameRules.Remove(rule);
+            OnPropertyChanged(nameof(OffloadRenameRulesBadgeText));
             _ = RunOffloadPreFlightAsync();
         }
 

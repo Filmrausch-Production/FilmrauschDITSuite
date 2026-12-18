@@ -200,6 +200,12 @@ namespace FilmrauschDITSuite.Core.Models
         /// where the finished proxy is mirrored immediately after a single transcode pass.
         /// </summary>
         public System.Collections.Generic.List<string> AdditionalMirrorOutputPaths { get; init; } = new();
+        /// <summary>
+        /// Optional exact project-relative cloud path (forward slashes, e.g.
+        /// "Dreharbeiten/261218_StudioA/A_BM4KFR001/Proxy/A_BM4KFR001_C001.mp4") so Cloud Delivery
+        /// mirrors the local project folder structure 1:1 online.
+        /// </summary>
+        public string ProjectRelativeCloudPath { get; init; } = string.Empty;
         public string SourceFileName => Path.GetFileName(SourcePath);
         public string OutputFileName => Path.GetFileName(OutputPath);
         public ProxyWatchFolder SettingsSnapshot { get; init; } = new();
