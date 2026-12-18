@@ -616,13 +616,19 @@ namespace FilmrauschDITSuite.IO.Media
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    // Wait until the next sequential frame arrives from the parallel BRAW worker pool
+                    // Wait until the next sequential frame arrives from the parallel BRAW worker pool (with stall watchdog)
                     PipelinedFrame? readyFrame;
+                    long waitStartTicks = Stopwatch.GetTimestamp();
                     while (!callback.CompletedFrames.TryRemove(nextToEmit, out readyFrame))
                     {
                         if (callback.HasFatalError)
                         {
                             errorMessage = callback.FatalErrorMessage;
+                            return false;
+                        }
+                        if (Stopwatch.GetElapsedTime(waitStartTicks).TotalSeconds > 15.0)
+                        {
+                            errorMessage = $"BRAW decoder timed out waiting for frame {nextToEmit}/{frameCount}.";
                             return false;
                         }
                         ct.ThrowIfCancellationRequested();
@@ -896,6 +902,12 @@ namespace FilmrauschDITSuite.IO.Media
                             Width = w,
                             Height = h
                         };
+                        FrameArrivedEvent.Set();
+                    }
+                    else
+                    {
+                        FatalErrorMessage = $"BRAW ProcessComplete returned empty image buffer for frame {key}.";
+                        HasFatalError = true;
                         FrameArrivedEvent.Set();
                     }
                 }

@@ -1092,6 +1092,44 @@ namespace FilmrauschDITSuite.TestRunner
                     }
                 }
 
+                // =====================================================================
+                // TEST 18: SYNC PROFILE AUTO-PROXY/CLOUD & PROXY DRIVE BUSY LOCKING
+                // =====================================================================
+                Console.WriteLine("[18/18] Testing SyncProfile Auto-Proxy/Cloud & Proxy Drive Locking...");
+                {
+                    var sp = new SyncProfile
+                    {
+                        Name = "Docu Sync + Auto-Proxy",
+                        AutoGenerateProxies = true,
+                        AutoProxyTargetMode = OffloadProxyTargetMode.SelectedBackups,
+                        AutoProxySelectedPeerFolders = new List<string> { @"D:\PeerA", @"E:\PeerB" },
+                        AutoProxyQueueToCloud = true,
+                        AutoCloudUploadSyncedFiles = true
+                    };
+                    Assert(sp.HasAutoCloudBadge, "Expected SyncProfile.HasAutoCloudBadge to be true.");
+
+                    // Verify ProxyTranscodeEngine drive-root lock detection across Source, Primary Output & Mirror Outputs
+                    string p18Root = Path.Combine(testRoot, "ProxyLock18");
+                    string p18Src = Path.Combine(p18Root, "Src");
+                    string p18Out1 = Path.Combine(p18Root, "Out1", "Proxy", "clip.mp4");
+                    string p18Out2 = Path.Combine(p18Root, "Out2", "Proxy", "clip.mp4");
+                    Directory.CreateDirectory(p18Src);
+                    string dummyClip = Path.Combine(p18Src, "clip.mov");
+                    File.WriteAllBytes(dummyClip, new byte[] { 0x00, 0x01, 0x02 });
+
+                    using var lockEngine = new ProxyTranscodeEngine();
+                    string rootLetter = Path.GetPathRoot(p18Root)!;
+                    Assert(!lockEngine.IsDriveRootInUse(rootLetter), "Empty proxy engine should not lock drive.");
+
+                    var cfg = new ProxyWatchFolder { Name = "LockTest", SourceFolderPath = p18Src };
+                    var j = lockEngine.TryEnqueueClip(dummyClip, cfg, p18Src, explicitOutputPath: p18Out1, additionalMirrorOutputs: new[] { p18Out2 });
+                    Assert(j != null && j.AdditionalMirrorOutputPaths.Count == 1, "Expected 1 mirror output path on ProxyJobItem.");
+                    Assert(!lockEngine.IsDriveRootInUse(rootLetter), "Paused queued job should not lock drive until resumed.");
+                    Assert(!lockEngine.IsDriveRootInUse(@"Z:\"), "Unrelated drive Z:\\ must not be locked.");
+
+                    Console.WriteLine("      -> PASS: SyncProfile Auto-Proxy/Cloud fields, 1->N mirror paths & drive-lock guards verified!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

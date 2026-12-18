@@ -764,6 +764,47 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        private async void BrowseSyncAutoProxyLocation_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Custom Proxy Output Folder for Sync Profile",
+                AllowMultiple = false
+            });
+            string? local = results?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                vm.EditSyncAutoProxyCustomLocationRoot = local;
+            }
+        }
+
+        private async void BrowseSyncAutoProxyLut_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null) return;
+
+            var results = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Select .cube 3D LUT for Sync Profile Proxies",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("3D LUT (.cube)") { Patterns = new[] { "*.cube" } },
+                    FilePickerFileTypes.All
+                }
+            });
+            string? local = results?.FirstOrDefault()?.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                vm.EditSyncAutoProxyLutPath = local;
+            }
+        }
+
         private static bool TryParseVolumeDragPayload(string? text, out string hybridKey, out string driveLetter)
         {
             hybridKey = string.Empty;

@@ -298,6 +298,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     ProxyJobQueue.Insert(0, job);
                     OnPropertyChanged(nameof(HasNoProxyJobs));
                     UpdateProxyQueueSummary();
+                    UpdateVolumeBusyLocks();
+                });
+            };
+
+            _proxyEngine.JobStarted += _ =>
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    UpdateProxyQueueSummary();
+                    UpdateVolumeBusyLocks();
                 });
             };
 
@@ -306,6 +316,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 Dispatcher.UIThread.Post(() =>
                 {
                     UpdateProxyQueueSummary();
+                    UpdateVolumeBusyLocks();
                     if (job.Status == ProxyJobStatus.Completed && job.SettingsSnapshot.AutoQueueToCloudDelivery)
                     {
                         AutoQueueCompletedProxyToCloud(job);
@@ -323,6 +334,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             RefreshVisibleProxyWatchFolders();
             OffloadDestinationRoots.CollectionChanged += (_, _) => SyncOffloadProxyTargetChoices();
             SyncOffloadProxyTargetChoices();
+            EditorPeerPaths.CollectionChanged += (_, _) => SyncProfileProxyTargetChoices();
 
             // Probe decoders/GPU off the UI thread so startup stays snappy
             _ = Task.Run(() =>
@@ -709,6 +721,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _proxyEngine.SetPaused(IsProxyPaused);
             ProxyPauseButtonText = IsProxyPaused ? "Resume Queue" : "Pause Queue";
             UpdateProxyQueueSummary();
+            UpdateVolumeBusyLocks();
         }
 
         [RelayCommand]
@@ -761,6 +774,266 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ProxyResolutionMode.QuarterSource => "Quarter Source Resolution",
             _ => "1080p (1920x1080)"
         };
+
+        // --- SYNC PROFILE EDITOR: AUTO-PROXY & CLOUD DELIVERY ---
+        [ObservableProperty] private bool _editSyncAutoGenerateProxies = false;
+        [ObservableProperty] private string _selectedSyncProxyTargetModeOption = "All Online Peer Folders (<Peer>\\...\\Proxy\\)";
+        public string[] SyncProxyTargetModeOptions { get; } =
+        {
+            "All Online Peer Folders (<Peer>\\...\\Proxy\\)",
+            "Selected Peer Folders Only",
+            "Custom Proxy Location (Mirrored — Originals Untouched)"
+        };
+        [ObservableProperty] private bool _isSyncProxySelectedPeersMode = false;
+        [ObservableProperty] private bool _isSyncProxyCustomLocationMode = false;
+        public ObservableCollection<OffloadProxyTargetOption> SyncProxyTargetChoices { get; } = new();
+
+        [ObservableProperty] private string _editSyncAutoProxyCustomLocationRoot = string.Empty;
+        [ObservableProperty] private bool _editSyncAutoProxyIncludeSubfolder = true;
+        [ObservableProperty] private string _selectedSyncProxyCodecOption = "H.264 1080p Editorial (.mp4)";
+        [ObservableProperty] private string _selectedSyncProxyResolutionOption = "1080p (1920x1080)";
+        [ObservableProperty] private int _editSyncAutoProxyBitrateMbps = 8;
+        [ObservableProperty] private bool _editSyncAutoProxyUseGpu = true;
+        [ObservableProperty] private string _editSyncAutoProxyLutPath = string.Empty;
+        [ObservableProperty] private bool _editSyncAutoProxyBurnInTimecode = false;
+        [ObservableProperty] private bool _editSyncAutoProxyBurnInClipName = false;
+        [ObservableProperty] private bool _editSyncAutoProxyQueueToCloud = false;
+        [ObservableProperty] private bool _editSyncAutoCloudUploadSyncedFiles = false;
+
+        partial void OnSelectedSyncProxyTargetModeOptionChanged(string value)
+        {
+            IsSyncProxySelectedPeersMode = value != null && value.StartsWith("Selected", StringComparison.OrdinalIgnoreCase);
+            IsSyncProxyCustomLocationMode = value != null && value.StartsWith("Custom", StringComparison.OrdinalIgnoreCase);
+            if (IsSyncProxySelectedPeersMode) SyncProfileProxyTargetChoices();
+        }
+
+        private void SyncProfileProxyTargetChoices(IEnumerable<string>? preselected = null)
+        {
+            HashSet<string>? preselectedSet = preselected != null
+                ? new HashSet<string>(preselected, StringComparer.OrdinalIgnoreCase)
+                : null;
+            var prevStates = SyncProxyTargetChoices.ToDictionary(x => x.RootPath, x => x.IsSelected, StringComparer.OrdinalIgnoreCase);
+
+            SyncProxyTargetChoices.Clear();
+            foreach (var peer in EditorPeerPaths)
+            {
+                bool isChecked = preselectedSet != null
+                    ? (preselectedSet.Count == 0 || preselectedSet.Contains(peer))
+                    : (!prevStates.TryGetValue(peer, out bool saved) || saved);
+                SyncProxyTargetChoices.Add(new OffloadProxyTargetOption { RootPath = peer, IsSelected = isChecked });
+            }
+        }
+
+        private void ResetSyncAutoProxyEditor()
+        {
+            EditSyncAutoGenerateProxies = false;
+            SelectedSyncProxyTargetModeOption = SyncProxyTargetModeOptions[0];
+            EditSyncAutoProxyCustomLocationRoot = string.Empty;
+            EditSyncAutoProxyIncludeSubfolder = true;
+            SelectedSyncProxyCodecOption = ProxyCodecOptions[0];
+            SelectedSyncProxyResolutionOption = ProxyResolutionOptions[0];
+            EditSyncAutoProxyBitrateMbps = 8;
+            EditSyncAutoProxyUseGpu = true;
+            EditSyncAutoProxyLutPath = string.Empty;
+            EditSyncAutoProxyBurnInTimecode = false;
+            EditSyncAutoProxyBurnInClipName = false;
+            EditSyncAutoProxyQueueToCloud = false;
+            EditSyncAutoCloudUploadSyncedFiles = false;
+            SyncProfileProxyTargetChoices();
+        }
+
+        private void LoadSyncAutoProxyEditor(SyncProfile profile)
+        {
+            EditSyncAutoGenerateProxies = profile.AutoGenerateProxies;
+            SelectedSyncProxyTargetModeOption = profile.AutoProxyTargetMode switch
+            {
+                OffloadProxyTargetMode.SelectedBackups => SyncProxyTargetModeOptions[1],
+                OffloadProxyTargetMode.CustomLocation => SyncProxyTargetModeOptions[2],
+                _ => SyncProxyTargetModeOptions[0]
+            };
+            EditSyncAutoProxyCustomLocationRoot = profile.AutoProxyCustomLocationRoot ?? string.Empty;
+            EditSyncAutoProxyIncludeSubfolder = profile.AutoProxyIncludeProxySubfolder;
+            SelectedSyncProxyCodecOption = CodecToOption(profile.AutoProxyCodecPreset);
+            SelectedSyncProxyResolutionOption = ResolutionToOption(profile.AutoProxyResolutionMode);
+            EditSyncAutoProxyBitrateMbps = Math.Clamp(profile.AutoProxyBitrateMbps, 1, 100);
+            EditSyncAutoProxyUseGpu = profile.AutoProxyUseGpu;
+            EditSyncAutoProxyLutPath = profile.AutoProxyLutPath ?? string.Empty;
+            EditSyncAutoProxyBurnInTimecode = profile.AutoProxyBurnInTimecode;
+            EditSyncAutoProxyBurnInClipName = profile.AutoProxyBurnInClipName;
+            EditSyncAutoProxyQueueToCloud = profile.AutoProxyQueueToCloud;
+            EditSyncAutoCloudUploadSyncedFiles = profile.AutoCloudUploadSyncedFiles;
+            SyncProfileProxyTargetChoices(profile.AutoProxySelectedPeerFolders);
+        }
+
+        private void ApplySyncAutoProxyEditor(SyncProfile profile)
+        {
+            profile.AutoGenerateProxies = EditSyncAutoGenerateProxies;
+            profile.AutoProxyTargetMode = IsSyncProxyCustomLocationMode
+                ? OffloadProxyTargetMode.CustomLocation
+                : (IsSyncProxySelectedPeersMode ? OffloadProxyTargetMode.SelectedBackups : OffloadProxyTargetMode.AllBackups);
+            profile.AutoProxySelectedPeerFolders = SyncProxyTargetChoices
+                .Where(c => c.IsSelected)
+                .Select(c => c.RootPath)
+                .ToList();
+            profile.AutoProxyCustomLocationRoot = EditSyncAutoProxyCustomLocationRoot?.Trim() ?? string.Empty;
+            profile.AutoProxyIncludeProxySubfolder = EditSyncAutoProxyIncludeSubfolder;
+            profile.AutoProxyCodecPreset = OptionToCodec(SelectedSyncProxyCodecOption);
+            profile.AutoProxyResolutionMode = OptionToResolution(SelectedSyncProxyResolutionOption);
+            profile.AutoProxyBitrateMbps = Math.Clamp(EditSyncAutoProxyBitrateMbps, 1, 100);
+            profile.AutoProxyUseGpu = EditSyncAutoProxyUseGpu;
+            profile.AutoProxyLutPath = EditSyncAutoProxyLutPath?.Trim() ?? string.Empty;
+            profile.AutoProxyBurnInTimecode = EditSyncAutoProxyBurnInTimecode;
+            profile.AutoProxyBurnInClipName = EditSyncAutoProxyBurnInClipName;
+            profile.AutoProxyQueueToCloud = EditSyncAutoProxyQueueToCloud;
+            profile.AutoCloudUploadSyncedFiles = EditSyncAutoCloudUploadSyncedFiles;
+        }
+
+        private void EnqueuePostSyncProxiesAndCloud(SyncProfile profile, TransferRecord auditRecord)
+        {
+            if (profile == null || auditRecord == null) return;
+            if (!profile.AutoGenerateProxies && !profile.AutoCloudUploadSyncedFiles) return;
+
+            var changedFiles = auditRecord.Files
+                .Where(f => f.ActionKind == "Copied" || f.ActionKind == "Updated")
+                .ToList();
+            if (changedFiles.Count == 0) return;
+
+            // 1. Seamless Auto-Cloud Delivery of synced proxies/LUTs/reports (non-heavy files)
+            if (profile.AutoCloudUploadSyncedFiles)
+            {
+                var enabledTargets = CloudTargets.Where(t => t.IsEnabled).ToList();
+                if (enabledTargets.Count > 0)
+                {
+                    int cloudQueued = 0;
+                    var settings = _stateManager.LoadSettings();
+                    double maxProxyMbps = double.TryParse(settings.BitrateThreshold, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsedMbps) && parsedMbps > 0 ? parsedMbps : 12.0;
+                    foreach (var f in changedFiles)
+                    {
+                        string? localPath = f.DestinationPaths.FirstOrDefault(File.Exists)
+                            ?? (File.Exists(f.SourcePath) ? f.SourcePath : null);
+                        if (string.IsNullOrEmpty(localPath)) continue;
+
+                        foreach (var target in enabledTargets)
+                        {
+                            if (!_cloudEngine.IsFileEligibleForTarget(localPath, f.RelativePath, target, maxProxyMbps))
+                                continue;
+
+                            var fi = new FileInfo(localPath);
+                            string relKey = $"{profile.Name}/{f.RelativePath.Replace('\\', '/').TrimStart('/')}";
+                            var item = new CloudUploadItem
+                            {
+                                TargetId = target.TargetId,
+                                TargetName = target.Name,
+                                ProjectId = profile.ProjectId ?? string.Empty,
+                                SourceFilePath = localPath,
+                                RelativeTargetKey = relKey,
+                                FileName = fi.Name,
+                                SizeBytes = fi.Length,
+                                Status = CloudUploadStatus.Queued
+                            };
+                            lock (_cloudQueueLock) { CloudUploadQueue.Insert(0, item); }
+                            cloudQueued++;
+                        }
+                    }
+
+                    if (cloudQueued > 0)
+                    {
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            PersistCloudQueue();
+                            UpdateCloudQueueStats();
+                            ShowGlobalStatus($"Sync Cloud Delivery: queued {cloudQueued} file(s) from '{profile.Name}'.");
+                        });
+                    }
+                }
+            }
+
+            // 2. Post-Sync Auto-Proxy Generation (1x transcode -> N peers or Custom Mirrored Location)
+            if (!profile.AutoGenerateProxies) return;
+
+            var onlinePeers = profile.PeerFolders.Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p)).ToList();
+            if (onlinePeers.Count == 0) return;
+
+            var targetPeers = profile.AutoProxyTargetMode switch
+            {
+                OffloadProxyTargetMode.SelectedBackups => onlinePeers
+                    .Where(p => profile.AutoProxySelectedPeerFolders.Any(s => string.Equals(s, p, StringComparison.OrdinalIgnoreCase)))
+                    .ToList(),
+                OffloadProxyTargetMode.AllBackups => onlinePeers,
+                _ => new List<string>()
+            };
+
+            string ext = ProxyWatchFolder.GetOutputExtension(profile.AutoProxyCodecPreset);
+            var settingsTemplate = new ProxyWatchFolder
+            {
+                Id = $"sync_{profile.SyncID}",
+                Name = $"Sync: {profile.Name}",
+                ProjectId = profile.ProjectId,
+                SourceFolderPath = onlinePeers[0],
+                CodecPreset = profile.AutoProxyCodecPreset,
+                ResolutionMode = profile.AutoProxyResolutionMode,
+                BitrateMbps = profile.AutoProxyBitrateMbps,
+                UseHardwareAcceleration = profile.AutoProxyUseGpu,
+                LutCubePath = profile.AutoProxyLutPath,
+                BurnInTimecode = profile.AutoProxyBurnInTimecode,
+                BurnInClipName = profile.AutoProxyBurnInClipName,
+                AutoQueueToCloudDelivery = profile.AutoProxyQueueToCloud,
+                OutputMode = profile.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation
+                    ? ProxyOutputLocationMode.DedicatedProxyRootMirrored
+                    : ProxyOutputLocationMode.BesideOriginalsProxySubfolder,
+                CustomOutputRoot = profile.AutoProxyCustomLocationRoot,
+                IncludeProxySubfolderInMirror = profile.AutoProxyIncludeProxySubfolder
+            };
+
+            int proxyQueued = 0;
+            foreach (var f in changedFiles)
+            {
+                string? clipPath = f.DestinationPaths.FirstOrDefault(File.Exists)
+                    ?? (File.Exists(f.SourcePath) ? f.SourcePath : null);
+                if (string.IsNullOrEmpty(clipPath) || !ProxyTranscodeEngine.IsSupportedVideoFile(clipPath))
+                    continue;
+
+                string? parentName = Path.GetFileName(Path.GetDirectoryName(clipPath));
+                if (string.Equals(parentName, "Proxy", StringComparison.OrdinalIgnoreCase)) continue;
+
+                string relDir = Path.GetDirectoryName(f.RelativePath) ?? string.Empty;
+                string proxyFileName = Path.GetFileNameWithoutExtension(clipPath) + ext;
+
+                if (profile.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation &&
+                    !string.IsNullOrWhiteSpace(profile.AutoProxyCustomLocationRoot))
+                {
+                    string customBase = Path.GetFullPath(profile.AutoProxyCustomLocationRoot);
+                    string outDir = string.IsNullOrEmpty(relDir) ? customBase : Path.Combine(customBase, relDir);
+                    if (profile.AutoProxyIncludeProxySubfolder) outDir = Path.Combine(outDir, "Proxy");
+                    string customOut = Path.Combine(outDir, proxyFileName);
+
+                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, onlinePeers[0], explicitOutputPath: customOut) != null)
+                        proxyQueued++;
+                }
+                else
+                {
+                    if (targetPeers.Count == 0) continue;
+                    var outputs = targetPeers.Select(peer =>
+                    {
+                        string clipDir = string.IsNullOrEmpty(relDir) ? peer : Path.Combine(peer, relDir);
+                        return Path.Combine(clipDir, "Proxy", proxyFileName);
+                    }).ToList();
+
+                    string primaryOut = outputs[0];
+                    var mirrors = outputs.Skip(1).ToList();
+                    if (_proxyEngine.TryEnqueueClip(clipPath, settingsTemplate, onlinePeers[0], explicitOutputPath: primaryOut, additionalMirrorOutputs: mirrors) != null)
+                        proxyQueued++;
+                }
+            }
+
+            if (proxyQueued > 0)
+            {
+                string pausedNote = _proxyEngine.IsPaused ? " (queue paused — click 'Resume Queue' in Proxy Generator)" : string.Empty;
+                string cloudNote = profile.AutoProxyQueueToCloud ? " + Auto-Cloud Delivery" : string.Empty;
+                Dispatcher.UIThread.Post(() =>
+                    ShowGlobalStatus($"Sync Auto-Proxy: queued {proxyQueued} newly synced clip(s) from '{profile.Name}'{cloudNote}{pausedNote}."));
+            }
+        }
 
         private void DisposeProxyGenerator()
         {

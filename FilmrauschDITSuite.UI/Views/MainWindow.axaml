@@ -158,6 +158,12 @@
 						</StackPanel>
 
 						<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+							<Border IsVisible="{Binding AutoGenerateProxies}" Background="#0A281E" BorderBrush="#10B981" BorderThickness="1" CornerRadius="4" Padding="7,3">
+								<TextBlock Text="AUTO-PROXY" FontSize="10" FontWeight="Bold" Foreground="#10B981"/>
+							</Border>
+							<Border IsVisible="{Binding HasAutoCloudBadge}" Background="#0C1F33" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="4" Padding="7,3">
+								<TextBlock Text="+ CLOUD" FontSize="10" FontWeight="Bold" Foreground="#38BDF8"/>
+							</Border>
 							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="8,3">
 								<TextBlock Text="{Binding VerificationMode}" FontSize="11" Foreground="#10B981"/>
 							</Border>
@@ -951,6 +957,83 @@
                                                          Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
 											</StackPanel>
 										</Grid>
+
+										<!-- Post-Sync Auto-Proxy & Seamless Cloud Delivery -->
+										<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+											<StackPanel Spacing="10">
+												<TextBlock Text="POST-SYNC AUTO-PROXY &amp; CLOUD DELIVERY" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+
+												<WrapPanel Orientation="Horizontal">
+													<CheckBox IsChecked="{Binding EditSyncAutoGenerateProxies}"
+                                                              Content="Automatically generate proxy media for newly synced clips"
+                                                              FontSize="12" FontWeight="SemiBold" Foreground="#10B981" Margin="0,0,18,4"/>
+													<CheckBox IsChecked="{Binding EditSyncAutoCloudUploadSyncedFiles}"
+                                                              Content="Auto-upload synced Proxies / LUTs / Reports to Cloud Delivery"
+                                                              FontSize="12" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,0,0,4"/>
+												</WrapPanel>
+
+												<StackPanel IsVisible="{Binding EditSyncAutoGenerateProxies}" Spacing="8">
+													<Grid ColumnDefinitions="1.3*, 10, 1.1*, 10, 0.9*, 10, 0.55*">
+														<StackPanel Grid.Column="0" Spacing="3">
+															<TextBlock Text="Where to Store Proxies" FontSize="10.5" Foreground="#9EC3E8"/>
+															<ComboBox ItemsSource="{Binding SyncProxyTargetModeOptions}" SelectedItem="{Binding SelectedSyncProxyTargetModeOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+														</StackPanel>
+														<StackPanel Grid.Column="2" Spacing="3">
+															<TextBlock Text="Codec Preset" FontSize="10.5" Foreground="#9EC3E8"/>
+															<ComboBox ItemsSource="{Binding ProxyCodecOptions}" SelectedItem="{Binding SelectedSyncProxyCodecOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+														</StackPanel>
+														<StackPanel Grid.Column="4" Spacing="3">
+															<TextBlock Text="Resolution" FontSize="10.5" Foreground="#9EC3E8"/>
+															<ComboBox ItemsSource="{Binding ProxyResolutionOptions}" SelectedItem="{Binding SelectedSyncProxyResolutionOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+														</StackPanel>
+														<StackPanel Grid.Column="6" Spacing="3">
+															<TextBlock Text="Mbps" FontSize="10.5" Foreground="#9EC3E8"/>
+															<NumericUpDown Value="{Binding EditSyncAutoProxyBitrateMbps}" Minimum="1" Maximum="100" Increment="1" FormatString="0" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+														</StackPanel>
+													</Grid>
+
+													<!-- Selected Peer Folders Checklist -->
+													<Border IsVisible="{Binding IsSyncProxySelectedPeersMode}" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="10,7">
+														<StackPanel Spacing="4">
+															<TextBlock Text="SELECT WHICH PEER FOLDERS RECEIVE PROXIES (TRANSCODED ONCE, MIRRORED INSTANTLY):" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B"/>
+															<ItemsControl ItemsSource="{Binding SyncProxyTargetChoices}">
+																<ItemsControl.ItemTemplate>
+																	<DataTemplate x:DataType="models:OffloadProxyTargetOption">
+																		<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding RootPath}" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,0,2"/>
+																	</DataTemplate>
+																</ItemsControl.ItemTemplate>
+															</ItemsControl>
+														</StackPanel>
+													</Border>
+
+													<!-- Custom Proxy Location Picker -->
+													<Border IsVisible="{Binding IsSyncProxyCustomLocationMode}" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="10,7">
+														<StackPanel Spacing="6">
+															<TextBlock Text="CUSTOM PROXY LOCATION (MIRRORS RELATIVE FOLDER STRUCTURE WITHOUT COPYING ORIGINALS):" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B"/>
+															<Grid ColumnDefinitions="*, Auto, Auto">
+																<TextBox Grid.Column="0" Text="{Binding EditSyncAutoProxyCustomLocationRoot}" PlaceholderText="e.g., E:\Shuttle_Proxies or G:\My Drive\Proxies" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+																<Button Grid.Column="1" Content="Browse..." Click="BrowseSyncAutoProxyLocation_Click" Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" Padding="10,6" CornerRadius="4" Margin="6,0,10,0"/>
+																<CheckBox Grid.Column="2" IsChecked="{Binding EditSyncAutoProxyIncludeSubfolder}" Content="\Proxy\ subfolder" Foreground="#A1A1AA" FontSize="11" VerticalAlignment="Center"/>
+															</Grid>
+														</StackPanel>
+													</Border>
+
+													<!-- LUT + Options + Seamless Cloud Upload -->
+													<Grid ColumnDefinitions="1.2*, 12, *">
+														<Grid Grid.Column="0" ColumnDefinitions="*, Auto">
+															<TextBox Grid.Column="0" Text="{Binding EditSyncAutoProxyLutPath}" PlaceholderText="Optional .cube 3D LUT..." FontSize="11" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+															<Button Grid.Column="1" Content="LUT..." Click="BrowseSyncAutoProxyLut_Click" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="9,5" CornerRadius="4" Margin="6,0,0,0"/>
+														</Grid>
+														<WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+															<CheckBox IsChecked="{Binding EditSyncAutoProxyUseGpu}" Content="GPU" Foreground="#10B981" FontSize="11" Margin="0,0,10,0"/>
+															<CheckBox IsChecked="{Binding EditSyncAutoProxyBurnInTimecode}" Content="TC Burn-In" Foreground="#E8ECEF" FontSize="11" Margin="0,0,10,0"/>
+															<CheckBox IsChecked="{Binding EditSyncAutoProxyBurnInClipName}" Content="Clip Name" Foreground="#E8ECEF" FontSize="11" Margin="0,0,10,0"/>
+															<CheckBox IsChecked="{Binding EditSyncAutoProxyQueueToCloud}" Content="Upload Generated Proxies to Cloud" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="11"/>
+														</WrapPanel>
+													</Grid>
+												</StackPanel>
+											</StackPanel>
+										</Border>
 									</StackPanel>
 								</ScrollViewer>
 

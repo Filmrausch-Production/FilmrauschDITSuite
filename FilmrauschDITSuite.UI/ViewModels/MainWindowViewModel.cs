@@ -1614,7 +1614,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             foreach (var drive in ActiveVolumes)
             {
-                drive.IsBusyInTransfer = _pipelineManager.IsDriveRootInUse(drive.LastKnownLetter);
+                drive.IsBusyInTransfer =
+                    _pipelineManager.IsDriveRootInUse(drive.LastKnownLetter) ||
+                    _proxyEngine.IsDriveRootInUse(drive.LastKnownLetter);
             }
         }
 
@@ -1786,6 +1788,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private void StartNewProfile()
         {
             ResetProfileBuilderForm();
+            ResetSyncAutoProxyEditor();
             NavigateTo("Profiles");
             ShowProfilesSubView("Editor");
         }
@@ -1817,6 +1820,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ? ProfileExcludeModeOptions[1]
                 : ProfileExcludeModeOptions[0];
             CustomIgnorePatterns = profile.Ignore ?? string.Empty;
+            LoadSyncAutoProxyEditor(profile);
 
             NavigateTo("Profiles");
             ShowProfilesSubView("Editor");
@@ -1970,6 +1974,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.ProxyMode = existing.ContentFilterSummary;
                     existing.IgnoreMode = profileIgnoreMode;
                     existing.Ignore = CustomIgnorePatterns?.Trim() ?? string.Empty;
+                    ApplySyncAutoProxyEditor(existing);
                     existing.RefreshComputedStatuses();
 
                     _stateManager.SaveSyncProfiles(_allSyncProfiles);
@@ -2008,6 +2013,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             };
 
             newProfile.ProxyMode = newProfile.ContentFilterSummary;
+            ApplySyncAutoProxyEditor(newProfile);
             _allSyncProfiles.Add(newProfile);
             _stateManager.SaveSyncProfiles(_allSyncProfiles);
             RebuildFilteredProfileLists();
@@ -2491,7 +2497,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                         }
                                     }
                                 }
-                                else if (job.MultiPeerProfile != null &&
+                                if (job.MultiPeerProfile != null && auditRecord.FilesFailed == 0)
+                                {
+                                    EnqueuePostSyncProxiesAndCloud(job.MultiPeerProfile, auditRecord);
+                                }
+                                if (job.MultiPeerProfile != null &&
                                          auditRecord.FilesSkippedLocked > 0)
                                 {
                                     // One or more files were still being copied/written by Explorer or an NLE.

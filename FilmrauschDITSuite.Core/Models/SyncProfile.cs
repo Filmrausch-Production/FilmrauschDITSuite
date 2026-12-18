@@ -195,6 +195,25 @@ namespace FilmrauschDITSuite.Core.Models
             set => SetField(ref _hashRetries, value);
         }
 
+        // --- POST-SYNC AUTO-PROXY & CLOUD DELIVERY ---
+        public bool AutoGenerateProxies { get; set; } = false;
+        public OffloadProxyTargetMode AutoProxyTargetMode { get; set; } = OffloadProxyTargetMode.AllBackups;
+        public List<string> AutoProxySelectedPeerFolders { get; set; } = new();
+        public string AutoProxyCustomLocationRoot { get; set; } = string.Empty;
+        public bool AutoProxyIncludeProxySubfolder { get; set; } = true;
+        public ProxyCodecPreset AutoProxyCodecPreset { get; set; } = ProxyCodecPreset.H264Editorial;
+        public ProxyResolutionMode AutoProxyResolutionMode { get; set; } = ProxyResolutionMode.HD1080p;
+        public int AutoProxyBitrateMbps { get; set; } = 8;
+        public bool AutoProxyUseGpu { get; set; } = true;
+        public string AutoProxyLutPath { get; set; } = string.Empty;
+        public bool AutoProxyBurnInTimecode { get; set; } = false;
+        public bool AutoProxyBurnInClipName { get; set; } = false;
+        public bool AutoProxyQueueToCloud { get; set; } = false;
+        public bool AutoCloudUploadSyncedFiles { get; set; } = false;
+
+        [JsonIgnore]
+        public bool HasAutoCloudBadge => AutoProxyQueueToCloud || AutoCloudUploadSyncedFiles;
+
         /// <summary>
         /// Migrates legacy SourceFolder + DestinationFolders into PeerFolders automatically.
         /// </summary>

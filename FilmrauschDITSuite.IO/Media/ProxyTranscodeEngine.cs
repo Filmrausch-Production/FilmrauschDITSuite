@@ -33,7 +33,7 @@ namespace FilmrauschDITSuite.IO.Media
 
         private readonly MediaProbeService _probeService;
         private readonly Channel<ProxyJobItem> _queue = Channel.CreateUnbounded<ProxyJobItem>();
-        private readonly ConcurrentDictionary<string, byte> _activeSourcePaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, ProxyJobItem> _activeJobs = new(StringComparer.OrdinalIgnoreCase);
         private readonly CancellationTokenSource _engineCts = new();
         private readonly Task _workerTask;
 
@@ -43,11 +43,38 @@ namespace FilmrauschDITSuite.IO.Media
         private ProxyDecoderCapabilities? _cachedCapabilities;
 
         public event Action<ProxyJobItem>? JobEnqueued;
+        public event Action<ProxyJobItem>? JobStarted;
         public event Action<ProxyJobItem>? JobCompleted;
         public event Action<string>? LogMessage;
 
         public bool IsPaused => _isPaused;
-        public bool IsBusy => _isProcessingJob || !_activeSourcePaths.IsEmpty;
+        public bool IsBusy => _isProcessingJob || (!_isPaused && !_activeJobs.IsEmpty);
+
+        /// <summary>
+        /// Returns true if any currently active (or queued while unpaused) proxy transcode job
+        /// reads from or writes to the given drive root (including AdditionalMirrorOutputPaths).
+        /// Used by Hardware Bay to lock affected drives against accidental Eject or Fake-Format!
+        /// </summary>
+        public bool IsDriveRootInUse(string? driveRoot)
+        {
+            if (string.IsNullOrWhiteSpace(driveRoot)) return false;
+            string norm = driveRoot.TrimEnd('\\') + "\\";
+
+            foreach (var job in _activeJobs.Values)
+            {
+                if (_isPaused && job.Status != ProxyJobStatus.Transcoding) continue;
+                if (PathStartsWithRoot(job.SourcePath, norm) ||
+                    PathStartsWithRoot(job.OutputPath, norm) ||
+                    job.AdditionalMirrorOutputPaths.Any(m => PathStartsWithRoot(m, norm)))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool PathStartsWithRoot(string? path, string normRoot)
+            => !string.IsNullOrWhiteSpace(path) && path.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase);
 
         public ProxyTranscodeEngine(MediaProbeService? probeService = null)
         {
@@ -222,10 +249,6 @@ namespace FilmrauschDITSuite.IO.Media
                 return null;
             }
 
-            // Avoid duplicate queue entries for the same source file
-            if (!_activeSourcePaths.TryAdd(fullSource, 0))
-                return null;
-
             var snapshot = CloneSettings(settings);
             var job = new ProxyJobItem
             {
@@ -238,6 +261,10 @@ namespace FilmrauschDITSuite.IO.Media
                 Status = ProxyJobStatus.Queued,
                 StatusDetail = _isPaused ? "Queued (Paused)" : "Queued"
             };
+
+            // Avoid duplicate queue entries for the same source file
+            if (!_activeJobs.TryAdd(fullSource, job))
+                return null;
 
             _queue.Writer.TryWrite(job);
             JobEnqueued?.Invoke(job);
@@ -389,6 +416,8 @@ namespace FilmrauschDITSuite.IO.Media
 
                     try
                     {
+                        job.Status = ProxyJobStatus.Transcoding;
+                        JobStarted?.Invoke(job);
                         await ProcessSingleJobAsync(job, linkedCts.Token);
                     }
                     catch (OperationCanceledException)
@@ -406,7 +435,7 @@ namespace FilmrauschDITSuite.IO.Media
                     {
                         _activeJobCts = null;
                         _isProcessingJob = false;
-                        _activeSourcePaths.TryRemove(job.SourcePath, out _);
+                        _activeJobs.TryRemove(job.SourcePath, out _);
                         JobCompleted?.Invoke(job);
                     }
                 }
@@ -1014,6 +1043,7 @@ namespace FilmrauschDITSuite.IO.Media
 
             try
             {
+                string decodeErr = string.Empty;
                 bool decodeOk = await Task.Run(() =>
                 {
                     return BlackmagicRawBridge.DecodeAllFramesSequential(
@@ -1091,18 +1121,34 @@ namespace FilmrauschDITSuite.IO.Media
                             return true;
                         },
                         ct,
-                        out string decodeErr);
+                        out decodeErr);
                 }, ct);
 
                 if (ffmpegProc != null)
                 {
+                    job.StatusDetail = "Finalizing proxy file...";
                     try { ffmpegProc.StandardInput.BaseStream.Flush(); } catch { }
+                    try { ffmpegProc.StandardInput.BaseStream.Close(); } catch { }
                     try { ffmpegProc.StandardInput.Close(); } catch { }
-                    await ffmpegProc.WaitForExitAsync(ct);
+                    try { ffmpegProc.StandardInput.Dispose(); } catch { }
+
+                    using var finCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    finCts.CancelAfter(TimeSpan.FromSeconds(45));
+                    try
+                    {
+                        await ffmpegProc.WaitForExitAsync(finCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        try { if (!ffmpegProc.HasExited) ffmpegProc.Kill(entireProcessTree: true); } catch { }
+                        return (false, "ffmpeg timed out while finalizing MP4 output.", encoder);
+                    }
                 }
 
                 bool ok = decodeOk && ffmpegProc != null && ffmpegProc.ExitCode == 0;
-                string err = stderrBuffer.Count > 0 ? string.Join(" | ", stderrBuffer) : string.Empty;
+                string err = stderrBuffer.Count > 0
+                    ? string.Join(" | ", stderrBuffer)
+                    : (!decodeOk ? decodeErr : string.Empty);
                 return (ok, err, encoder);
             }
             catch (OperationCanceledException)
