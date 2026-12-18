@@ -1,0 +1,255 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using FilmrauschDITSuite.UI.Services;
+
+namespace FilmrauschDITSuite.UI.ViewModels
+{
+    public partial class MainWindowViewModel
+    {
+        private const string FeedbackEmailAddress = "info@filmrausch-production.com";
+
+        // --- UPDATE CHANGELOG OVERLAY STATE (SHOWN BEFORE DOWNLOADING OR INSTALLING) ---
+        [ObservableProperty] private bool _isUpdateChangelogOverlayOpen = false;
+        [ObservableProperty] private bool _isAppUpdateAvailable = false;
+        [ObservableProperty] private bool _isDownloadingUpdate = false;
+        [ObservableProperty] private int _updateDownloadProgress = 0;
+        [ObservableProperty] private string _pendingUpdateVersion = string.Empty;
+        [ObservableProperty] private string _pendingUpdateReleaseDate = string.Empty;
+        [ObservableProperty] private string _pendingUpdateChangelog = string.Empty;
+        [ObservableProperty] private string _pendingUpdateReleaseUrl = $"{UpdateService.ReleasesRepoUrl}/releases";
+
+        public bool HasPendingUpdateChangelog => !string.IsNullOrWhiteSpace(PendingUpdateChangelog);
+        public bool ShowUpdateBottomBar => IsAppUpdateAvailable || IsAppUpdateReady;
+        public string UpdateHeaderComparison => string.IsNullOrWhiteSpace(PendingUpdateVersion)
+            ? $"Current: {AppVersionDisplay}"
+            : $"{AppVersionDisplay}  ->  v{PendingUpdateVersion}" +
+              (string.IsNullOrWhiteSpace(PendingUpdateReleaseDate) ? string.Empty : $"  ({PendingUpdateReleaseDate})");
+
+        partial void OnPendingUpdateChangelogChanged(string value) => OnPropertyChanged(nameof(HasPendingUpdateChangelog));
+        partial void OnPendingUpdateVersionChanged(string value) => OnPropertyChanged(nameof(UpdateHeaderComparison));
+        partial void OnPendingUpdateReleaseDateChanged(string value) => OnPropertyChanged(nameof(UpdateHeaderComparison));
+        partial void OnIsAppUpdateAvailableChanged(bool value) => OnPropertyChanged(nameof(ShowUpdateBottomBar));
+
+        [RelayCommand]
+        private void OpenUpdateChangelogOverlay()
+        {
+            IsUpdateChangelogOverlayOpen = true;
+        }
+
+        [RelayCommand]
+        private void CloseUpdateChangelogOverlay()
+        {
+            IsUpdateChangelogOverlayOpen = false;
+        }
+
+        [RelayCommand]
+        private async Task DownloadPendingUpdateAsync()
+        {
+            if (IsDownloadingUpdate || IsAppUpdateReady || !IsAppUpdateAvailable) return;
+            IsDownloadingUpdate = true;
+            UpdateDownloadProgress = 0;
+            SettingsUpdateStatusText = $"Downloading update v{PendingUpdateVersion}... 0%";
+
+            try
+            {
+                var res = await _updateService.DownloadPendingUpdateAsync(pct =>
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        UpdateDownloadProgress = pct;
+                        SettingsUpdateStatusText = $"Downloading update v{PendingUpdateVersion}... {pct}%";
+                    });
+                });
+
+                SettingsUpdateStatusText = res.StatusMessage;
+                if (res.UpdateDownloaded && !string.IsNullOrEmpty(res.TargetVersion))
+                {
+                    UpdateDownloadProgress = 100;
+                    IsAppUpdateReady = true;
+                    AppUpdateReadyLabel = $"Update Ready (v{res.TargetVersion}) — Review Changelog & Install";
+                    ShowGlobalStatus($"Update v{res.TargetVersion} downloaded — click 'Restart & Install' when transfers are idle.");
+                }
+            }
+            finally
+            {
+                IsDownloadingUpdate = false;
+            }
+        }
+
+        [RelayCommand]
+        private void OpenUpdateReleaseOnGitHub()
+        {
+            string url = string.IsNullOrWhiteSpace(PendingUpdateReleaseUrl)
+                ? $"{UpdateService.ReleasesRepoUrl}/releases"
+                : PendingUpdateReleaseUrl;
+            OpenExternalUrl(url);
+        }
+
+        // --- IN-APP FEEDBACK & BUG REPORT OVERLAY (BETA / DEVELOPMENT) ---
+        [ObservableProperty] private bool _isFeedbackOverlayOpen = false;
+        [ObservableProperty] private string _selectedFeedbackCategory = "Bug Report";
+        public string[] FeedbackCategories { get; } =
+        {
+            "Bug Report",
+            "Feature Request",
+            "UI / UX Feedback",
+            "General Feedback"
+        };
+
+        [ObservableProperty] private string _feedbackTitle = string.Empty;
+        [ObservableProperty] private string _feedbackDescription = string.Empty;
+        [ObservableProperty] private bool _feedbackIncludeDiagnostics = true;
+        [ObservableProperty] private string _feedbackValidationError = string.Empty;
+        [ObservableProperty] private bool _hasFeedbackValidationError = false;
+        [ObservableProperty] private string _feedbackStatusBanner = string.Empty;
+        [ObservableProperty] private bool _hasFeedbackStatusBanner = false;
+
+        [RelayCommand]
+        private void OpenFeedbackOverlay()
+        {
+            FeedbackValidationError = string.Empty;
+            HasFeedbackValidationError = false;
+            FeedbackStatusBanner = string.Empty;
+            HasFeedbackStatusBanner = false;
+            IsFeedbackOverlayOpen = true;
+        }
+
+        [RelayCommand]
+        private void CloseFeedbackOverlay()
+        {
+            IsFeedbackOverlayOpen = false;
+        }
+
+        public bool TryBuildFeedbackPayload(out string subject, out string body, out string githubLabel)
+        {
+            if (string.IsNullOrWhiteSpace(FeedbackTitle) || string.IsNullOrWhiteSpace(FeedbackDescription))
+            {
+                FeedbackValidationError = "Please enter both a short title and a description before submitting.";
+                HasFeedbackValidationError = true;
+                subject = string.Empty;
+                body = string.Empty;
+                githubLabel = string.Empty;
+                return false;
+            }
+
+            HasFeedbackValidationError = false;
+            FeedbackValidationError = string.Empty;
+
+            string category = string.IsNullOrWhiteSpace(SelectedFeedbackCategory) ? "General Feedback" : SelectedFeedbackCategory;
+            subject = $"[{category}] {FeedbackTitle.Trim()}";
+            githubLabel = category switch
+            {
+                "Bug Report" => "bug",
+                "Feature Request" => "enhancement",
+                _ => "feedback"
+            };
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"### Category: {category}");
+            sb.AppendLine();
+            sb.AppendLine(FeedbackDescription.Trim());
+
+            if (FeedbackIncludeDiagnostics)
+            {
+                sb.AppendLine();
+                sb.AppendLine("---");
+                sb.AppendLine("### System & App Diagnostics");
+                sb.AppendLine($"- **App Version:** {AppVersionDisplay}");
+                sb.AppendLine($"- **Install Mode:** {(_updateService.IsInstalledViaVelopack ? "Velopack Installed" : "Preview / Portable")}");
+                sb.AppendLine($"- **OS:** {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
+                sb.AppendLine($"- **.NET Runtime:** {RuntimeInformation.FrameworkDescription}");
+                sb.AppendLine($"- **Decoders:** {ProxyFfmpegBadge} | {ProxyGpuBadge} | {ProxyBrawBadge}");
+                sb.AppendLine($"- **Active Tab:** {GetActiveTabName()}");
+                sb.AppendLine($"- **Timestamp (UTC):** {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
+            }
+
+            body = sb.ToString();
+            SaveLocalFeedbackBackup(subject, body);
+            return true;
+        }
+
+        [RelayCommand]
+        private void SubmitFeedbackGitHub()
+        {
+            if (!TryBuildFeedbackPayload(out string subject, out string body, out string label))
+                return;
+
+            string url = $"{UpdateService.ReleasesRepoUrl}/issues/new" +
+                         $"?title={Uri.EscapeDataString(subject)}" +
+                         $"&body={Uri.EscapeDataString(body)}" +
+                         $"&labels={Uri.EscapeDataString(label)}";
+
+            OpenExternalUrl(url);
+            FeedbackStatusBanner = "Opened pre-filled GitHub Issue in your browser (and saved a local backup in AppData\\Feedback).";
+            HasFeedbackStatusBanner = true;
+            ShowGlobalStatus("Opened GitHub Feedback Issue in your browser.");
+        }
+
+        [RelayCommand]
+        private void SubmitFeedbackEmail()
+        {
+            if (!TryBuildFeedbackPayload(out string subject, out string body, out _))
+                return;
+
+            string mailto = $"mailto:{FeedbackEmailAddress}" +
+                            $"?subject={Uri.EscapeDataString($"Filmrausch DIT Suite {subject}")}" +
+                            $"&body={Uri.EscapeDataString(body)}";
+
+            OpenExternalUrl(mailto);
+            FeedbackStatusBanner = $"Opened your email client addressed to {FeedbackEmailAddress} (and saved a local backup).";
+            HasFeedbackStatusBanner = true;
+            ShowGlobalStatus("Opened email client with your feedback report.");
+        }
+
+        public void NotifyFeedbackCopiedToClipboard()
+        {
+            FeedbackStatusBanner = "Formatted feedback report copied to clipboard (and saved locally in AppData\\Feedback).";
+            HasFeedbackStatusBanner = true;
+            ShowGlobalStatus("Feedback report copied to clipboard.");
+        }
+
+        private string GetActiveTabName()
+        {
+            if (IsOffloadViewVisible) return "Offload Media";
+            if (IsProfilesViewVisible) return "Sync Profiles";
+            if (IsReportsViewVisible) return "Reports & History";
+            if (IsCloudViewVisible) return "Cloud Delivery";
+            if (IsProxyViewVisible) return "Proxy Generator";
+            return "Unknown";
+        }
+
+        private static void SaveLocalFeedbackBackup(string subject, string body)
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "FilmrauschDITSuite", "Feedback");
+                Directory.CreateDirectory(dir);
+                string file = Path.Combine(dir, $"feedback_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
+                File.WriteAllText(file, $"{subject}{Environment.NewLine}{new string('=', 60)}{Environment.NewLine}{body}");
+            }
+            catch { }
+        }
+
+        private static void OpenExternalUrl(string url)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = url,
+                    UseShellExecute = true
+                });
+            }
+            catch { }
+        }
+    }
+}

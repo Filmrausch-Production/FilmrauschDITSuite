@@ -1,0 +1,28 @@
+# Changelog — Filmrausch DIT Suite
+
+All notable changes to Filmrausch DIT Suite are documented in this file.
+GitHub Actions automatically publishes the matching version section into the GitHub Release notes, which are shown inside the in-app Update Window before downloading or installing.
+
+## [Unreleased]
+### Added
+- **Built-In Proxy Generator Tab**: Background transcoding with NVIDIA NVENC / Intel QSV / AMD AMF GPU auto-detect (and automatic CPU fallback), H.264 Editorial, H.265 Compact, Apple ProRes 422 Proxy, and Avid DNxHR LB presets, optional `.cube` 3D LUT and Timecode/Clip-Name burn-in, Watch Folders, Quick Drag-and-Drop, Extract Proxies, Delete Proxies, and Auto-Send to Cloud Delivery.
+- **Upfront Proxy Output Location Modes**: Choose *Beside Originals (`\Proxy\`)* OR *Dedicated Proxy Location (Mirrored Folder Structure)* before generating proxies so proxies never live alongside camera originals.
+- **In-App Feedback & Bug Reporting**: New `Feedback` button in the top header with Category selector, optional System Diagnostics, GitHub Issue submission, Email submission, Clipboard copy, and automatic local offline backup.
+- **Pre-Download Update Changelog**: Software Updates now fetch and display the full release changelog **before** downloading or installing any update.
+- **Pre-Release Preview Build Script**: `scripts/build-preview.ps1` produces `preview\FilmrauschDITSuite.exe` for rapid local testing before tagging a release.
+
+### Fixed
+- **Daily PDF Report Filmstrips**: Removed fixed 104pt height box so every 4-frame video filmstrip border hugs the exact natural aspect height with zero wasted whitespace underneath.
+- **Velopack Update Safety**: Isolated `ffmpeg` and `ffprobe` working directories to `%TEMP%` so child processes never lock the app directory during auto-updates.
+
+## [v1.0.2]
+### Fixed
+- **Cloud Delivery OAuth**: Fixed port `53682` collision, added optional custom Google Workspace OAuth Client ID / Client Secret fields to bypass Google `403: rate_limit_exceeded` on shared `rclone` credentials, and isolated `rclone` working directory to `%TEMP%` so auto-updates apply cleanly.
+
+## [v1.0.1]
+### Fixed
+- Verified end-to-end Velopack delta auto-update pipeline via GitHub Actions and public `FilmrauschDITSuite-Releases` repository.
+
+## [v1.0.0]
+### Added
+- Initial public Windows installer release of **Filmrausch DIT Suite** with 1→N Simultaneous Offload, Multi-Folder Delta Sync, Watchdog with Active-Write Protection, ASC-MHL v2.0 verification, Parashoot Fake-Format & Restore, Daily PDF Reports with 4-frame contact strips, Cloud Delivery, and Velopack Auto-Updater.

@@ -707,6 +707,22 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        private async void CopyFeedbackReport_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm) return;
+            if (!vm.TryBuildFeedbackPayload(out string subject, out string body, out _))
+                return;
+
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel?.Clipboard != null)
+            {
+                await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(
+                    topLevel.Clipboard,
+                    $"{subject}{Environment.NewLine}{Environment.NewLine}{body}");
+                vm.NotifyFeedbackCopiedToClipboard();
+            }
+        }
+
         private static bool TryParseVolumeDragPayload(string? text, out string hybridKey, out string driveLetter)
         {
             hybridKey = string.Empty;

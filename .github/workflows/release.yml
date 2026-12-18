@@ -44,7 +44,7 @@ jobs:
         shell: pwsh
         run: dotnet build -c Release -p:Version=${{ steps.ver.outputs.version }}
 
-      - name: Run Automated Verification Suite (16/16 Quality Gate)
+      - name: Run Automated Verification Suite (17/17 Quality Gate)
         shell: pwsh
         run: dotnet run --project FilmrauschDITSuite.TestRunner -c Release --no-build -- --ci
 
@@ -104,3 +104,33 @@ jobs:
             --merge `
             --publish `
             -o ./Releases
+
+          # Populate GitHub Release body from CHANGELOG.md so the in-app Update Window shows exact changes before download/install
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $notes = ""
+          if (Test-Path "./CHANGELOG.md") {
+            $raw = Get-Content "./CHANGELOG.md" -Raw
+            $escapedTag = [regex]::Escape($tag)
+            $m = [regex]::Match($raw, "(?ms)^## \[$escapedTag\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)")
+            if (-not $m.Success) {
+              $m = [regex]::Match($raw, "(?ms)^## \[Unreleased\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)")
+            }
+            if ($m.Success) {
+              $notes = $m.Groups[1].Value.Trim()
+            }
+          }
+          if (-not [string]::IsNullOrWhiteSpace($notes)) {
+            $headers = @{
+              Authorization = "Bearer $env:RELEASES_REPO_TOKEN"
+              Accept = "application/vnd.github+json"
+              "User-Agent" = "FilmrauschDITSuite-CI"
+            }
+            try {
+              $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Filmrausch-Production/FilmrauschDITSuite-Releases/releases/tags/$tag" -Headers $headers -Method Get
+              $patchBody = @{ body = $notes } | ConvertTo-Json -Depth 4
+              Invoke-RestMethod -Uri "https://api.github.com/repos/Filmrausch-Production/FilmrauschDITSuite-Releases/releases/$($rel.id)" -Headers $headers -Method Patch -Body $patchBody -ContentType "application/json" | Out-Null
+              Write-Host "Updated GitHub Release notes for $tag from CHANGELOG.md."
+            } catch {
+              Write-Warning "Could not attach CHANGELOG.md release notes: $_"
+            }
+          }

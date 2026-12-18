@@ -270,11 +270,16 @@
 						</StackPanel>
 					</Border>
 
-					<!-- Reload & Settings (Right — plenty of breathing room, never clips!) -->
+					<!-- Reload, Feedback & Settings (Right — plenty of breathing room, never clips!) -->
 					<StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
 						<Button Content="↻ Reload" ToolTip.Tip="Rescan drives, free space, and online/offline folder statuses"
                                 Command="{Binding RefreshWorkspaceCommand}"
                                 Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
+                                CornerRadius="6" Padding="11,6" FontSize="12" FontWeight="SemiBold"/>
+
+						<Button Content="Feedback" ToolTip.Tip="Report a bug, request a feature, or share beta feedback"
+                                Command="{Binding OpenFeedbackOverlayCommand}"
+                                Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
                                 CornerRadius="6" Padding="11,6" FontSize="12" FontWeight="SemiBold"/>
 
 						<Button Content="⚙ Settings" Command="{Binding OpenSettingsCommand}"
@@ -1764,11 +1769,16 @@
 				</StackPanel>
 				</Border>
 
-				<!-- Sleek Auto-Updater Ready Pill (Strictly Locked While Transfers Are Active!) -->
-				<Border IsVisible="{Binding IsAppUpdateReady}" Background="#1E1708" BorderBrush="#DFCA9B" BorderThickness="0,1,0,0" Padding="20,7">
-					<Grid ColumnDefinitions="*, Auto">
+				<!-- Sleek Auto-Updater Pill (Always Lets User Review Changelog Before Downloading or Installing!) -->
+				<Border IsVisible="{Binding ShowUpdateBottomBar}" Background="#1E1708" BorderBrush="#DFCA9B" BorderThickness="0,1,0,0" Padding="20,7">
+					<Grid ColumnDefinitions="*, Auto, Auto">
 						<TextBlock Grid.Column="0" Text="{Binding AppUpdateReadyLabel}" FontSize="12" FontWeight="SemiBold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
-						<Button Grid.Column="1" Content="Restart &amp; Install Update"
+						<Button Grid.Column="1" Content="Review Changelog"
+                                Command="{Binding OpenUpdateChangelogOverlayCommand}"
+                                Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#DFCA9B" BorderThickness="1"
+                                FontWeight="SemiBold" FontSize="11.5" Padding="12,5" CornerRadius="5" Margin="0,0,8,0"/>
+						<Button Grid.Column="2" Content="Restart &amp; Install Update"
+                                IsVisible="{Binding IsAppUpdateReady}"
                                 Command="{Binding RestartAndInstallUpdateCommand}"
                                 IsEnabled="{Binding !HasActiveTransfer}"
                                 ToolTip.Tip="Disabled automatically while any transfer is running"
@@ -1787,6 +1797,118 @@
 				</Border>
 			</StackPanel>
 		</Grid>
+
+		<!-- SOFTWARE UPDATE CHANGELOG OVERLAY (REVIEW CHANGES BEFORE DOWNLOADING OR INSTALLING) -->
+		<Border IsVisible="{Binding IsUpdateChangelogOverlayOpen}" Background="#CC020508" ZIndex="1002">
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="2" CornerRadius="10"
+                    Padding="24" Width="620" MaxHeight="560" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #E6000000">
+				<Grid RowDefinitions="Auto, Auto, *, Auto, Auto">
+					<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,4">
+						<TextBlock Grid.Column="0" Text="SOFTWARE UPDATE — WHAT'S NEW" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+						<Button Grid.Column="1" Content="Close" Command="{Binding CloseUpdateChangelogOverlayCommand}" Background="Transparent" Foreground="#71717A" FontSize="11.5" Padding="6,2"/>
+					</Grid>
+
+					<StackPanel Grid.Row="1" Spacing="4" Margin="0,0,0,12">
+						<TextBlock Text="{Binding UpdateHeaderComparison}" FontSize="13" FontWeight="SemiBold" Foreground="#9EC3E8"/>
+						<TextBlock Text="{Binding SettingsUpdateStatusText}" FontSize="11.5" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+					</StackPanel>
+
+					<Border Grid.Row="2" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14" MinHeight="180" MaxHeight="300">
+						<ScrollViewer>
+							<TextBlock Text="{Binding PendingUpdateChangelog}" FontSize="12" Foreground="#E8ECEF" TextWrapping="Wrap" LineHeight="19"/>
+						</ScrollViewer>
+					</Border>
+
+					<ProgressBar Grid.Row="3" IsVisible="{Binding IsDownloadingUpdate}" Minimum="0" Maximum="100" Value="{Binding UpdateDownloadProgress}"
+                                 Height="6" Foreground="#DFCA9B" Background="#05080C" CornerRadius="3" Margin="0,12,0,0"/>
+
+					<Grid Grid.Row="4" ColumnDefinitions="Auto, *, Auto" Margin="0,16,0,0">
+						<Button Grid.Column="0" Content="View on GitHub" Command="{Binding OpenUpdateReleaseOnGitHubCommand}"
+                                Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
+                                FontSize="11.5" Padding="12,8" CornerRadius="5"/>
+						<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+							<Button Content="Later" Command="{Binding CloseUpdateChangelogOverlayCommand}"
+                                    Background="#05080C" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1"
+                                    FontSize="12" Padding="14,8" CornerRadius="5"/>
+							<Button Content="Download Update"
+                                    IsVisible="{Binding IsAppUpdateAvailable}"
+                                    IsEnabled="{Binding !IsDownloadingUpdate}"
+                                    Command="{Binding DownloadPendingUpdateCommand}"
+                                    Background="#0C1F33" Foreground="#9EC3E8" BorderBrush="#38BDF8" BorderThickness="1"
+                                    FontWeight="Bold" FontSize="12" Padding="16,8" CornerRadius="5"/>
+							<Button Content="Restart &amp; Install"
+                                    IsVisible="{Binding IsAppUpdateReady}"
+                                    IsEnabled="{Binding !HasActiveTransfer}"
+                                    Command="{Binding RestartAndInstallUpdateCommand}"
+                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
+                                    FontSize="12" Padding="16,8" CornerRadius="5"/>
+						</StackPanel>
+					</Grid>
+				</Grid>
+			</Border>
+		</Border>
+
+		<!-- IN-APP FEEDBACK & BUG REPORT OVERLAY (BETA / DEVELOPMENT) -->
+		<Border IsVisible="{Binding IsFeedbackOverlayOpen}" Background="#CC020508" ZIndex="1003">
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="2" CornerRadius="10"
+                    Padding="24" Width="580" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #E6000000">
+				<StackPanel Spacing="12">
+					<Grid ColumnDefinitions="*, Auto">
+						<StackPanel Grid.Column="0" Spacing="2">
+							<TextBlock Text="SEND FEEDBACK &amp; BUG REPORTS" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+							<TextBlock Text="Filmrausch DIT Suite is actively developed — share bugs, ideas, or workflow friction directly." FontSize="11.5" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+						</StackPanel>
+						<Button Grid.Column="1" Content="Close" Command="{Binding CloseFeedbackOverlayCommand}" Background="Transparent" Foreground="#71717A" FontSize="11.5" Padding="6,2" VerticalAlignment="Top"/>
+					</Grid>
+
+					<Grid ColumnDefinitions="180, 10, *">
+						<StackPanel Grid.Column="0" Spacing="4">
+							<TextBlock Text="Category" FontSize="11" Foreground="#9EC3E8"/>
+							<ComboBox ItemsSource="{Binding FeedbackCategories}" SelectedItem="{Binding SelectedFeedbackCategory}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+						<StackPanel Grid.Column="2" Spacing="4">
+							<TextBlock Text="Short Title / Summary" FontSize="11" Foreground="#9EC3E8"/>
+							<TextBox Text="{Binding FeedbackTitle}" PlaceholderText="e.g., Proxy Generator LUT path with spaces" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+						</StackPanel>
+					</Grid>
+
+					<StackPanel Spacing="4">
+						<TextBlock Text="Details (steps to reproduce, expected behavior, or feature idea)" FontSize="11" Foreground="#9EC3E8"/>
+						<TextBox Text="{Binding FeedbackDescription}" AcceptsReturn="True" TextWrapping="Wrap" Height="130"
+                                 PlaceholderText="Describe what happened or what would make your on-set workflow smoother..."
+                                 Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					</StackPanel>
+
+					<CheckBox IsChecked="{Binding FeedbackIncludeDiagnostics}"
+                              Content="Attach system diagnostics (app version, OS, .NET &amp; GPU/decoder status — zero file paths or credentials)"
+                              FontSize="11.5" Foreground="#A1A1AA"/>
+
+					<Border IsVisible="{Binding HasFeedbackValidationError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,6">
+						<TextBlock Text="{Binding FeedbackValidationError}" Foreground="#FCA5A5" FontSize="11.5"/>
+					</Border>
+
+					<Border IsVisible="{Binding HasFeedbackStatusBanner}" Background="#0B2419" BorderBrush="#10B981" BorderThickness="1" CornerRadius="4" Padding="10,6">
+						<TextBlock Text="{Binding FeedbackStatusBanner}" Foreground="#6EE7B7" FontSize="11.5" TextWrapping="Wrap"/>
+					</Border>
+
+					<Grid ColumnDefinitions="Auto, *, Auto" Margin="0,6,0,0">
+						<Button Grid.Column="0" Content="Copy Report" Click="CopyFeedbackReport_Click"
+                                Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1"
+                                FontSize="11.5" Padding="12,8" CornerRadius="5"/>
+						<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+							<Button Content="Send via Email" Command="{Binding SubmitFeedbackEmailCommand}"
+                                    Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
+                                    FontSize="12" Padding="14,8" CornerRadius="5"/>
+							<Button Content="Submit on GitHub" Command="{Binding SubmitFeedbackGitHubCommand}"
+                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
+                                    FontSize="12" Padding="16,8" CornerRadius="5"/>
+						</StackPanel>
+					</Grid>
+				</StackPanel>
+			</Border>
+		</Border>
 
 		<!-- MANUAL FAKE-FORMAT CONFIRMATION OVERLAY (INLINE, ZERO POPUP WINDOWS) -->
 		<Border IsVisible="{Binding HasFakeFormatConfirmOverlay}" Background="#CC020508" ZIndex="1001">

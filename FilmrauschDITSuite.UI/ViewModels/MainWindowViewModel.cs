@@ -82,24 +82,41 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _appUpdateReadyLabel = string.Empty;
         [ObservableProperty] private string _settingsUpdateStatusText = string.Empty;
 
+        partial void OnIsAppUpdateReadyChanged(bool value) => OnPropertyChanged(nameof(ShowUpdateBottomBar));
+
         [RelayCommand]
         private async Task CheckForUpdatesManuallyAsync()
         {
-            if (IsCheckingForUpdates) return;
+            if (IsCheckingForUpdates || IsDownloadingUpdate) return;
             IsCheckingForUpdates = true;
-            SettingsUpdateStatusText = "Checking GitHub Releases for updates...";
+            SettingsUpdateStatusText = "Checking GitHub Releases & fetching changelog...";
 
             try
             {
-                var res = await _updateService.CheckAndDownloadAsync(pct =>
-                    Dispatcher.UIThread.Post(() => SettingsUpdateStatusText = $"Downloading update... {pct}%"));
-
+                var res = await _updateService.CheckForUpdatesOnlyAsync();
                 SettingsUpdateStatusText = res.StatusMessage;
-                if (res.UpdateReady && !string.IsNullOrEmpty(res.TargetVersion))
+
+                if (!string.IsNullOrWhiteSpace(res.ChangelogText))
                 {
-                    IsAppUpdateReady = true;
-                    AppUpdateReadyLabel = $"Update Ready (v{res.TargetVersion}) — Restart & Install";
-                    ShowGlobalStatus($"Update v{res.TargetVersion} downloaded — click 'Restart & Install' in the bottom bar when transfers are idle.");
+                    PendingUpdateChangelog = res.ChangelogText;
+                    PendingUpdateReleaseDate = res.ReleaseDateDisplay;
+                    PendingUpdateReleaseUrl = res.ReleaseUrl;
+                }
+
+                if (res.UpdateAvailable && !string.IsNullOrEmpty(res.TargetVersion))
+                {
+                    PendingUpdateVersion = res.TargetVersion;
+                    IsAppUpdateAvailable = true;
+                    IsAppUpdateReady = res.UpdateDownloaded;
+                    AppUpdateReadyLabel = res.UpdateDownloaded
+                        ? $"Update Ready (v{res.TargetVersion}) — Review Changelog & Install"
+                        : $"Update Available (v{res.TargetVersion}) — Review Changelog & Download";
+                    IsUpdateChangelogOverlayOpen = true;
+                    ShowGlobalStatus($"Update v{res.TargetVersion} found — review the changelog before downloading.");
+                }
+                else if (!string.IsNullOrWhiteSpace(res.TargetVersion))
+                {
+                    PendingUpdateVersion = res.TargetVersion;
                 }
             }
             finally
@@ -121,18 +138,27 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private async Task RunQuietStartupUpdateCheckAsync()
         {
             await Task.Delay(5000);
-            if (!_updateService.IsInstalledViaVelopack) return;
-
-            var res = await _updateService.CheckAndDownloadAsync();
-            if (res.UpdateReady && !string.IsNullOrEmpty(res.TargetVersion))
+            var res = await _updateService.CheckForUpdatesOnlyAsync();
+            Dispatcher.UIThread.Post(() =>
             {
-                Dispatcher.UIThread.Post(() =>
+                if (!string.IsNullOrWhiteSpace(res.ChangelogText))
                 {
-                    IsAppUpdateReady = true;
-                    AppUpdateReadyLabel = $"Update Ready (v{res.TargetVersion}) — Restart & Install";
+                    PendingUpdateChangelog = res.ChangelogText;
+                    PendingUpdateReleaseDate = res.ReleaseDateDisplay;
+                    PendingUpdateReleaseUrl = res.ReleaseUrl;
+                }
+
+                if (res.UpdateAvailable && !string.IsNullOrEmpty(res.TargetVersion))
+                {
+                    PendingUpdateVersion = res.TargetVersion;
+                    IsAppUpdateAvailable = true;
+                    IsAppUpdateReady = res.UpdateDownloaded;
+                    AppUpdateReadyLabel = res.UpdateDownloaded
+                        ? $"Update Ready (v{res.TargetVersion}) — Review Changelog & Install"
+                        : $"Update Available (v{res.TargetVersion}) — Review Changelog before downloading";
                     SettingsUpdateStatusText = res.StatusMessage;
-                });
-            }
+                }
+            });
         }
 
         // --- MANUAL FAKE-FORMAT CONFIRMATION OVERLAY ---
