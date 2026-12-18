@@ -1023,7 +1023,14 @@ namespace FilmrauschDITSuite.TestRunner
                     Assert(string.Equals(mirrorDirectOut, Path.Combine(p17Dedicated, "Day01", "CamA_A001", "A001_C001.mov"), StringComparison.OrdinalIgnoreCase),
                         $"Dedicated Mirror (direct) path mismatch: {mirrorDirectOut}");
 
-                    // 2. If ffmpeg is available, run a real end-to-end transcode + Extract + Delete test
+                    // 2. Verify bundled BlackmagicRawAPI.dll COM bridge initializes cleanly on Windows
+                    if (OperatingSystem.IsWindows())
+                    {
+                        bool brawOk = BlackmagicRawBridge.TrySelfTest(out string brawDetail);
+                        Assert(brawOk, $"BlackmagicRawBridge self-test failed: {brawDetail}");
+                    }
+
+                    // 3. If ffmpeg is available, run a real end-to-end transcode + Extract + Delete test
                     using var proxyEngine = new ProxyTranscodeEngine();
                     var caps = proxyEngine.DetectCapabilities();
                     if (caps.HasFfmpeg)

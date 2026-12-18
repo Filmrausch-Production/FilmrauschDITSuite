@@ -166,8 +166,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ProxyGpuBadge = $"Encoder: {caps.GpuSummary}";
             ProxyGpuBadgeColor = !string.IsNullOrEmpty(caps.PreferredH264GpuEncoder) ? "#10B981" : "#9EC3E8";
 
-            ProxyBrawBadge = caps.HasBrawDll ? "BRAW DLL: Detected" : "BRAW DLL: Not Found";
-            ProxyBrawBadgeColor = caps.HasBrawDll ? "#DFCA9B" : "#71717A";
+            ProxyBrawBadge = caps.HasBrawDll ? "BRAW: Ready (Native)" : "BRAW: Not Found";
+            ProxyBrawBadgeColor = caps.HasBrawDll ? "#10B981" : "#71717A";
 
             var extras = new List<string>();
             if (caps.HasArriArtCmd) extras.Add("ARRI art-cmd");

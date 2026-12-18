@@ -5,6 +5,7 @@ GitHub Actions automatically publishes the matching version section into the Git
 
 ## [Unreleased]
 ### Added
+- **Bundled Native Blackmagic RAW (`.braw`) Decoder**: Ships unmodified Blackmagic RAW SDK runtime DLLs directly inside the suite (zero external software required) — unlocking **real 4-frame `.braw` contact strips & full camera metadata in Daily PDF Reports** and **native `.braw` Proxy Transcoding** with PCM audio preservation!
 - **Built-In Proxy Generator Tab**: Background transcoding with NVIDIA NVENC / Intel QSV / AMD AMF GPU auto-detect (and automatic CPU fallback), H.264 Editorial, H.265 Compact, Apple ProRes 422 Proxy, and Avid DNxHR LB presets, optional `.cube` 3D LUT and Timecode/Clip-Name burn-in, Watch Folders, Quick Drag-and-Drop, Extract Proxies, Delete Proxies, and Auto-Send to Cloud Delivery.
 - **Upfront Proxy Output Location Modes**: Choose *Beside Originals (`\Proxy\`)* OR *Dedicated Proxy Location (Mirrored Folder Structure)* before generating proxies so proxies never live alongside camera originals.
 - **In-App Feedback & Bug Reporting**: New `Feedback` button in the top header with Category selector, optional System Diagnostics, GitHub Issue submission, Email submission, Clipboard copy, and automatic local offline backup.

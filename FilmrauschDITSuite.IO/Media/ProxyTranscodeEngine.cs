@@ -430,10 +430,20 @@ namespace FilmrauschDITSuite.IO.Media
 
             if (ext.Equals(".braw", StringComparison.OrdinalIgnoreCase))
             {
-                job.Status = ProxyJobStatus.Failed;
-                job.StatusDetail = caps.HasBrawDll
-                    ? "BRAW SDK header bridge pending — BlackmagicRawAPI.dll detected"
-                    : "BlackmagicRawAPI.dll not found (install DaVinci Resolve or Blackmagic RAW Player)";
+                if (!OperatingSystem.IsWindows() || !BlackmagicRawBridge.IsAvailable)
+                {
+                    job.Status = ProxyJobStatus.Failed;
+                    job.StatusDetail = "BlackmagicRawAPI.dll not available on this platform.";
+                    return;
+                }
+                if (!caps.HasFfmpeg)
+                {
+                    job.Status = ProxyJobStatus.Failed;
+                    job.StatusDetail = "ffmpeg not found in PATH (required to encode decoded BRAW frames).";
+                    return;
+                }
+
+                await ProcessBrawJobAsync(caps, job, ct);
                 return;
             }
 
@@ -880,17 +890,260 @@ namespace FilmrauschDITSuite.IO.Media
             }
         }
 
-        private static string? LocateBlackmagicRawDll()
+        private async Task ProcessBrawJobAsync(ProxyDecoderCapabilities caps, ProxyJobItem job, CancellationToken ct)
         {
-            string[] candidates =
+            if (!OperatingSystem.IsWindows()) return;
+
+            job.Status = ProxyJobStatus.Transcoding;
+            job.StatusDetail = "Opening Blackmagic RAW clip...";
+            job.ProgressPercent = 0;
+
+            var info = BlackmagicRawBridge.ReadClipInfo(job.SourcePath);
+            if (info == null || info.FrameCount == 0 || info.Width == 0 || info.Height == 0)
             {
-                Path.Combine(AppContext.BaseDirectory, "BlackmagicRawAPI.dll"),
-                @"C:\Program Files\Blackmagic Design\DaVinci Resolve\BlackmagicRawAPI.dll",
-                @"C:\Program Files\Blackmagic Design\Blackmagic RAW\Blackmagic RAW Player\BlackmagicRawAPI.dll",
-                @"C:\Program Files\Blackmagic Design\Blackmagic RAW\Blackmagic RAW SDK\Win\Libraries\BlackmagicRawAPI.dll"
+                job.Status = ProxyJobStatus.Failed;
+                job.StatusDetail = "Could not read Blackmagic RAW clip metadata.";
+                return;
+            }
+
+            // Pick fastest BRAW decode scale that still meets or exceeds target proxy resolution
+            BlackmagicRawResolutionScale scale = job.SettingsSnapshot.ResolutionMode switch
+            {
+                ProxyResolutionMode.QuarterSource => BlackmagicRawResolutionScale.Quarter,
+                ProxyResolutionMode.HalfSource => BlackmagicRawResolutionScale.Half,
+                ProxyResolutionMode.HD720p => info.Width >= 5120 ? BlackmagicRawResolutionScale.Quarter : (info.Width >= 2560 ? BlackmagicRawResolutionScale.Half : BlackmagicRawResolutionScale.Full),
+                _ => info.Width >= 3840 ? BlackmagicRawResolutionScale.Half : BlackmagicRawResolutionScale.Full
             };
-            return candidates.FirstOrDefault(File.Exists);
+
+            string tempWav = Path.Combine(Path.GetTempPath(), $"fr_braw_audio_{Guid.NewGuid():N}.wav");
+            bool hasAudio = BlackmagicRawBridge.TryExtractAudioToWav(job.SourcePath, tempWav);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(job.OutputPath)!);
+            string tempOut = job.OutputPath + ".fr_proxy_tmp" + Path.GetExtension(job.OutputPath);
+
+            bool useGpu = job.SettingsSnapshot.UseHardwareAcceleration &&
+                          ((job.SettingsSnapshot.CodecPreset == ProxyCodecPreset.H264Editorial && !string.IsNullOrEmpty(caps.PreferredH264GpuEncoder)) ||
+                           (job.SettingsSnapshot.CodecPreset == ProxyCodecPreset.H265Compact && !string.IsNullOrEmpty(caps.PreferredHevcGpuEncoder)));
+
+            try
+            {
+                var result = await RunBrawPipedEncodeAsync(caps, job, info, scale, hasAudio ? tempWav : null, tempOut, allowGpu: useGpu, ct);
+                if (!result.Ok && useGpu && !ct.IsCancellationRequested)
+                {
+                    LogMessage?.Invoke($"[Proxy] GPU encode ({result.EncoderUsed}) failed for BRAW '{job.SourceFileName}', retrying on CPU...");
+                    try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
+                    result = await RunBrawPipedEncodeAsync(caps, job, info, scale, hasAudio ? tempWav : null, tempOut, allowGpu: false, ct);
+                }
+
+                if (ct.IsCancellationRequested)
+                {
+                    try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
+                    job.Status = ProxyJobStatus.Cancelled;
+                    job.StatusDetail = "Cancelled";
+                    return;
+                }
+
+                if (!result.Ok || !File.Exists(tempOut) || new FileInfo(tempOut).Length == 0)
+                {
+                    try { if (File.Exists(tempOut)) File.Delete(tempOut); } catch { }
+                    job.Status = ProxyJobStatus.Failed;
+                    job.StatusDetail = string.IsNullOrWhiteSpace(result.Error) ? "BRAW transcode failed" : result.Error;
+                    return;
+                }
+
+                File.Move(tempOut, job.OutputPath, overwrite: true);
+                var outInfo = new FileInfo(job.OutputPath);
+                job.OutputSizeBytes = outInfo.Length;
+                job.EncoderUsed = $"BRAW + {result.EncoderUsed}";
+                job.ProgressPercent = 100;
+                job.CompletedUtc = DateTime.UtcNow;
+                job.Status = ProxyJobStatus.Completed;
+                job.StatusDetail = $"Done ({FormatBytes(outInfo.Length)} • BRAW + {result.EncoderUsed})";
+                LogMessage?.Invoke($"[Proxy] Completed BRAW '{job.OutputFileName}' via {result.EncoderUsed} ({FormatBytes(outInfo.Length)})");
+            }
+            finally
+            {
+                try { if (File.Exists(tempWav)) File.Delete(tempWav); } catch { }
+            }
         }
+
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        private async Task<(bool Ok, string Error, string EncoderUsed)> RunBrawPipedEncodeAsync(
+            ProxyDecoderCapabilities caps,
+            ProxyJobItem job,
+            BrawClipInfo info,
+            BlackmagicRawResolutionScale scale,
+            string? tempWavPath,
+            string tempOutputPath,
+            bool allowGpu,
+            CancellationToken ct)
+        {
+            if (!OperatingSystem.IsWindows())
+                return (false, "BRAW decoding requires Windows.", string.Empty);
+
+            var settings = job.SettingsSnapshot;
+            string encoder = ResolveVideoEncoder(caps, settings.CodecPreset, allowGpu);
+            job.EncoderUsed = $"BRAW + {encoder}";
+            job.StatusDetail = $"Decoding BRAW -> {encoder}...";
+
+            Process? ffmpegProc = null;
+            var stderrBuffer = new List<string>();
+            var sw = Stopwatch.StartNew();
+
+            try
+            {
+                bool decodeOk = await Task.Run(() =>
+                {
+                    return BlackmagicRawBridge.DecodeAllFramesSequential(
+                        job.SourcePath,
+                        scale,
+                        (rgbaBytes, frameW, frameH, frameIdx, totalFrames) =>
+                        {
+                            if (ffmpegProc == null)
+                            {
+                                var psi = new ProcessStartInfo
+                                {
+                                    FileName = caps.FfmpegPath,
+                                    WorkingDirectory = Path.GetTempPath(),
+                                    RedirectStandardInput = true,
+                                    RedirectStandardError = true,
+                                    UseShellExecute = false,
+                                    CreateNoWindow = true
+                                };
+
+                                psi.ArgumentList.Add("-y");
+                                psi.ArgumentList.Add("-v");
+                                psi.ArgumentList.Add("error");
+                                psi.ArgumentList.Add("-f");
+                                psi.ArgumentList.Add("rawvideo");
+                                psi.ArgumentList.Add("-pix_fmt");
+                                psi.ArgumentList.Add("rgba");
+                                psi.ArgumentList.Add("-s");
+                                psi.ArgumentList.Add($"{frameW}x{frameH}");
+                                psi.ArgumentList.Add("-r");
+                                psi.ArgumentList.Add((info.FrameRate > 0.01f ? info.FrameRate : 25f).ToString("0.###", CultureInfo.InvariantCulture));
+                                psi.ArgumentList.Add("-i");
+                                psi.ArgumentList.Add("-");
+
+                                if (!string.IsNullOrEmpty(tempWavPath) && File.Exists(tempWavPath))
+                                {
+                                    psi.ArgumentList.Add("-i");
+                                    psi.ArgumentList.Add(tempWavPath);
+                                    psi.ArgumentList.Add("-map");
+                                    psi.ArgumentList.Add("0:v:0");
+                                    psi.ArgumentList.Add("-map");
+                                    psi.ArgumentList.Add("1:a:0");
+                                    psi.ArgumentList.Add("-shortest");
+                                }
+
+                                string vf = BuildVideoFilterChain(settings, job.SourceFileName, info.StartTimecode);
+                                if (!string.IsNullOrWhiteSpace(vf))
+                                {
+                                    psi.ArgumentList.Add("-vf");
+                                    psi.ArgumentList.Add(vf);
+                                }
+
+                                AppendEncoderArguments(psi, settings, encoder, info.StartTimecode);
+                                psi.ArgumentList.Add(tempOutputPath);
+
+                                ffmpegProc = Process.Start(psi);
+                                if (ffmpegProc == null) return false;
+
+                                ffmpegProc.ErrorDataReceived += (_, e) =>
+                                {
+                                    if (!string.IsNullOrWhiteSpace(e.Data) && stderrBuffer.Count < 12)
+                                        stderrBuffer.Add(e.Data.Trim());
+                                };
+                                ffmpegProc.BeginErrorReadLine();
+                            }
+
+                            if (ffmpegProc.HasExited) return false;
+                            ffmpegProc.StandardInput.BaseStream.Write(rgbaBytes, 0, rgbaBytes.Length);
+
+                            if (frameIdx % 4 == 0 || frameIdx + 1 == totalFrames)
+                            {
+                                double elapsed = sw.Elapsed.TotalSeconds;
+                                if (elapsed > 0.1) job.CurrentFps = (frameIdx + 1) / elapsed;
+                                job.ProgressPercent = Math.Min(99.5, (frameIdx + 1) * 100.0 / Math.Max(1UL, totalFrames));
+                            }
+                            return true;
+                        },
+                        ct,
+                        out string decodeErr);
+                }, ct);
+
+                if (ffmpegProc != null)
+                {
+                    try { ffmpegProc.StandardInput.BaseStream.Flush(); } catch { }
+                    try { ffmpegProc.StandardInput.Close(); } catch { }
+                    await ffmpegProc.WaitForExitAsync(ct);
+                }
+
+                bool ok = decodeOk && ffmpegProc != null && ffmpegProc.ExitCode == 0;
+                string err = stderrBuffer.Count > 0 ? string.Join(" | ", stderrBuffer) : string.Empty;
+                return (ok, err, encoder);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (ffmpegProc != null && !ffmpegProc.HasExited) ffmpegProc.Kill(entireProcessTree: true); } catch { }
+                throw;
+            }
+            finally
+            {
+                ffmpegProc?.Dispose();
+            }
+        }
+
+        private static void AppendEncoderArguments(ProcessStartInfo psi, ProxyWatchFolder settings, string encoder, string startTimecode)
+        {
+            int bitrate = Math.Clamp(settings.BitrateMbps, 1, 100);
+            psi.ArgumentList.Add("-c:v");
+            psi.ArgumentList.Add(encoder);
+
+            switch (settings.CodecPreset)
+            {
+                case ProxyCodecPreset.H264Editorial:
+                    psi.ArgumentList.Add("-b:v"); psi.ArgumentList.Add($"{bitrate}M");
+                    psi.ArgumentList.Add("-maxrate"); psi.ArgumentList.Add($"{bitrate * 2}M");
+                    psi.ArgumentList.Add("-bufsize"); psi.ArgumentList.Add($"{bitrate * 2}M");
+                    psi.ArgumentList.Add("-pix_fmt"); psi.ArgumentList.Add("yuv420p");
+                    if (encoder == "libx264") { psi.ArgumentList.Add("-preset"); psi.ArgumentList.Add("veryfast"); }
+                    else if (encoder == "h264_nvenc") { psi.ArgumentList.Add("-preset"); psi.ArgumentList.Add("p4"); }
+                    psi.ArgumentList.Add("-c:a"); psi.ArgumentList.Add("aac");
+                    psi.ArgumentList.Add("-b:a"); psi.ArgumentList.Add("192k");
+                    psi.ArgumentList.Add("-movflags"); psi.ArgumentList.Add("+faststart");
+                    break;
+                case ProxyCodecPreset.H265Compact:
+                    psi.ArgumentList.Add("-b:v"); psi.ArgumentList.Add($"{bitrate}M");
+                    psi.ArgumentList.Add("-pix_fmt"); psi.ArgumentList.Add("yuv420p");
+                    psi.ArgumentList.Add("-tag:v"); psi.ArgumentList.Add("hvc1");
+                    if (encoder == "libx265") { psi.ArgumentList.Add("-preset"); psi.ArgumentList.Add("veryfast"); }
+                    psi.ArgumentList.Add("-c:a"); psi.ArgumentList.Add("aac");
+                    psi.ArgumentList.Add("-b:a"); psi.ArgumentList.Add("160k");
+                    psi.ArgumentList.Add("-movflags"); psi.ArgumentList.Add("+faststart");
+                    break;
+                case ProxyCodecPreset.ProRes422Proxy:
+                    psi.ArgumentList.Add("-profile:v"); psi.ArgumentList.Add("0");
+                    psi.ArgumentList.Add("-vendor"); psi.ArgumentList.Add("apl0");
+                    psi.ArgumentList.Add("-pix_fmt"); psi.ArgumentList.Add("yuv422p10le");
+                    psi.ArgumentList.Add("-c:a"); psi.ArgumentList.Add("pcm_s16le");
+                    break;
+                case ProxyCodecPreset.DnxhrLb:
+                    psi.ArgumentList.Add("-profile:v"); psi.ArgumentList.Add("dnxhr_lb");
+                    psi.ArgumentList.Add("-pix_fmt"); psi.ArgumentList.Add("yuv422p");
+                    psi.ArgumentList.Add("-c:a"); psi.ArgumentList.Add("pcm_s16le");
+                    break;
+            }
+
+            if (!string.IsNullOrWhiteSpace(startTimecode) && startTimecode != "00:00:00:00")
+            {
+                psi.ArgumentList.Add("-timecode");
+                psi.ArgumentList.Add(startTimecode);
+            }
+        }
+
+        private static string? LocateBlackmagicRawDll()
+            => OperatingSystem.IsWindows() ? BlackmagicRawBridge.LocateBlackmagicRawDll() : null;
 
         private static string? LocateExecutable(params string[] names)
         {

@@ -13,4 +13,10 @@
     <ProjectReference Include="..\FilmrauschDITSuite.IO\FilmrauschDITSuite.IO.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\third_party\BlackmagicRawAPI\*.dll" Link="BlackmagicRawAPI\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

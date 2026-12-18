@@ -41,7 +41,18 @@ namespace FilmrauschDITSuite.IO.Media
 
         public VideoClipMetadata? ProbeVideoMetadata(string filePath)
         {
-            if (string.IsNullOrEmpty(_ffprobePath) || !File.Exists(filePath))
+            if (!File.Exists(filePath))
+                return null;
+
+            if (OperatingSystem.IsWindows() &&
+                Path.GetExtension(filePath).Equals(".braw", StringComparison.OrdinalIgnoreCase) &&
+                BlackmagicRawBridge.IsAvailable)
+            {
+                var brawMeta = BlackmagicRawBridge.ProbeMetadata(filePath);
+                if (brawMeta != null) return brawMeta;
+            }
+
+            if (string.IsNullOrEmpty(_ffprobePath))
                 return null;
 
             try
@@ -171,6 +182,13 @@ namespace FilmrauschDITSuite.IO.Media
         {
             if (string.IsNullOrEmpty(_ffmpegPath) || !File.Exists(videoPath))
                 return false;
+
+            if (OperatingSystem.IsWindows() &&
+                Path.GetExtension(videoPath).Equals(".braw", StringComparison.OrdinalIgnoreCase) &&
+                BlackmagicRawBridge.IsAvailable)
+            {
+                return BlackmagicRawBridge.TryExtractFourFrameStrip(videoPath, outputPngPath, _ffmpegPath);
+            }
 
             string tempDir = Path.Combine(Path.GetTempPath(), $"fr_strip_{Guid.NewGuid():N}");
             Directory.CreateDirectory(tempDir);
