@@ -190,65 +190,15 @@ namespace FilmrauschDITSuite.IO.Media
                 return BlackmagicRawBridge.TryExtractFourFrameStrip(videoPath, outputPngPath, _ffmpegPath);
             }
 
-            string tempDir = Path.Combine(Path.GetTempPath(), $"fr_strip_{Guid.NewGuid():N}");
-            Directory.CreateDirectory(tempDir);
-
             try
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(outputPngPath)!);
+
                 double safeDuration = durationSeconds > 0.05 ? durationSeconds : 0.0;
                 double[] fractions = { 0.10, 0.35, 0.65, 0.90 };
-                var framePaths = new string[4];
 
-                for (int i = 0; i < 4; i++)
-                {
-                    double ts = safeDuration > 0.2 ? Math.Max(0, safeDuration * fractions[i]) : 0.0;
-                    framePaths[i] = Path.Combine(tempDir, $"f{i}.png");
-
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = _ffmpegPath,
-                        WorkingDirectory = Path.GetTempPath(),
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    psi.ArgumentList.Add("-y");
-                    psi.ArgumentList.Add("-nostdin");
-                    psi.ArgumentList.Add("-v");
-                    psi.ArgumentList.Add("error");
-                    if (ts > 0.01)
-                    {
-                        psi.ArgumentList.Add("-ss");
-                        psi.ArgumentList.Add(ts.ToString("F2", CultureInfo.InvariantCulture));
-                    }
-                    psi.ArgumentList.Add("-i");
-                    psi.ArgumentList.Add(videoPath);
-                    psi.ArgumentList.Add("-map");
-                    psi.ArgumentList.Add("0:v:0");
-                    psi.ArgumentList.Add("-an");
-                    psi.ArgumentList.Add("-sn");
-                    psi.ArgumentList.Add("-dn");
-                    psi.ArgumentList.Add("-frames:v");
-                    psi.ArgumentList.Add("1");
-                    psi.ArgumentList.Add("-vf");
-                    psi.ArgumentList.Add("scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,format=rgb24");
-                    psi.ArgumentList.Add(framePaths[i]);
-
-                    using var proc = Process.Start(psi);
-                    if (proc == null) return false;
-                    proc.BeginErrorReadLine();
-                    if (!proc.WaitForExit(15000))
-                    {
-                        try { proc.Kill(); } catch { }
-                        return false;
-                    }
-                    if (!File.Exists(framePaths[i]) || new FileInfo(framePaths[i]).Length == 0)
-                        return false;
-                }
-
-                // Stitch the 4 frames side-by-side into one horizontal contact strip
-                Directory.CreateDirectory(Path.GetDirectoryName(outputPngPath)!);
-                var stitchPsi = new ProcessStartInfo
+                // Single-pass ffmpeg extraction: 4 fast input seeks + scale/pad + hstack in ONE process launch!
+                var psi = new ProcessStartInfo
                 {
                     FileName = _ffmpegPath,
                     WorkingDirectory = Path.GetTempPath(),
@@ -256,25 +206,44 @@ namespace FilmrauschDITSuite.IO.Media
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
-                stitchPsi.ArgumentList.Add("-y");
-                stitchPsi.ArgumentList.Add("-nostdin");
-                stitchPsi.ArgumentList.Add("-v");
-                stitchPsi.ArgumentList.Add("error");
-                foreach (var fp in framePaths)
-                {
-                    stitchPsi.ArgumentList.Add("-i");
-                    stitchPsi.ArgumentList.Add(fp);
-                }
-                stitchPsi.ArgumentList.Add("-filter_complex");
-                stitchPsi.ArgumentList.Add("hstack=inputs=4,format=rgb24");
-                stitchPsi.ArgumentList.Add(outputPngPath);
+                psi.ArgumentList.Add("-y");
+                psi.ArgumentList.Add("-nostdin");
+                psi.ArgumentList.Add("-v");
+                psi.ArgumentList.Add("error");
 
-                using var stitchProc = Process.Start(stitchPsi);
-                if (stitchProc == null) return false;
-                stitchProc.BeginErrorReadLine();
-                if (!stitchProc.WaitForExit(10000))
+                for (int i = 0; i < 4; i++)
                 {
-                    try { stitchProc.Kill(); } catch { }
+                    double ts = safeDuration > 0.2 ? Math.Max(0, safeDuration * fractions[i]) : 0.0;
+                    if (ts > 0.01)
+                    {
+                        psi.ArgumentList.Add("-ss");
+                        psi.ArgumentList.Add(ts.ToString("F2", CultureInfo.InvariantCulture));
+                    }
+                    psi.ArgumentList.Add("-i");
+                    psi.ArgumentList.Add(videoPath);
+                }
+
+                const string scalePad = "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black";
+                psi.ArgumentList.Add("-filter_complex");
+                psi.ArgumentList.Add(
+                    $"[0:v:0]{scalePad}[v0];" +
+                    $"[1:v:0]{scalePad}[v1];" +
+                    $"[2:v:0]{scalePad}[v2];" +
+                    $"[3:v:0]{scalePad}[v3];" +
+                    $"[v0][v1][v2][v3]hstack=inputs=4,format=rgb24");
+                psi.ArgumentList.Add("-frames:v");
+                psi.ArgumentList.Add("1");
+                psi.ArgumentList.Add("-an");
+                psi.ArgumentList.Add("-sn");
+                psi.ArgumentList.Add("-dn");
+                psi.ArgumentList.Add(outputPngPath);
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return false;
+                proc.BeginErrorReadLine();
+                if (!proc.WaitForExit(20000))
+                {
+                    try { proc.Kill(); } catch { }
                     return false;
                 }
                 return File.Exists(outputPngPath) && new FileInfo(outputPngPath).Length > 0;
@@ -282,10 +251,6 @@ namespace FilmrauschDITSuite.IO.Media
             catch
             {
                 return false;
-            }
-            finally
-            {
-                try { Directory.Delete(tempDir, recursive: true); } catch { }
             }
         }
 

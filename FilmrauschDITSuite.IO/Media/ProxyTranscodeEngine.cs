@@ -1019,7 +1019,7 @@ namespace FilmrauschDITSuite.IO.Media
                     return BlackmagicRawBridge.DecodeAllFramesSequential(
                         job.SourcePath,
                         scale,
-                        (rgbaBytes, frameW, frameH, frameIdx, totalFrames) =>
+                        (rgbaBytes, byteLen, frameW, frameH, frameIdx, totalFrames) =>
                         {
                             if (ffmpegProc == null)
                             {
@@ -1080,7 +1080,7 @@ namespace FilmrauschDITSuite.IO.Media
                             }
 
                             if (ffmpegProc.HasExited) return false;
-                            ffmpegProc.StandardInput.BaseStream.Write(rgbaBytes, 0, rgbaBytes.Length);
+                            ffmpegProc.StandardInput.BaseStream.Write(rgbaBytes, 0, byteLen);
 
                             if (frameIdx % 4 == 0 || frameIdx + 1 == totalFrames)
                             {

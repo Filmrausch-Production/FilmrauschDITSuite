@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.IO.Media;
 using QuestPDF.Fluent;
@@ -34,6 +36,7 @@ namespace FilmrauschDITSuite.IO.Reporting
     {
         private static bool _licenseConfigured;
         private readonly MediaProbeService _mediaProbe = new();
+        private readonly MediaCacheService _mediaCache = new();
 
         public DailyReportExporter()
         {
@@ -58,45 +61,56 @@ namespace FilmrauschDITSuite.IO.Reporting
 
             try
             {
-                // Pre-extract 4-frame video contact strips & metadata for online video clips (if enabled)
-                if (options.IncludeFileDetails && options.IncludeFourFrameStrips && _mediaProbe.IsFfprobeAvailable)
+                // Parallel + Local NVMe MediaCache extraction for 4-frame video contact strips & metadata
+                if (options.IncludeFileDetails && options.IncludeFourFrameStrips &&
+                    (_mediaProbe.IsFfprobeAvailable || _mediaProbe.IsFfmpegAvailable))
                 {
-                    int extracted = 0;
+                    var workItems = new List<(string Key, TransferFileRecord File, string OnlinePath)>();
                     foreach (var rec in records)
                     {
                         foreach (var f in rec.Files)
                         {
-                            if (!f.IsVideoClip || extracted >= options.MaxThumbnailsPerReport) continue;
+                            if (!f.IsVideoClip || workItems.Count >= options.MaxThumbnailsPerReport) continue;
                             if (f.ActionKind == "Deleted" || f.ActionKind == "SkippedLocked") continue;
 
                             string? onlinePath = ResolveOnlinePath(f);
                             if (string.IsNullOrEmpty(onlinePath)) continue;
 
-                            if (string.IsNullOrEmpty(f.Dimensions) || f.DurationSeconds <= 0)
-                            {
-                                var meta = _mediaProbe.ProbeVideoMetadata(onlinePath);
-                                if (meta != null)
-                                {
-                                    f.Framerate = meta.Framerate;
-                                    f.TimeCode = meta.TimeCode;
-                                    f.Dimensions = meta.Dimensions;
-                                    f.Codec = meta.Codec;
-                                    f.Duration = meta.Duration;
-                                    f.DurationSeconds = meta.DurationSeconds;
-                                }
-                            }
+                            workItems.Add(($"{rec.RecordId}|{f.RelativePath}", f, onlinePath));
+                        }
+                    }
 
-                            if (_mediaProbe.IsFfmpegAvailable)
+                    var parallelMap = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+                    Parallel.ForEach(workItems, new ParallelOptions { MaxDegreeOfParallelism = 4 }, item =>
+                    {
+                        var f = item.File;
+                        if (string.IsNullOrEmpty(f.Dimensions) || f.DurationSeconds <= 0)
+                        {
+                            var meta = _mediaCache.GetOrProbeMetadata(item.OnlinePath, f.HashValue, _mediaProbe);
+                            if (meta != null)
                             {
-                                string key = $"{rec.RecordId}|{f.RelativePath}";
-                                string pngPath = Path.Combine(tempStripDir, $"strip_{extracted:D4}.png");
-                                if (_mediaProbe.TryExtractFourFrameStrip(onlinePath, f.DurationSeconds, pngPath))
-                                {
-                                    stripByFileKey[key] = pngPath;
-                                    extracted++;
-                                }
+                                f.Framerate = meta.Framerate;
+                                f.TimeCode = meta.TimeCode;
+                                f.Dimensions = meta.Dimensions;
+                                f.Codec = meta.Codec;
+                                f.Duration = meta.Duration;
+                                f.DurationSeconds = meta.DurationSeconds;
                             }
                         }
+
+                        if (_mediaProbe.IsFfmpegAvailable)
+                        {
+                            string? cachedPng = _mediaCache.GetOrCreateFourFrameStrip(item.OnlinePath, f.HashValue, f.DurationSeconds, _mediaProbe);
+                            if (!string.IsNullOrEmpty(cachedPng))
+                            {
+                                parallelMap[item.Key] = cachedPng;
+                            }
+                        }
+                    });
+
+                    foreach (var kv in parallelMap)
+                    {
+                        stripByFileKey[kv.Key] = kv.Value;
                     }
                 }
 

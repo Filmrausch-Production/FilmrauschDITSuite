@@ -161,6 +161,24 @@ namespace FilmrauschDITSuite.IO.Cloud
                 _ => "drive"
             };
 
+            // Prefer our own native C# OAuth 2.0 + PKCE Loopback flow (zero port 53682 collisions,
+            // branded Filmrausch confirmation page, uses built-in Filmrausch App ID or optional override!)
+            if (CloudOAuthService.HasBuiltInCredentials(rcloneType) || !string.IsNullOrWhiteSpace(customClientId))
+            {
+                var nativeOAuth = new CloudOAuthService();
+                var nativeRes = await nativeOAuth.SignInAndSaveRemoteAsync(
+                    ConfigPath,
+                    safeRemote,
+                    rcloneType,
+                    customClientId,
+                    customClientSecret,
+                    ct);
+                if (nativeRes.Success || nativeRes.Message != "NO_CLIENT_ID")
+                {
+                    return (nativeRes.Success, nativeRes.Message);
+                }
+            }
+
             // Cancel/clean up any lingering previous OAuth process so localhost:53682 is free!
             lock (_oauthLock)
             {

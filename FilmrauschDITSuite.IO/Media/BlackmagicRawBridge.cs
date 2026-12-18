@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -303,8 +305,9 @@ namespace FilmrauschDITSuite.IO.Media
         }
 
         /// <summary>
-        /// Decodes 4 evenly-spaced frames (10%, 35%, 65%, 90%) from a .braw clip using BlackmagicRawAPI.dll
-        /// and stitches them into a 1280x180 4-frame contact strip PNG via ffmpeg.
+        /// Decodes 4 evenly-spaced frames (10%, 35%, 65%, 90%) from a .braw clip IN PARALLEL
+        /// using BlackmagicRawAPI.dll (with IBlackmagicRawReadJobHints for fast reduced-res reading)
+        /// and stitches all 4 frames in ONE single ffmpeg invocation!
         /// </summary>
         public static bool TryExtractFourFrameStrip(string brawPath, string outputPngPath, string ffmpegPath)
         {
@@ -313,8 +316,6 @@ namespace FilmrauschDITSuite.IO.Media
             IBlackmagicRawFactory? factory = null;
             IBlackmagicRaw? codec = null;
             IBlackmagicRawClip? clip = null;
-            string tempDir = Path.Combine(Path.GetTempPath(), $"fr_braw_strip_{Guid.NewGuid():N}");
-            Directory.CreateDirectory(tempDir);
 
             try
             {
@@ -322,77 +323,114 @@ namespace FilmrauschDITSuite.IO.Media
                 if (factory == null) return false;
                 if (factory.CreateCodec(out codec) < 0 || codec == null) return false;
 
-                ConfigureCpuPipeline(codec);
+                ConfigureOptimalPipeline(codec);
 
-                var callback = new SingleFrameCallback(BlackmagicRawResolutionScale.Quarter);
-                if (codec.SetCallback(callback) < 0) return false;
                 if (codec.OpenClip(brawPath, out clip) < 0 || clip == null) return false;
 
+                clip.GetWidth(out uint clipW);
                 clip.GetFrameCount(out ulong frameCount);
                 if (frameCount == 0) return false;
 
-                double[] fractions = { 0.10, 0.35, 0.65, 0.90 };
-                var framePngs = new string[4];
+                // Eighth scale on 4K/6K/8K is already >=480px wide (more than enough for 320x180 contact strip!)
+                var scale = clipW >= 3000 ? BlackmagicRawResolutionScale.Eighth : BlackmagicRawResolutionScale.Quarter;
+                var callback = new PipelinedDecodeCallback(scale, maxInFlight: 4);
+                if (codec.SetCallback(callback) < 0) return false;
 
+                double[] fractions = { 0.10, 0.35, 0.65, 0.90 };
+                var frameIndices = new ulong[4];
+
+                // Submit all 4 frame read jobs simultaneously (single FlushJobs!)
                 for (int i = 0; i < 4; i++)
                 {
                     ulong idx = frameCount > 1
                         ? (ulong)Math.Clamp((long)Math.Round((frameCount - 1) * fractions[i]), 0, (long)(frameCount - 1))
                         : 0;
+                    frameIndices[i] = idx;
 
-                    callback.Reset();
                     if (clip.CreateJobReadFrame(idx, out var readJob) < 0 || readJob == null)
                         return false;
                     try
                     {
+                        ApplyReadJobHints(readJob, scale);
+                        readJob.SetUserData((IntPtr)i);
                         if (readJob.Submit() < 0) return false;
                     }
                     finally
                     {
                         SafeReleaseCom(readJob);
                     }
+                }
 
-                    codec.FlushJobs();
-                    if (callback.LastRgbaBytes == null || callback.LastWidth == 0 || callback.LastHeight == 0)
+                codec.FlushJobs();
+
+                var frames = new PipelinedFrame?[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    if (!callback.CompletedFrames.TryRemove((ulong)i, out var f) || f.Buffer == null || f.Width == 0 || f.Height == 0)
                         return false;
+                    frames[i] = f;
+                }
 
-                    framePngs[i] = Path.Combine(tempDir, $"f{i}.png");
-                    if (!EncodeRgbaFrameToScaledPng(ffmpegPath, callback.LastRgbaBytes, callback.LastWidth, callback.LastHeight, framePngs[i]))
+                try
+                {
+                    uint fw = frames[0]!.Width;
+                    uint fh = frames[0]!.Height;
+                    Directory.CreateDirectory(Path.GetDirectoryName(outputPngPath)!);
+
+                    // Single ffmpeg invocation: feed 4 raw RGBA frames -> scale/pad each to 320x180 -> tile=4x1!
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = ffmpegPath,
+                        WorkingDirectory = Path.GetTempPath(),
+                        RedirectStandardInput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    psi.ArgumentList.Add("-y");
+                    psi.ArgumentList.Add("-v");
+                    psi.ArgumentList.Add("error");
+                    psi.ArgumentList.Add("-f");
+                    psi.ArgumentList.Add("rawvideo");
+                    psi.ArgumentList.Add("-pix_fmt");
+                    psi.ArgumentList.Add("rgba");
+                    psi.ArgumentList.Add("-s");
+                    psi.ArgumentList.Add($"{fw}x{fh}");
+                    psi.ArgumentList.Add("-i");
+                    psi.ArgumentList.Add("-");
+                    psi.ArgumentList.Add("-vf");
+                    psi.ArgumentList.Add("scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,tile=4x1,format=rgb24");
+                    psi.ArgumentList.Add("-frames:v");
+                    psi.ArgumentList.Add("1");
+                    psi.ArgumentList.Add(outputPngPath);
+
+                    using var proc = Process.Start(psi);
+                    if (proc == null) return false;
+                    proc.BeginErrorReadLine();
+
+                    try
+                    {
+                        for (int i = 0; i < 4; i++)
+                        {
+                            proc.StandardInput.BaseStream.Write(frames[i]!.Buffer, 0, frames[i]!.Length);
+                        }
+                        proc.StandardInput.BaseStream.Flush();
+                        proc.StandardInput.Close();
+                    }
+                    catch { }
+
+                    if (!proc.WaitForExit(15000))
+                    {
+                        try { proc.Kill(); } catch { }
                         return false;
-                }
+                    }
 
-                Directory.CreateDirectory(Path.GetDirectoryName(outputPngPath)!);
-                var stitchPsi = new ProcessStartInfo
-                {
-                    FileName = ffmpegPath,
-                    WorkingDirectory = Path.GetTempPath(),
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                stitchPsi.ArgumentList.Add("-y");
-                stitchPsi.ArgumentList.Add("-nostdin");
-                stitchPsi.ArgumentList.Add("-v");
-                stitchPsi.ArgumentList.Add("error");
-                foreach (var fp in framePngs)
-                {
-                    stitchPsi.ArgumentList.Add("-i");
-                    stitchPsi.ArgumentList.Add(fp);
+                    return File.Exists(outputPngPath) && new FileInfo(outputPngPath).Length > 0;
                 }
-                stitchPsi.ArgumentList.Add("-filter_complex");
-                stitchPsi.ArgumentList.Add("hstack=inputs=4,format=rgb24");
-                stitchPsi.ArgumentList.Add(outputPngPath);
-
-                using var stitchProc = Process.Start(stitchPsi);
-                if (stitchProc == null) return false;
-                stitchProc.BeginErrorReadLine();
-                if (!stitchProc.WaitForExit(10000))
+                finally
                 {
-                    try { stitchProc.Kill(); } catch { }
-                    return false;
+                    foreach (var f in frames) f?.ReturnBuffer();
                 }
-
-                return File.Exists(outputPngPath) && new FileInfo(outputPngPath).Length > 0;
             }
             catch
             {
@@ -403,7 +441,6 @@ namespace FilmrauschDITSuite.IO.Media
                 SafeReleaseCom(clip);
                 SafeReleaseCom(codec);
                 SafeReleaseCom(factory);
-                try { Directory.Delete(tempDir, recursive: true); } catch { }
             }
         }
 
@@ -503,19 +540,21 @@ namespace FilmrauschDITSuite.IO.Media
         }
 
         /// <summary>
-        /// Decodes every frame of a .braw clip sequentially in RGBAU8 and invokes <paramref name="onFrameRgba"/>
-        /// so ProxyTranscodeEngine can pipe raw RGBA frames directly into ffmpeg's stdin.
+        /// High-throughput pipelined .braw decoder: keeps up to 8 frames in flight simultaneously
+        /// with IBlackmagicRawReadJobHints (reduced-resolution disk reading), AVX2 SIMD, and ArrayPool
+        /// buffer reuse — delivering frames in exact sequential order to ffmpeg at real-time+ speeds!
         /// </summary>
         public static bool DecodeAllFramesSequential(
             string brawPath,
             BlackmagicRawResolutionScale scale,
-            Func<byte[], uint, uint, ulong, ulong, bool> onFrameRgba,
+            Func<byte[], int, uint, uint, ulong, ulong, bool> onFrameRgba,
             CancellationToken ct,
             out string errorMessage)
         {
             IBlackmagicRawFactory? factory = null;
             IBlackmagicRaw? codec = null;
             IBlackmagicRawClip? clip = null;
+            PipelinedDecodeCallback? callback = null;
             try
             {
                 if (!EnsureLoaded(out string? loadErr))
@@ -536,9 +575,10 @@ namespace FilmrauschDITSuite.IO.Media
                     return false;
                 }
 
-                ConfigureCpuPipeline(codec);
+                ConfigureOptimalPipeline(codec);
 
-                var callback = new SingleFrameCallback(scale);
+                const int maxInFlight = 8;
+                callback = new PipelinedDecodeCallback(scale, maxInFlight);
                 if (codec.SetCallback(callback) < 0)
                 {
                     errorMessage = "Could not register BRAW decode callback.";
@@ -557,48 +597,74 @@ namespace FilmrauschDITSuite.IO.Media
                     return false;
                 }
 
-                for (ulong idx = 0; idx < frameCount; idx++)
+                ulong nextToEmit = 0;
+                ulong nextToSubmit = 0;
+
+                // Prime initial sliding window of up to 8 concurrent read/decode jobs
+                while (nextToSubmit < frameCount && nextToSubmit < (ulong)maxInFlight)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!SubmitReadFrame(clip, nextToSubmit, scale, out string submitErr))
+                    {
+                        errorMessage = submitErr;
+                        return false;
+                    }
+                    nextToSubmit++;
+                }
+
+                while (nextToEmit < frameCount)
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    callback.Reset();
-                    if (clip.CreateJobReadFrame(idx, out var readJob) < 0 || readJob == null)
+                    // Wait until the next sequential frame arrives from the parallel BRAW worker pool
+                    PipelinedFrame? readyFrame;
+                    while (!callback.CompletedFrames.TryRemove(nextToEmit, out readyFrame))
                     {
-                        errorMessage = $"Failed to create read job for frame {idx}.";
-                        return false;
+                        if (callback.HasFatalError)
+                        {
+                            errorMessage = callback.FatalErrorMessage;
+                            return false;
+                        }
+                        ct.ThrowIfCancellationRequested();
+                        callback.FrameArrivedEvent.Wait(15, ct);
+                        callback.FrameArrivedEvent.Reset();
                     }
+
+                    // Immediately submit a replacement job to keep all 8 pipeline slots saturated!
+                    if (nextToSubmit < frameCount)
+                    {
+                        if (!SubmitReadFrame(clip, nextToSubmit, scale, out string submitErr))
+                        {
+                            readyFrame.ReturnBuffer();
+                            errorMessage = submitErr;
+                            return false;
+                        }
+                        nextToSubmit++;
+                    }
+
                     try
                     {
-                        if (readJob.Submit() < 0)
+                        if (!onFrameRgba(readyFrame.Buffer, readyFrame.Length, readyFrame.Width, readyFrame.Height, nextToEmit, frameCount))
                         {
-                            errorMessage = $"Failed to submit read job for frame {idx}.";
+                            errorMessage = "Frame consumer stopped early.";
                             return false;
                         }
                     }
                     finally
                     {
-                        SafeReleaseCom(readJob);
+                        readyFrame.ReturnBuffer();
                     }
 
-                    codec.FlushJobs();
-                    if (callback.LastRgbaBytes == null || callback.LastWidth == 0 || callback.LastHeight == 0)
-                    {
-                        errorMessage = $"Decode failed on frame {idx}.";
-                        return false;
-                    }
-
-                    if (!onFrameRgba(callback.LastRgbaBytes, callback.LastWidth, callback.LastHeight, idx, frameCount))
-                    {
-                        errorMessage = "Frame consumer stopped early.";
-                        return false;
-                    }
+                    nextToEmit++;
                 }
 
+                codec.FlushJobs();
                 errorMessage = string.Empty;
                 return true;
             }
             catch (OperationCanceledException)
             {
+                try { codec?.FlushJobs(); } catch { }
                 errorMessage = "Cancelled";
                 throw;
             }
@@ -609,20 +675,63 @@ namespace FilmrauschDITSuite.IO.Media
             }
             finally
             {
+                callback?.DisposeAllPending();
                 SafeReleaseCom(clip);
                 SafeReleaseCom(codec);
                 SafeReleaseCom(factory);
             }
         }
 
-        private static void ConfigureCpuPipeline(IBlackmagicRaw codec)
+        private static bool SubmitReadFrame(IBlackmagicRawClip clip, ulong frameIdx, BlackmagicRawResolutionScale scale, out string error)
+        {
+            if (clip.CreateJobReadFrame(frameIdx, out var readJob) < 0 || readJob == null)
+            {
+                error = $"Failed to create read job for frame {frameIdx}.";
+                return false;
+            }
+            try
+            {
+                ApplyReadJobHints(readJob, scale);
+                readJob.SetUserData((IntPtr)(long)frameIdx);
+                if (readJob.Submit() < 0)
+                {
+                    error = $"Failed to submit read job for frame {frameIdx}.";
+                    return false;
+                }
+                error = string.Empty;
+                return true;
+            }
+            finally
+            {
+                SafeReleaseCom(readJob);
+            }
+        }
+
+        private static void ApplyReadJobHints(IBlackmagicRawJob readJob, BlackmagicRawResolutionScale scale)
+        {
+            try
+            {
+                if (readJob is IBlackmagicRawReadJobHints hints)
+                {
+                    hints.SetReaderResolutionScale(scale);
+                }
+            }
+            catch { }
+        }
+
+        private static void ConfigureOptimalPipeline(IBlackmagicRaw codec)
         {
             try
             {
                 if (codec is IBlackmagicRawConfiguration cfg)
                 {
                     cfg.SetPipeline(BlackmagicRawPipeline.CPU, IntPtr.Zero, IntPtr.Zero);
-                    cfg.SetCPUThreads(0); // 0 = auto optimal threads
+                    cfg.SetCPUThreads(0); // 0 = all optimal cores
+                }
+                if (codec is IBlackmagicRawConfigurationEx cfgEx)
+                {
+                    // Prefer AVX2 SIMD instruction set (falls back safely if unsupported)
+                    cfgEx.SetInstructionSet(0x61767832); // 'avx2'
                 }
             }
             catch { }
@@ -684,44 +793,92 @@ namespace FilmrauschDITSuite.IO.Media
             }
         }
 
-        private sealed class SingleFrameCallback : IBlackmagicRawCallback
+        private sealed class PipelinedFrame
+        {
+            public byte[] Buffer { get; init; } = Array.Empty<byte>();
+            public int Length { get; init; }
+            public uint Width { get; init; }
+            public uint Height { get; init; }
+            private int _returned;
+
+            public void ReturnBuffer()
+            {
+                if (Interlocked.Exchange(ref _returned, 1) == 0 && Buffer.Length > 0)
+                {
+                    ArrayPool<byte>.Shared.Return(Buffer);
+                }
+            }
+        }
+
+        private sealed class PipelinedDecodeCallback : IBlackmagicRawCallback
         {
             private readonly BlackmagicRawResolutionScale _scale;
+            public ConcurrentDictionary<ulong, PipelinedFrame> CompletedFrames { get; } = new();
+            public ManualResetEventSlim FrameArrivedEvent { get; } = new(false);
+            public volatile bool HasFatalError;
+            public string FatalErrorMessage { get; private set; } = string.Empty;
 
-            public byte[]? LastRgbaBytes { get; private set; }
-            public uint LastWidth { get; private set; }
-            public uint LastHeight { get; private set; }
-
-            public SingleFrameCallback(BlackmagicRawResolutionScale scale) => _scale = scale;
-
-            public void Reset()
+            public PipelinedDecodeCallback(BlackmagicRawResolutionScale scale, int maxInFlight)
             {
-                LastRgbaBytes = null;
-                LastWidth = 0;
-                LastHeight = 0;
+                _scale = scale;
+                _ = maxInFlight;
             }
 
             public void ReadComplete(IBlackmagicRawJob job, int result, IBlackmagicRawFrame frame)
             {
-                if (result < 0 || frame == null) return;
+                if (result < 0 || frame == null)
+                {
+                    FatalErrorMessage = $"BRAW ReadComplete failed (0x{result:X8}).";
+                    HasFatalError = true;
+                    FrameArrivedEvent.Set();
+                    return;
+                }
                 try
                 {
+                    IntPtr slotKey = IntPtr.Zero;
+                    job?.GetUserData(out slotKey);
+
                     frame.SetResolutionScale(_scale);
                     frame.SetResourceFormat(BlackmagicRawResourceFormat.RGBAU8);
                     if (frame.CreateJobDecodeAndProcessFrame(IntPtr.Zero, IntPtr.Zero, out var procJob) >= 0 && procJob != null)
                     {
-                        try { procJob.Submit(); }
+                        try
+                        {
+                            procJob.SetUserData(slotKey);
+                            procJob.Submit();
+                        }
                         finally { SafeReleaseCom(procJob); }
                     }
+                    else
+                    {
+                        FatalErrorMessage = "CreateJobDecodeAndProcessFrame failed.";
+                        HasFatalError = true;
+                        FrameArrivedEvent.Set();
+                    }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    FatalErrorMessage = ex.Message;
+                    HasFatalError = true;
+                    FrameArrivedEvent.Set();
+                }
             }
 
             public void ProcessComplete(IBlackmagicRawJob job, int result, IBlackmagicRawProcessedImage processedImage)
             {
-                if (result < 0 || processedImage == null) return;
+                if (result < 0 || processedImage == null)
+                {
+                    FatalErrorMessage = $"BRAW ProcessComplete failed (0x{result:X8}).";
+                    HasFatalError = true;
+                    FrameArrivedEvent.Set();
+                    return;
+                }
                 try
                 {
+                    IntPtr slotKey = IntPtr.Zero;
+                    job?.GetUserData(out slotKey);
+                    ulong key = (ulong)(long)slotKey;
+
                     processedImage.GetWidth(out uint w);
                     processedImage.GetHeight(out uint h);
                     processedImage.GetResourceSizeBytes(out uint sizeBytes);
@@ -729,16 +886,32 @@ namespace FilmrauschDITSuite.IO.Media
 
                     if (resPtr != IntPtr.Zero && sizeBytes > 0 && w > 0 && h > 0)
                     {
-                        uint expected = w * h * 4;
-                        uint copyLen = Math.Min(sizeBytes, expected);
-                        var buf = new byte[copyLen];
-                        Marshal.Copy(resPtr, buf, 0, (int)copyLen);
-                        LastWidth = w;
-                        LastHeight = h;
-                        LastRgbaBytes = buf;
+                        int copyLen = (int)Math.Min(sizeBytes, w * h * 4);
+                        byte[] pooled = ArrayPool<byte>.Shared.Rent(copyLen);
+                        Marshal.Copy(resPtr, pooled, 0, copyLen);
+                        CompletedFrames[key] = new PipelinedFrame
+                        {
+                            Buffer = pooled,
+                            Length = copyLen,
+                            Width = w,
+                            Height = h
+                        };
+                        FrameArrivedEvent.Set();
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    FatalErrorMessage = ex.Message;
+                    HasFatalError = true;
+                    FrameArrivedEvent.Set();
+                }
+            }
+
+            public void DisposeAllPending()
+            {
+                foreach (var kv in CompletedFrames) kv.Value.ReturnBuffer();
+                CompletedFrames.Clear();
+                FrameArrivedEvent.Dispose();
             }
 
             public void ReadAudioComplete(IBlackmagicRawJob job, int result, IntPtr audioBuffer) { }
@@ -748,6 +921,23 @@ namespace FilmrauschDITSuite.IO.Media
             public void SidecarMetadataParseWarning(IBlackmagicRawClip clip, string fileName, uint lineNumber, string info) { }
             public void SidecarMetadataParseError(IBlackmagicRawClip clip, string fileName, uint lineNumber, string info) { }
             public void PreparePipelineComplete(IntPtr userData, int result) { }
+        }
+
+        [ComImport, Guid("ACE9078F-ABA0-4B26-A954-EDA108DADA5A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IBlackmagicRawConfigurationEx
+        {
+            [PreserveSig] int GetResourceManager(out IntPtr resourceManager);
+            [PreserveSig] int SetResourceManager(IntPtr resourceManager);
+            [PreserveSig] int GetInstructionSet(out uint instructionSet);
+            [PreserveSig] int SetInstructionSet(uint instructionSet);
+            [PreserveSig] int GetSizeLimit(out uint sizeLimit, out uint sizeLimitWidth, out uint sizeLimitHeight);
+            [PreserveSig] int SetSizeLimit(uint sizeLimit, uint sizeLimitWidth, uint sizeLimitHeight);
+        }
+
+        [ComImport, Guid("1069F99C-A4E2-415A-91C4-5E0CE0C6AF77"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IBlackmagicRawReadJobHints
+        {
+            [PreserveSig] int SetReaderResolutionScale(BlackmagicRawResolutionScale readerResolutionScale);
         }
 
         // =========================================================================

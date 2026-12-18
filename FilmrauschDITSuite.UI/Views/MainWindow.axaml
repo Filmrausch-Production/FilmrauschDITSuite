@@ -1316,22 +1316,25 @@
 											<TextBlock Text="New Account Label" FontSize="10.5" Foreground="#71717A"/>
 											<TextBox Text="{Binding EditCloudNewRemoteName}" PlaceholderText="filmrausch_gdrive" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
 										</StackPanel>
-										<Button Grid.Column="6" Content="Connect Account (Browser)" Command="{Binding ConnectRcloneAccountCommand}"
+										<Button Grid.Column="6" Content="Sign in (Browser)" Command="{Binding ConnectRcloneAccountCommand}"
                                                 IsEnabled="{Binding !IsConnectingRclone}" VerticalAlignment="Bottom"
-                                                Background="#38BDF8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,8" CornerRadius="4"/>
+                                                Background="#38BDF8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="14,8" CornerRadius="4"/>
 									</Grid>
 
-									<!-- Optional Custom OAuth Client ID & Secret (recommended for Google Workspace to bypass rclone shared rate limits!) -->
-									<Grid ColumnDefinitions="*, 10, *">
-										<StackPanel Grid.Column="0" Spacing="3">
-											<TextBlock Text="Own OAuth Client ID (optional — bypasses Google 403 rate limit)" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditCloudOAuthClientId}" PlaceholderText="123456789-xxxx.apps.googleusercontent.com" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-										<StackPanel Grid.Column="2" Spacing="3">
-											<TextBlock Text="Own OAuth Client Secret (optional)" FontSize="10.5" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditCloudOAuthClientSecret}" PasswordChar="•" PlaceholderText="GOCSPX-..." Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
-										</StackPanel>
-									</Grid>
+									<!-- Collapsed Advanced OAuth Override (hidden from normal users) -->
+									<Expander Header="Advanced: Custom OAuth App Override (optional — IT / Developers only)"
+                                              IsExpanded="False" FontSize="10.5" Foreground="#71717A" Background="Transparent" BorderThickness="0" Padding="0">
+										<Grid ColumnDefinitions="*, 10, *" Margin="0,6,0,0">
+											<StackPanel Grid.Column="0" Spacing="3">
+												<TextBlock Text="Custom OAuth Client ID" FontSize="10" Foreground="#9EC3E8"/>
+												<TextBox Text="{Binding EditCloudOAuthClientId}" PlaceholderText="123456789-xxxx.apps.googleusercontent.com" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+											</StackPanel>
+											<StackPanel Grid.Column="2" Spacing="3">
+												<TextBlock Text="Custom OAuth Client Secret" FontSize="10" Foreground="#9EC3E8"/>
+												<TextBox Text="{Binding EditCloudOAuthClientSecret}" PasswordChar="•" PlaceholderText="GOCSPX-..." Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+											</StackPanel>
+										</Grid>
+									</Expander>
 
 									<!-- Paste Cloud Folder URL + Optional Sub-Folder -->
 									<Grid ColumnDefinitions="1.8*, 10, *">

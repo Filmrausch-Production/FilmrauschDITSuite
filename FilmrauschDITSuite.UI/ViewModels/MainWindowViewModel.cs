@@ -2388,6 +2388,22 @@ namespace FilmrauschDITSuite.UI.ViewModels
                             {
                                 AudioChimeService.PlaySuccessChime(chimesOn);
 
+                                // Background pre-warm 4-frame video contact strips & metadata into local NVMe MediaCache
+                                // so Daily PDF Reports export in ~1-2 seconds instead of decoding at wrap!
+                                var clipsToWarm = auditRecord.Files
+                                    .Where(f => f.IsVideoClip && f.ActionKind != "Deleted" && f.ActionKind != "SkippedLocked")
+                                    .Select(f => (
+                                        FilePath: f.DestinationPaths.FirstOrDefault(File.Exists) ?? (File.Exists(f.SourcePath) ? f.SourcePath : string.Empty),
+                                        ContentHash: (string?)f.HashValue))
+                                    .Where(x => !string.IsNullOrEmpty(x.FilePath))
+                                    .ToList();
+                                if (clipsToWarm.Count > 0)
+                                {
+                                    var warmCache = new FilmrauschDITSuite.IO.Media.MediaCacheService();
+                                    var warmProbe = new FilmrauschDITSuite.IO.Media.MediaProbeService();
+                                    _ = warmCache.PreWarmClipsAsync(clipsToWarm, warmProbe);
+                                }
+
                                 // Auto-increment roll label, persist per-camera memory & optionally Fake-Format + Auto-Eject source card!
                                 if (job.OffloadRequest != null)
                                 {
