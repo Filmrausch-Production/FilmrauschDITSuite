@@ -43,5 +43,23 @@ namespace FilmrauschDITSuite.Core.Models
         public int FollowUpPassNumber { get; set; } = 0;
 
         public SyncJobStatus Status { get; set; } = SyncJobStatus.Queued;
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string OriginTypeBadge => OffloadRequest != null ? "OFFLOAD" : "SYNC";
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string OriginDisplay
+        {
+            get
+            {
+                string proj = !string.IsNullOrWhiteSpace(ProjectName) ? ProjectName.Trim() : "GLOBAL";
+                string jobLabel = OffloadRequest != null
+                    ? OffloadRequest.EffectiveJobName
+                    : (MultiPeerProfile != null && !string.IsNullOrWhiteSpace(MultiPeerProfile.Name)
+                        ? MultiPeerProfile.Name
+                        : Name);
+                return $"{proj}  •  {OriginTypeBadge}: {jobLabel}";
+            }
+        }
     }
 }

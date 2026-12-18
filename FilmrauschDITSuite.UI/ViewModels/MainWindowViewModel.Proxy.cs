@@ -930,6 +930,24 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
+        private void CancelAllProxyJobs()
+        {
+            int count = _proxyEngine.CancelAllJobs();
+            // Also mark any UI-only queued items cancelled
+            foreach (var job in ProxyJobQueue.Where(j => j.Status == ProxyJobStatus.Queued).ToList())
+            {
+                job.Status = ProxyJobStatus.Cancelled;
+                job.StatusDetail = "Cancelled (queue cleared)";
+                count++;
+            }
+            UpdateProxyQueueSummary();
+            UpdateVolumeBusyLocks();
+            ShowGlobalStatus(count > 0
+                ? $"Cancelled entire Proxy Generator queue ({count} job(s) aborted & temp files cleaned)."
+                : "Proxy Generator queue is already idle.");
+        }
+
+        [RelayCommand]
         private void ClearFinishedProxyJobs()
         {
             for (int i = ProxyJobQueue.Count - 1; i >= 0; i--)

@@ -510,6 +510,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private double _currentJobProgress;
         [ObservableProperty] private string _currentJobSpeed = "0 MB/s";
         [ObservableProperty] private string _currentJobEta = "ETA --";
+        [ObservableProperty] private string _currentJobOriginText = string.Empty;
         [ObservableProperty] private string _currentJobData = "0 B / 0 B";
 
         [ObservableProperty] private string _currentActionText = "Preparing...";
@@ -2358,6 +2359,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     Dispatcher.UIThread.Post(() =>
                     {
                         CurrentJob = job;
+                        CurrentJobOriginText = job.OriginDisplay;
                         CurrentJobProgress = 0;
                         CurrentJobSpeed = "Calculating...";
                         CurrentJobEta = "ETA --";
@@ -2659,6 +2661,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     Dispatcher.UIThread.Post(() =>
                     {
                         CurrentJob = null;
+                        CurrentJobOriginText = string.Empty;
                         CurrentJobProgress = 0;
                         CurrentJobSpeed = "0 MB/s";
                         CurrentJobEta = "ETA --";
@@ -4694,6 +4697,28 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
             PersistCloudQueue();
             UpdateCloudQueueStats();
+        }
+
+        [RelayCommand]
+        private void CancelAllCloudUploads()
+        {
+            int count = 0;
+            try { _cloudActiveCts?.Cancel(); } catch { }
+            lock (_cloudQueueLock)
+            {
+                foreach (var item in CloudUploadQueue.Where(i => i.Status is CloudUploadStatus.Queued or CloudUploadStatus.Uploading or CloudUploadStatus.Paused).ToList())
+                {
+                    item.Status = CloudUploadStatus.Cancelled;
+                    item.SpeedMBps = 0;
+                    item.ErrorMessage = "Cancelled (queue cleared)";
+                    count++;
+                }
+            }
+            PersistCloudQueue();
+            UpdateCloudQueueStats();
+            ShowGlobalStatus(count > 0
+                ? $"Cancelled entire Cloud Delivery queue ({count} upload(s) aborted)."
+                : "Cloud Delivery queue has no active or pending uploads.");
         }
 
         [RelayCommand]

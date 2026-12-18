@@ -152,6 +152,38 @@ namespace FilmrauschDITSuite.IO.Media
         }
 
         /// <summary>
+        /// Cancels the currently running transcode (cleaning up temp files in its finally block)
+        /// AND drains/cancels every queued clip waiting in the proxy queue at once.
+        /// </summary>
+        public int CancelAllJobs()
+        {
+            int cancelledCount = 0;
+
+            // 1. Drain all waiting jobs from the channel first so the worker won't start another clip
+            while (_queue.Reader.TryRead(out var queuedJob))
+            {
+                queuedJob.Status = ProxyJobStatus.Cancelled;
+                queuedJob.StatusDetail = "Cancelled (queue cleared)";
+                _activeJobs.TryRemove(queuedJob.SourcePath, out _);
+                cancelledCount++;
+                JobCompleted?.Invoke(queuedJob);
+            }
+
+            // 2. Abort the active transcode (if any)
+            try
+            {
+                if (_activeJobCts != null && !_activeJobCts.IsCancellationRequested)
+                {
+                    _activeJobCts.Cancel();
+                    cancelledCount++;
+                }
+            }
+            catch { }
+
+            return cancelledCount;
+        }
+
+        /// <summary>
         /// Scans a watch folder (recursively, skipping \Proxy\ and hidden system/undo folders) and enqueues
         /// any new or updated video clips that are not actively being written.
         /// </summary>
