@@ -131,6 +131,8 @@ public partial class App : Application
 
         try
         {
+            Program.StopActivationListener();
+
             if (_mainWindow != null)
             {
                 _mainWindow.Hide();
@@ -138,19 +140,37 @@ public partial class App : Application
                 await Task.Delay(60); // Let animated closing popup render immediately
                 if (vmToDispose != null)
                 {
-                    await Task.Run(() => vmToDispose.Dispose());
+                    // Bound disposal to 3 seconds so a stuck COM/filesystem handle can NEVER freeze shutdown
+                    var disposeTask = Task.Run(() =>
+                    {
+                        try { vmToDispose.Dispose(); } catch { }
+                    });
+                    await Task.WhenAny(disposeTask, Task.Delay(3000));
                 }
                 _mainWindow.AllowExplicitClose = true;
-                _mainWindow.Close();
+                try { _mainWindow.Close(); } catch { }
             }
 
-            _trayIcon?.Dispose();
-            _trayIcon = null;
+            if (_trayIcon != null)
+            {
+                try { _trayIcon.IsVisible = false; } catch { }
+                try { TrayIcon.SetIcons(this, new TrayIcons()); } catch { }
+                try { _trayIcon.Dispose(); } catch { }
+                _trayIcon = null;
+            }
         }
         finally
         {
-            closingSplash.Close();
-            desktop.Shutdown();
+            try { closingSplash.Close(); } catch { }
+            desktop.Shutdown(0);
+
+            // Hard-exit backstop: if any native Win32/COM/Avalonia thread refuses to unwind
+            // after desktop.Shutdown(0), force clean process exit so zero zombie processes remain.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(2000);
+                Environment.Exit(0);
+            });
         }
     }
 

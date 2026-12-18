@@ -3936,15 +3936,18 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ShowGlobalStatus($"Queued 1→{req.DestinationRoots.Count} Simultaneous Offload: {req.EffectiveJobName} ({OffloadSourceSummary}).");
         }
 
+        private int _isDisposed;
+
         public void Dispose()
         {
-            _dateRolloverTimer.Stop();
-            _dateRolloverTimer.Dispose();
-            _activeTransferCts?.Cancel();
-            _cloudActiveCts?.Cancel();
-            _cloudEngine.Dispose();
-            DisposeProxyGenerator();
-            _watchdogManager.Dispose();
+            if (System.Threading.Interlocked.Exchange(ref _isDisposed, 1) != 0) return;
+
+            try { _dateRolloverTimer.Stop(); _dateRolloverTimer.Dispose(); } catch { }
+            try { _activeTransferCts?.Cancel(); } catch { }
+            try { _cloudActiveCts?.Cancel(); } catch { }
+            try { _cloudEngine.Dispose(); } catch { }
+            try { DisposeProxyGenerator(); } catch { }
+            try { _watchdogManager.Dispose(); } catch { }
         }
 
         // --- CLOUD DELIVERY (MILESTONE C) ---
