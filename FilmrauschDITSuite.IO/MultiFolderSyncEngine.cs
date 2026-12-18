@@ -1082,7 +1082,10 @@ namespace FilmrauschDITSuite.IO
             try
             {
                 if (!File.Exists(fullPath)) return false;
-                using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.None);
+                // FileAccess.Read + FileShare.Read:
+                // - FAILS with SharingViolation if ANY process has the file open for WRITING (Explorer copy, offload, render)
+                // - SUCCEEDS if another process only has the file open for READING (Resolve, BRAW Player, Explorer preview)
+                using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
                 return false;
             }
             catch (IOException ex) when (IsFileLockException(ex))
