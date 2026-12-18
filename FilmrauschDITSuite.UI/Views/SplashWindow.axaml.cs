@@ -8,6 +8,15 @@ namespace FilmrauschDITSuite.UI.Views
         public SplashWindow()
         {
             InitializeComponent();
+            try
+            {
+                var updater = new FilmrauschDITSuite.UI.Services.UpdateService();
+                VersionSubtitleText.Text = $"DIT SUITE  {updater.CurrentVersionDisplay}";
+            }
+            catch
+            {
+                VersionSubtitleText.Text = "DIT SUITE";
+            }
         }
 
         public SplashWindow(string headline, string subtitle) : this()

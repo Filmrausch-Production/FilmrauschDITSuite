@@ -459,7 +459,7 @@ namespace FilmrauschDITSuite.IO.Reporting
                             row.RelativeItem().Text(t =>
                             {
                                 t.Span("FILMRAUSCH").FontSize(7.5f).Bold().FontColor(goldAccent).LetterSpacing(0.12f);
-                                t.Span("  DIT SUITE v6.0  •  ASC-MHL v2.0 Verified Transfer Logbook").FontSize(7.5f).FontColor(inkMuted);
+                                t.Span("  DIT SUITE  •  ASC-MHL v2.0 Verified Transfer Logbook").FontSize(7.5f).FontColor(inkMuted);
                             });
                             row.ConstantItem(90).AlignRight().Text(t =>
                             {

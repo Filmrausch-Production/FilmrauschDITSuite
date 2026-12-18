@@ -21,10 +21,51 @@ namespace FilmrauschDITSuite.TestRunner
     {
         static async Task<int> Main(string[] args)
         {
+            if (args.Length >= 2 && args[0].Equals("--diag-braw", StringComparison.OrdinalIgnoreCase))
+            {
+                string brawPath = args[1];
+                string tmpOut = Path.Combine(Path.GetTempPath(), $"fr_braw_diag_{Guid.NewGuid():N}");
+                Directory.CreateDirectory(tmpOut);
+                try
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    using var eng = new ProxyTranscodeEngine();
+                    eng.LogMessage += m => Console.WriteLine($"[{sw.Elapsed.TotalSeconds:F2}s] LOG: {m}");
+                    eng.JobStarted += j => Console.WriteLine($"[{sw.Elapsed.TotalSeconds:F2}s] STARTED: {j.SourceFileName}");
+                    var tcs = new TaskCompletionSource<ProxyJobItem>();
+                    eng.JobCompleted += j => { Console.WriteLine($"[{sw.Elapsed.TotalSeconds:F2}s] COMPLETED: Status={j.Status} Detail={j.StatusDetail}"); tcs.TrySetResult(j); };
+                    eng.SetPaused(false);
+                    var cfg = new ProxyWatchFolder
+                    {
+                        Name = "Diag",
+                        SourceFolderPath = Path.GetDirectoryName(brawPath)!,
+                        OutputMode = ProxyOutputLocationMode.DedicatedProxyRootMirrored,
+                        CustomOutputRoot = tmpOut,
+                        CodecPreset = ProxyCodecPreset.H264Editorial,
+                        ResolutionMode = ProxyResolutionMode.HD1080p,
+                        BitrateMbps = 8,
+                        UseHardwareAcceleration = true
+                    };
+                    var job = eng.TryEnqueueClip(brawPath, cfg, cfg.SourceFolderPath);
+                    if (job == null) { Console.WriteLine("TryEnqueueClip returned null!"); return 1; }
+                    while (!tcs.Task.IsCompleted && sw.Elapsed.TotalSeconds < 60)
+                    {
+                        await Task.Delay(1000);
+                        Console.WriteLine($"[{sw.Elapsed.TotalSeconds:F2}s] Status={job.Status} Pct={job.ProgressPercent:F1}% FPS={job.CurrentFps:F1} Display='{job.ProgressDisplay}'");
+                    }
+                    Console.WriteLine($"[{sw.Elapsed.TotalSeconds:F2}s] END: Completed={tcs.Task.IsCompleted} Status={job.Status} Detail='{job.StatusDetail}' OutExists={File.Exists(job.OutputPath)}");
+                    return tcs.Task.IsCompleted && job.Status == ProxyJobStatus.Completed ? 0 : 1;
+                }
+                finally
+                {
+                    try { Directory.Delete(tmpOut, true); } catch { }
+                }
+            }
+
             bool ciMode = args.Any(a => a.Equals("--ci", StringComparison.OrdinalIgnoreCase));
 
             Console.WriteLine("====================================================");
-            Console.WriteLine("   FILMRAUSCH DIT SUITE v6.0 — VERIFICATION SUITE   ");
+            Console.WriteLine("     FILMRAUSCH DIT SUITE — VERIFICATION SUITE      ");
             Console.WriteLine("====================================================\n");
 
             string testRoot = Path.Combine(Path.GetTempPath(), $"Filmrausch_Phase1Test_{Guid.NewGuid():N}");

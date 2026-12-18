@@ -31,7 +31,7 @@
 				</Viewbox>
 				<StackPanel VerticalAlignment="Center" Spacing="1">
 					<TextBlock Text="FILMRAUSCH" FontSize="20" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="2.5"/>
-					<TextBlock Text="DIT SUITE v6.0" FontSize="10.5" Foreground="#71717A" LetterSpacing="1.2"/>
+					<TextBlock x:Name="VersionSubtitleText" Text="DIT SUITE" FontSize="10.5" Foreground="#71717A" LetterSpacing="1.2"/>
 				</StackPanel>
 			</StackPanel>
 

@@ -232,7 +232,7 @@
 							</Canvas>
 						</Viewbox>
 						<TextBlock Text="FILMRAUSCH" FontSize="17" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="2" VerticalAlignment="Center"/>
-						<TextBlock Text="DIT SUITE v6.0" FontSize="11" Foreground="#71717A" VerticalAlignment="Bottom" Margin="0,0,0,4"/>
+						<TextBlock Text="{Binding AppVersionDisplay, StringFormat='DIT SUITE {0}'}" FontSize="11" Foreground="#71717A" VerticalAlignment="Bottom" Margin="0,0,0,4"/>
 					</StackPanel>
 
 					<!-- Centered Project Switcher + Sleek Compact DAY [ - ] 01 [ + ] Pill -->
