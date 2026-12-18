@@ -380,6 +380,23 @@ namespace FilmrauschDITSuite.Hardware
                 if (string.IsNullOrWhiteSpace(root)) return string.Empty;
                 if (!root.EndsWith("\\")) root += "\\";
 
+                // CRITICAL: Always inspect the LIVE mounted drive first!
+                // Checking _savedDatabase first can return a stale serial from a different drive
+                // that previously used this drive letter (e.g. F: used to be E:), causing RemapPathRoot
+                // to silently remap E:\... to F:\... and sync a drive with itself!
+                try
+                {
+                    var di = new DriveInfo(root);
+                    if (di.IsReady)
+                    {
+                        InspectDriveIdentity(di, out string liveId, out _, out _);
+                        if (!string.IsNullOrWhiteSpace(liveId) && liveId != "UNKNOWN")
+                            return liveId;
+                    }
+                }
+                catch { }
+
+                // Fallback to saved database only when the drive is currently offline/not ready
                 lock (_dbLock)
                 {
                     var match = _savedDatabase.FirstOrDefault(db =>
@@ -387,13 +404,6 @@ namespace FilmrauschDITSuite.Hardware
                         !string.IsNullOrWhiteSpace(db.Serial) &&
                         db.Serial != "UNKNOWN");
                     if (match != null) return match.Serial;
-                }
-
-                var di = new DriveInfo(root);
-                if (di.IsReady)
-                {
-                    InspectDriveIdentity(di, out string liveId, out _, out _);
-                    if (liveId != "UNKNOWN") return liveId;
                 }
             }
             catch { }
