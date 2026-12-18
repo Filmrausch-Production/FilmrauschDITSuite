@@ -20,6 +20,21 @@ try {
         exit 1
     }
 
+    # Load optional git-ignored .env.local (for FILMRAUSCH_GDRIVE_CLIENT_ID / SECRET during local preview builds)
+    $envLocal = Join-Path $repoRoot ".env.local"
+    if (Test-Path $envLocal) {
+        foreach ($line in Get-Content $envLocal) {
+            $t = $line.Trim()
+            if ($t -eq "" -or $t.StartsWith("#")) { continue }
+            $idx = $t.IndexOf("=")
+            if ($idx -gt 0) {
+                $k = $t.Substring(0, $idx).Trim()
+                $v = $t.Substring($idx + 1).Trim().Trim('"').Trim("'")
+                [Environment]::SetEnvironmentVariable($k, $v, "Process")
+            }
+        }
+    }
+
     $shortSha = (git rev-parse --short HEAD 2>$null)
     if ([string]::IsNullOrWhiteSpace($shortSha)) { $shortSha = "local" }
     $stamp = Get-Date -Format "yyyyMMdd-HHmm"

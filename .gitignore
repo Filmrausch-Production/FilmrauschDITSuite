@@ -484,3 +484,4 @@ $RECYCLE.BIN/
 # Local pre-release preview & publish outputs
 preview/
 publish/
+.env.local

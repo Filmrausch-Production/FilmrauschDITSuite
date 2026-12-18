@@ -49,6 +49,11 @@ jobs:
         run: dotnet run --project FilmrauschDITSuite.TestRunner -c Release --no-build -- --ci
 
       - name: Publish Self-Contained win-x64 Binary (No Trimming)
+        env:
+          FILMRAUSCH_GDRIVE_CLIENT_ID: ${{ secrets.FILMRAUSCH_GDRIVE_CLIENT_ID }}
+          FILMRAUSCH_GDRIVE_CLIENT_SECRET: ${{ secrets.FILMRAUSCH_GDRIVE_CLIENT_SECRET }}
+          FILMRAUSCH_DROPBOX_CLIENT_ID: ${{ secrets.FILMRAUSCH_DROPBOX_CLIENT_ID }}
+          FILMRAUSCH_ONEDRIVE_CLIENT_ID: ${{ secrets.FILMRAUSCH_ONEDRIVE_CLIENT_ID }}
         shell: pwsh
         run: |
           dotnet publish FilmrauschDITSuite.UI/FilmrauschDITSuite.UI.csproj `

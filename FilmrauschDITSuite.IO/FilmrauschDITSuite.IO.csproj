@@ -15,4 +15,12 @@
     <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
   </ItemGroup>
 
+  <!-- Compile-time OAuth Desktop App IDs injected via CI secrets or local .env.local (never hardcoded in git!) -->
+  <ItemGroup>
+    <AssemblyMetadata Include="FilmrauschGDriveClientId" Value="$(FILMRAUSCH_GDRIVE_CLIENT_ID)" Condition="'$(FILMRAUSCH_GDRIVE_CLIENT_ID)' != ''" />
+    <AssemblyMetadata Include="FilmrauschGDriveClientSecret" Value="$(FILMRAUSCH_GDRIVE_CLIENT_SECRET)" Condition="'$(FILMRAUSCH_GDRIVE_CLIENT_SECRET)' != ''" />
+    <AssemblyMetadata Include="FilmrauschDropboxClientId" Value="$(FILMRAUSCH_DROPBOX_CLIENT_ID)" Condition="'$(FILMRAUSCH_DROPBOX_CLIENT_ID)' != ''" />
+    <AssemblyMetadata Include="FilmrauschOneDriveClientId" Value="$(FILMRAUSCH_ONEDRIVE_CLIENT_ID)" Condition="'$(FILMRAUSCH_ONEDRIVE_CLIENT_ID)' != ''" />
+  </ItemGroup>
+
 </Project>

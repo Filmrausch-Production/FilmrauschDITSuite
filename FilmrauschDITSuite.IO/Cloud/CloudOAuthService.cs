@@ -17,18 +17,36 @@ namespace FilmrauschDITSuite.IO.Cloud
 
     /// <summary>
     /// Built-in Filmrausch DIT Suite OAuth 2.0 Desktop App credentials.
-    /// Populate via GitHub Actions release secrets (or environment variables) so end users get
-    /// true 1-click "Sign in with Google / Dropbox / OneDrive" without ever entering Client IDs!
+    /// Reads compile-time AssemblyMetadata (baked in by GitHub Actions secrets or local .env.local)
+    /// with runtime environment-variable fallback — zero secrets committed to git, 1-click sign-in for end users!
     /// </summary>
     public static class CloudOAuthAppCredentials
     {
-        // Note: Desktop OAuth 2.0 apps (RFC 8252) use PKCE + loopback redirect (http://127.0.0.1:<port>/callback).
-        // Set these via env vars or replace with your Filmrausch Google Cloud / Dropbox / Entra Desktop App IDs.
-        public static string GoogleClientId => Environment.GetEnvironmentVariable("FILMRAUSCH_GDRIVE_CLIENT_ID") ?? string.Empty;
-        public static string GoogleClientSecret => Environment.GetEnvironmentVariable("FILMRAUSCH_GDRIVE_CLIENT_SECRET") ?? string.Empty;
+        public static string GoogleClientId => Resolve("FilmrauschGDriveClientId", "FILMRAUSCH_GDRIVE_CLIENT_ID");
+        public static string GoogleClientSecret => Resolve("FilmrauschGDriveClientSecret", "FILMRAUSCH_GDRIVE_CLIENT_SECRET");
+        public static string DropboxClientId => Resolve("FilmrauschDropboxClientId", "FILMRAUSCH_DROPBOX_CLIENT_ID");
+        public static string OneDriveClientId => Resolve("FilmrauschOneDriveClientId", "FILMRAUSCH_ONEDRIVE_CLIENT_ID");
 
-        public static string DropboxClientId => Environment.GetEnvironmentVariable("FILMRAUSCH_DROPBOX_CLIENT_ID") ?? string.Empty;
-        public static string OneDriveClientId => Environment.GetEnvironmentVariable("FILMRAUSCH_ONEDRIVE_CLIENT_ID") ?? string.Empty;
+        private static string Resolve(string assemblyMetadataKey, string envVarName)
+        {
+            string? envVal = Environment.GetEnvironmentVariable(envVarName);
+            if (!string.IsNullOrWhiteSpace(envVal)) return envVal.Trim();
+
+            try
+            {
+                foreach (var attr in System.Reflection.CustomAttributeExtensions.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>(typeof(CloudOAuthAppCredentials).Assembly))
+                {
+                    if (string.Equals(attr.Key, assemblyMetadataKey, StringComparison.Ordinal) &&
+                        !string.IsNullOrWhiteSpace(attr.Value))
+                    {
+                        return attr.Value.Trim();
+                    }
+                }
+            }
+            catch { }
+
+            return string.Empty;
+        }
     }
 
     /// <summary>
