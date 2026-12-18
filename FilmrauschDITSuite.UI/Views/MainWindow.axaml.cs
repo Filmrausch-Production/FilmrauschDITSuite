@@ -805,6 +805,116 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        // --- EXPANDABLE HARDWARE BAY SUBFOLDER DRAG-AND-DROP & CONTEXT MENU ---
+
+        private VolumeFolderNode? _pressedFolderNode;
+        private PointerPressedEventArgs? _lastFolderPressArgs;
+        private Point _folderPressOrigin;
+        private bool _isDraggingFolderNode;
+
+        private void FolderNode_PointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
+                sender is Border { DataContext: VolumeFolderNode node })
+            {
+                _pressedFolderNode = node;
+                _lastFolderPressArgs = e;
+                _folderPressOrigin = e.GetPosition(this);
+                e.Handled = true;
+            }
+        }
+
+        private async void FolderNode_PointerMoved(object? sender, PointerEventArgs e)
+        {
+            if (_pressedFolderNode == null || _lastFolderPressArgs == null || _isDraggingFolderNode) return;
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            {
+                _pressedFolderNode = null;
+                _lastFolderPressArgs = null;
+                return;
+            }
+
+            Point pos = e.GetPosition(this);
+            if (Math.Abs(pos.X - _folderPressOrigin.X) < 6 && Math.Abs(pos.Y - _folderPressOrigin.Y) < 6)
+                return;
+
+            var node = _pressedFolderNode;
+            var triggerArgs = _lastFolderPressArgs;
+            _pressedFolderNode = null;
+            _lastFolderPressArgs = null;
+            _isDraggingFolderNode = true;
+
+            if (VolumeDragGhost != null && DragGhostLayer != null)
+            {
+                GhostDriveLetter.Text = "DIR";
+                GhostDriveName.Text = node.Name;
+                GhostDriveStorage.Text = node.FullPath;
+                VolumeDragGhost.BorderBrush = Brush.Parse("#9EC3E8");
+                VolumeDragGhost.IsVisible = true;
+                StartGhostTracking();
+            }
+
+            try
+            {
+                var dt = new DataTransfer();
+                dt.Add(DataTransferItem.CreateText($"{VolumeDragPrefix}FOLDER|{node.FullPath}"));
+                await DragDrop.DoDragDropAsync(triggerArgs, dt, DragDropEffects.Copy | DragDropEffects.Move);
+            }
+            finally
+            {
+                _isDraggingFolderNode = false;
+                StopGhostTracking();
+            }
+        }
+
+        private void FolderNode_PointerReleased(object? sender, PointerReleasedEventArgs e)
+        {
+            _pressedFolderNode = null;
+            _lastFolderPressArgs = null;
+        }
+
+        private void FolderNode_OpenExplorer_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is MenuItem { DataContext: VolumeFolderNode node })
+            {
+                vm.OpenFolderInExplorerCommand.Execute(node.FullPath);
+            }
+        }
+
+        private void FolderNode_UseAsOffloadSource_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is MenuItem { DataContext: VolumeFolderNode node })
+            {
+                vm.OffloadSourcePath = node.FullPath;
+                vm.RunOffloadPreFlightCommand.Execute(null);
+                vm.NavigateToCommand.Execute("Offload");
+            }
+        }
+
+        private void FolderNode_QueueProxy_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm &&
+                sender is MenuItem { DataContext: VolumeFolderNode node })
+            {
+                vm.EnqueueQuickProxyPaths(new[] { node.FullPath });
+                vm.NavigateToCommand.Execute("Proxy");
+            }
+        }
+
+        private async void FolderNode_CopyPath_Click(object? sender, RoutedEventArgs e)
+        {
+            if (sender is MenuItem { DataContext: VolumeFolderNode node })
+            {
+                var topLevel = TopLevel.GetTopLevel(this);
+                if (topLevel?.Clipboard != null)
+                {
+                    await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(topLevel.Clipboard, node.FullPath);
+                }
+            }
+        }
+
         private static bool TryParseVolumeDragPayload(string? text, out string hybridKey, out string driveLetter)
         {
             hybridKey = string.Empty;

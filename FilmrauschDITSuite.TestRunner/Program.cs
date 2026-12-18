@@ -1171,6 +1171,70 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine("      -> PASS: SyncProfile Auto-Proxy/Cloud fields, 1->N mirror paths & drive-lock guards verified!");
                 }
 
+                // =====================================================================
+                // TEST 19: HARDWARE BAY SUBFOLDER TREE, PER-SYNC CLOUD ROUTING & HOUSEKEEPING
+                // =====================================================================
+                Console.WriteLine("[19/19] Testing Expandable Subfolder Tree, Per-Sync Cloud Routing & Housekeeping...");
+                {
+                    string p19Root = Path.Combine(testRoot, "Phase1BTest19");
+                    string p19Drive = Path.Combine(p19Root, "FakeDrive");
+                    Directory.CreateDirectory(Path.Combine(p19Drive, "Day01", "CamA_A001"));
+                    Directory.CreateDirectory(Path.Combine(p19Drive, "Day02"));
+                    Directory.CreateDirectory(Path.Combine(p19Drive, "$RECYCLE.BIN"));
+                    Directory.CreateDirectory(Path.Combine(p19Drive, ".filmrausch-sync-undo", "old_run"));
+
+                    // 1. Lazy subfolder enumeration skips system & hidden undo folders
+                    var topNodes = VolumeFolderNode.EnumerateChildFolders(p19Drive);
+                    Assert(topNodes.Count == 2 && topNodes[0].Name == "Day01" && topNodes[1].Name == "Day02",
+                        $"Expected [Day01, Day02], got [{string.Join(", ", topNodes.Select(n => n.Name))}]");
+                    var subNodes = VolumeFolderNode.EnumerateChildFolders(topNodes[0].FullPath);
+                    Assert(subNodes.Count == 1 && subNodes[0].Name == "CamA_A001", "Expected CamA_A001 under Day01.");
+
+                    // 2. Per-Sync Cloud Target & Custom Subfolder routing fields
+                    var sp19 = new SyncProfile
+                    {
+                        SyncID = "sync_keep_19",
+                        Name = "Interviews Sync",
+                        PeerFolders = new List<string> { p19Drive },
+                        AutoCloudUploadSyncedFiles = true,
+                        AutoCloudTargetIds = new List<string> { "target_interviews" },
+                        AutoCloudCustomSubFolder = "Interviews/Day01_Proxies"
+                    };
+                    Assert(sp19.AutoCloudTargetIds.Count == 1 && sp19.AutoCloudCustomSubFolder == "Interviews/Day01_Proxies",
+                        "Per-Sync Cloud routing fields not preserved.");
+
+                    // 3. Housekeeping cleans orphaned State/Tombstones, stale temp, .fr_proxy_tmp, .filmrausch-sync-undo & LRU MediaCache
+                    string p19AppData = Path.Combine(p19Root, "AppData");
+                    string p19Temp = Path.Combine(p19Root, "Temp");
+                    string p19Cache = Path.Combine(p19AppData, "MediaCache");
+                    Directory.CreateDirectory(p19Cache);
+                    Directory.CreateDirectory(p19Temp);
+
+                    string orphanTomb = Path.Combine(p19AppData, "Tombstones_deleted_profile_xyz.json");
+                    string activeTomb = Path.Combine(p19AppData, "Tombstones_sync_keep_19.json");
+                    string staleWav = Path.Combine(p19Temp, "fr_braw_audio_deadbeef.wav");
+                    string staleProxyTmp = Path.Combine(p19Drive, "Day01", "clip.mp4.fr_proxy_tmp.mp4");
+                    string oldCachePng = Path.Combine(p19Cache, "old_strip.png");
+                    File.WriteAllText(orphanTomb, "{}");
+                    File.WriteAllText(activeTomb, "{}");
+                    File.WriteAllBytes(staleWav, new byte[2048]);
+                    File.WriteAllBytes(staleProxyTmp, new byte[4096]);
+                    File.WriteAllBytes(oldCachePng, new byte[8192]);
+
+                    var hk = new HousekeepingService(p19AppData, p19Temp);
+                    var report = hk.RunCleanup(new[] { sp19 }, Array.Empty<ProxyWatchFolder>(), stateManager: null, aggressiveManualClean: true);
+
+                    Assert(!File.Exists(orphanTomb), "Orphaned tombstone file should have been deleted.");
+                    Assert(File.Exists(activeTomb), "Active profile tombstone must NEVER be deleted!");
+                    Assert(!File.Exists(staleWav), "Stale BRAW temp WAV should have been deleted.");
+                    Assert(!File.Exists(staleProxyTmp), "Stale .fr_proxy_tmp file should have been deleted.");
+                    Assert(!Directory.Exists(Path.Combine(p19Drive, ".filmrausch-sync-undo")), "Stale .filmrausch-sync-undo should have been cleaned.");
+                    Assert(!File.Exists(oldCachePng), "MediaCache file should have been pruned on manual clean.");
+                    Assert(report.TotalItemsRemoved >= 5 && report.BytesFreed > 0, $"Unexpected housekeeping report: {report.Summary}");
+
+                    Console.WriteLine($"      -> PASS: Subfolder tree, Per-Sync Cloud Routing & Housekeeping ({report.Summary}) verified!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

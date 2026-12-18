@@ -401,13 +401,21 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (string.IsNullOrWhiteSpace(job.OutputPath) || !File.Exists(job.OutputPath))
                 return;
 
-            var enabledTargets = CloudTargets.Where(t => t.IsEnabled && t.IncludeProxies).ToList();
+            var allowedIds = job.SettingsSnapshot.AutoCloudTargetIds;
+            var enabledTargets = CloudTargets
+                .Where(t => t.IsEnabled && t.IncludeProxies &&
+                            (allowedIds == null || allowedIds.Count == 0 ||
+                             allowedIds.Any(id => string.Equals(id, t.TargetId, StringComparison.OrdinalIgnoreCase))))
+                .ToList();
             if (enabledTargets.Count == 0) return;
 
             var fi = new FileInfo(job.OutputPath);
-            string daySub = HasRealActiveProject && ActiveProject != null
-                ? $"{ActiveProject.Name}/Day{ActiveProject.ShootDayNumber:D2}/Proxies"
-                : "Proxies";
+            string customSub = NormalizeCloudSubFolder(job.SettingsSnapshot.AutoCloudCustomSubFolder);
+            string daySub = !string.IsNullOrEmpty(customSub)
+                ? customSub
+                : (HasRealActiveProject && ActiveProject != null
+                    ? $"{ActiveProject.Name}/Day{ActiveProject.ShootDayNumber:D2}/Proxies"
+                    : "Proxies");
 
             foreach (var target in enabledTargets)
             {
@@ -428,6 +436,20 @@ namespace FilmrauschDITSuite.UI.ViewModels
             PersistCloudQueue();
             UpdateCloudQueueStats();
             ShowGlobalStatus($"Auto-queued proxy '{fi.Name}' to {enabledTargets.Count} Cloud Delivery target(s).");
+        }
+
+        private static string NormalizeCloudSubFolder(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string trimmed = raw.Trim();
+            if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                var parsed = FilmrauschDITSuite.IO.Cloud.RcloneService.ParseCloudFolderLink(trimmed);
+                if (!string.IsNullOrWhiteSpace(parsed.RemoteSubPath))
+                    return parsed.RemoteSubPath.Replace('\\', '/').Trim('/');
+            }
+            return trimmed.Replace('\\', '/').Trim('/');
         }
 
         private void UpdateProxyQueueSummary()
@@ -811,6 +833,76 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _editSyncAutoProxyBurnInClipName = false;
         [ObservableProperty] private bool _editSyncAutoProxyQueueToCloud = false;
         [ObservableProperty] private bool _editSyncAutoCloudUploadSyncedFiles = false;
+        [ObservableProperty] private string _editSyncAutoCloudCustomSubFolder = string.Empty;
+        public ObservableCollection<OffloadProxyTargetOption> SyncCloudTargetChoices { get; } = new();
+        public bool ShowSyncCloudRoutingBox => EditSyncAutoProxyQueueToCloud || EditSyncAutoCloudUploadSyncedFiles;
+        public bool HasSyncCloudTargets => SyncCloudTargetChoices.Count > 0;
+
+        partial void OnEditSyncAutoProxyQueueToCloudChanged(bool value) => OnPropertyChanged(nameof(ShowSyncCloudRoutingBox));
+        partial void OnEditSyncAutoCloudUploadSyncedFilesChanged(bool value) => OnPropertyChanged(nameof(ShowSyncCloudRoutingBox));
+
+        private void SyncProfileCloudTargetChoices(IEnumerable<string>? preselectedIds = null)
+        {
+            HashSet<string>? selectedSet = preselectedIds != null
+                ? new HashSet<string>(preselectedIds, StringComparer.OrdinalIgnoreCase)
+                : null;
+            SyncCloudTargetChoices.Clear();
+            foreach (var ct in _allCloudTargets)
+            {
+                bool isChecked = selectedSet == null || selectedSet.Count == 0 || selectedSet.Contains(ct.TargetId);
+                SyncCloudTargetChoices.Add(new OffloadProxyTargetOption
+                {
+                    RootPath = ct.TargetId,
+                    DisplayLabel = $"{ct.Name}  ({ct.ProviderBadge})",
+                    IsSelected = isChecked
+                });
+            }
+            OnPropertyChanged(nameof(HasSyncCloudTargets));
+        }
+
+        // --- EXPANDABLE HARDWARE BAY SUBFOLDER BROWSER COMMANDS ---
+        [RelayCommand]
+        private async Task ToggleVolumeFolderTreeAsync(VolumeEntity? volume)
+        {
+            if (volume == null) return;
+            if (volume.IsFolderTreeExpanded)
+            {
+                volume.IsFolderTreeExpanded = false;
+                return;
+            }
+
+            string root = volume.LastKnownLetter.TrimEnd('\\') + "\\";
+            if (!Directory.Exists(root))
+            {
+                ShowGlobalStatus($"Drive {volume.LastKnownLetter} is not readable (offline or fake-formatted).");
+                return;
+            }
+
+            volume.IsFolderTreeExpanded = true;
+            var children = await Task.Run(() => VolumeFolderNode.EnumerateChildFolders(root));
+            volume.RootFolders.Clear();
+            foreach (var c in children) volume.RootFolders.Add(c);
+        }
+
+        [RelayCommand]
+        private async Task ToggleFolderNodeExpandAsync(VolumeFolderNode? node)
+        {
+            if (node == null) return;
+            if (node.IsExpanded)
+            {
+                node.IsExpanded = false;
+                return;
+            }
+
+            if (!node.HasLoadedChildren)
+            {
+                var children = await Task.Run(() => VolumeFolderNode.EnumerateChildFolders(node.FullPath));
+                node.Children.Clear();
+                foreach (var c in children) node.Children.Add(c);
+                node.HasLoadedChildren = true;
+            }
+            node.IsExpanded = true;
+        }
 
         partial void OnSelectedSyncProxyTargetModeOptionChanged(string value)
         {
@@ -851,7 +943,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditSyncAutoProxyBurnInClipName = false;
             EditSyncAutoProxyQueueToCloud = false;
             EditSyncAutoCloudUploadSyncedFiles = false;
+            EditSyncAutoCloudCustomSubFolder = string.Empty;
             SyncProfileProxyTargetChoices();
+            SyncProfileCloudTargetChoices();
         }
 
         private void LoadSyncAutoProxyEditor(SyncProfile profile)
@@ -874,7 +968,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditSyncAutoProxyBurnInClipName = profile.AutoProxyBurnInClipName;
             EditSyncAutoProxyQueueToCloud = profile.AutoProxyQueueToCloud;
             EditSyncAutoCloudUploadSyncedFiles = profile.AutoCloudUploadSyncedFiles;
+            EditSyncAutoCloudCustomSubFolder = profile.AutoCloudCustomSubFolder ?? string.Empty;
             SyncProfileProxyTargetChoices(profile.AutoProxySelectedPeerFolders);
+            SyncProfileCloudTargetChoices(profile.AutoCloudTargetIds);
         }
 
         private void ApplySyncAutoProxyEditor(SyncProfile profile)
@@ -898,6 +994,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
             profile.AutoProxyBurnInClipName = EditSyncAutoProxyBurnInClipName;
             profile.AutoProxyQueueToCloud = EditSyncAutoProxyQueueToCloud;
             profile.AutoCloudUploadSyncedFiles = EditSyncAutoCloudUploadSyncedFiles;
+            profile.AutoCloudCustomSubFolder = EditSyncAutoCloudCustomSubFolder?.Trim() ?? string.Empty;
+            var checkedCloudIds = SyncCloudTargetChoices.Where(c => c.IsSelected).Select(c => c.RootPath).ToList();
+            profile.AutoCloudTargetIds = checkedCloudIds.Count == SyncCloudTargetChoices.Count ? new List<string>() : checkedCloudIds;
         }
 
         private void EnqueuePostSyncProxiesAndCloud(SyncProfile profile, TransferRecord auditRecord)
@@ -910,10 +1009,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 .ToList();
             if (changedFiles.Count == 0) return;
 
-            // 1. Seamless Auto-Cloud Delivery of synced proxies/LUTs/reports (non-heavy files)
+            // 1. Seamless Auto-Cloud Delivery of synced proxies/LUTs/reports (filtered by this Sync Profile's selected Cloud Targets & Subfolder!)
             if (profile.AutoCloudUploadSyncedFiles)
             {
-                var enabledTargets = CloudTargets.Where(t => t.IsEnabled).ToList();
+                var allowedIds = profile.AutoCloudTargetIds;
+                var enabledTargets = _allCloudTargets
+                    .Where(t => t.IsEnabled &&
+                                (allowedIds == null || allowedIds.Count == 0 ||
+                                 allowedIds.Any(id => string.Equals(id, t.TargetId, StringComparison.OrdinalIgnoreCase))))
+                    .ToList();
+                string customSub = NormalizeCloudSubFolder(profile.AutoCloudCustomSubFolder);
                 if (enabledTargets.Count > 0)
                 {
                     int cloudQueued = 0;
@@ -931,7 +1036,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                 continue;
 
                             var fi = new FileInfo(localPath);
-                            string relKey = $"{profile.Name}/{f.RelativePath.Replace('\\', '/').TrimStart('/')}";
+                            string subPrefix = !string.IsNullOrEmpty(customSub) ? customSub : profile.Name;
+                            string relKey = $"{subPrefix}/{f.RelativePath.Replace('\\', '/').TrimStart('/')}";
                             var item = new CloudUploadItem
                             {
                                 TargetId = target.TargetId,
@@ -990,6 +1096,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 BurnInTimecode = profile.AutoProxyBurnInTimecode,
                 BurnInClipName = profile.AutoProxyBurnInClipName,
                 AutoQueueToCloudDelivery = profile.AutoProxyQueueToCloud,
+                AutoCloudTargetIds = profile.AutoCloudTargetIds != null ? new List<string>(profile.AutoCloudTargetIds) : new List<string>(),
+                AutoCloudCustomSubFolder = profile.AutoCloudCustomSubFolder ?? string.Empty,
                 OutputMode = profile.AutoProxyTargetMode == OffloadProxyTargetMode.CustomLocation
                     ? ProxyOutputLocationMode.DedicatedProxyRootMirrored
                     : ProxyOutputLocationMode.BesideOriginalsProxySubfolder,

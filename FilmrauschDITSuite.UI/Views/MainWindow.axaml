@@ -84,6 +84,12 @@
 									<TextBlock Text="☁" FontSize="10" Foreground="#9EC3E8" ToolTip.Tip="Virtual / Cloud Drive"/>
 								</Border>
 
+								<Button Content="{Binding FolderTreeToggleGlyph}" ToolTip.Tip="Expand drive folders &amp; subfolders (drag any folder onto Offload, Sync, Proxy, or Cloud)"
+                                        Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleVolumeFolderTreeCommand}"
+                                        CommandParameter="{Binding}"
+                                        Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
+                                        CornerRadius="4" Padding="6,2" FontSize="10" FontWeight="Bold"/>
+
 								<Button Content="✎" ToolTip.Tip="Edit nickname &amp; Gaff Tape color"
                                         Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleEditVolumeLabelCommand}"
                                         CommandParameter="{Binding}"
@@ -137,6 +143,47 @@
 
 						<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="4" Foreground="#DFCA9B" Background="#05080C" CornerRadius="2"/>
 						<TextBlock Text="{Binding StorageText}" FontSize="10" Foreground="#71717A" HorizontalAlignment="Right"/>
+
+						<!-- Expandable Lazy-Loaded Subfolder Tree (Drag Any Folder/Subfolder Into Offload, Sync, Proxy, or Cloud!) -->
+						<Border IsVisible="{Binding IsFolderTreeExpanded}" Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="5" Padding="6" Margin="0,4,0,0" MaxHeight="220">
+							<ScrollViewer HorizontalScrollBarVisibility="Auto">
+								<TreeView ItemsSource="{Binding RootFolders}" Background="Transparent" BorderThickness="0">
+									<TreeView.Styles>
+										<Style Selector="TreeViewItem" x:DataType="models:VolumeFolderNode">
+											<Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+											<Setter Property="Padding" Value="0,1"/>
+											<Setter Property="MinHeight" Value="22"/>
+										</Style>
+									</TreeView.Styles>
+									<TreeView.ItemTemplate>
+										<TreeDataTemplate x:DataType="models:VolumeFolderNode" ItemsSource="{Binding Children}">
+											<Border Background="Transparent" Padding="3,2" Cursor="Hand"
+                                                    ToolTip.Tip="{Binding FullPath}"
+                                                    PointerPressed="FolderNode_PointerPressed"
+                                                    PointerMoved="FolderNode_PointerMoved"
+                                                    PointerReleased="FolderNode_PointerReleased">
+												<Border.ContextMenu>
+													<ContextMenu>
+														<MenuItem Header="Open in Explorer" Click="FolderNode_OpenExplorer_Click"/>
+														<MenuItem Header="Set as Offload Source" Click="FolderNode_UseAsOffloadSource_Click"/>
+														<MenuItem Header="Queue for Proxy Generator" Click="FolderNode_QueueProxy_Click"/>
+														<MenuItem Header="Copy Full Path" Click="FolderNode_CopyPath_Click"/>
+													</ContextMenu>
+												</Border.ContextMenu>
+												<Grid ColumnDefinitions="Auto, *">
+													<Button Grid.Column="0" Content="{Binding ExpandGlyph}"
+                                                            Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleFolderNodeExpandCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Background="Transparent" Foreground="#DFCA9B" BorderThickness="0"
+                                                            FontSize="10" Padding="3,0,5,0" VerticalAlignment="Center"/>
+													<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+												</Grid>
+											</Border>
+										</TreeDataTemplate>
+									</TreeView.ItemTemplate>
+								</TreeView>
+							</ScrollViewer>
+						</Border>
 					</StackPanel>
 				</Grid>
 			</Border>
@@ -1032,6 +1079,28 @@
 														</WrapPanel>
 													</Grid>
 												</StackPanel>
+
+												<!-- Per-Sync Cloud Target & Custom Cloud Subfolder Routing -->
+												<Border IsVisible="{Binding ShowSyncCloudRoutingBox}" Background="#05080C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="5" Padding="10,8">
+													<StackPanel Spacing="6">
+														<TextBlock Text="CLOUD DELIVERY ROUTING FOR THIS SYNC PROFILE" FontSize="10" FontWeight="Bold" Foreground="#38BDF8" LetterSpacing="0.8"/>
+														<StackPanel IsVisible="{Binding HasSyncCloudTargets}" Spacing="3">
+															<TextBlock Text="Select Cloud Target(s) for this sync (uncheck targets you don't want this sync to upload to):" FontSize="10.5" Foreground="#9EC3E8"/>
+															<ItemsControl ItemsSource="{Binding SyncCloudTargetChoices}">
+																<ItemsControl.ItemTemplate>
+																	<DataTemplate x:DataType="models:OffloadProxyTargetOption">
+																		<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding LabelOrPath}" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,0,2"/>
+																	</DataTemplate>
+																</ItemsControl.ItemTemplate>
+															</ItemsControl>
+														</StackPanel>
+														<TextBlock IsVisible="{Binding !HasSyncCloudTargets}" Text="No Cloud Delivery targets configured yet — add one in the Cloud Delivery tab." FontSize="10.5" Foreground="#71717A"/>
+														<StackPanel Spacing="3">
+															<TextBlock Text="Custom Cloud Subfolder for this Sync (optional — keeps separate syncs in separate cloud folders)" FontSize="10.5" Foreground="#9EC3E8"/>
+															<TextBox Text="{Binding EditSyncAutoCloudCustomSubFolder}" PlaceholderText="e.g., Interviews/Day01_Proxies or B-Roll/Proxies" FontSize="11" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+														</StackPanel>
+													</StackPanel>
+												</Border>
 											</StackPanel>
 										</Border>
 									</StackPanel>

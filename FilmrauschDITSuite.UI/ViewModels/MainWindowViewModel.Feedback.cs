@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -250,6 +251,47 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 });
             }
             catch { }
+        }
+
+        // --- AUTOMATIC LONG-TERM HOUSEKEEPING & MANUAL CACHE CLEANUP ---
+        [ObservableProperty] private string _housekeepingStatusText = "Automatic housekeeping runs silently on startup (500 MB / 90-day MediaCache cap).";
+        [ObservableProperty] private bool _isRunningHousekeeping = false;
+
+        private async Task RunStartupHousekeepingAsync()
+        {
+            await Task.Delay(8000);
+            try
+            {
+                var svc = new FilmrauschDITSuite.IO.HousekeepingService();
+                var report = svc.RunCleanup(_allSyncProfiles.ToList(), _allProxyWatchFolders.ToList(), _stateManager, aggressiveManualClean: false);
+                if (report.TotalItemsRemoved > 0 || report.TombstonesCompacted > 0)
+                {
+                    Dispatcher.UIThread.Post(() => HousekeepingStatusText = $"Startup cleanup: {report.Summary}");
+                }
+            }
+            catch { }
+        }
+
+        [RelayCommand]
+        private async Task RunManualHousekeepingAsync()
+        {
+            if (IsRunningHousekeeping) return;
+            IsRunningHousekeeping = true;
+            HousekeepingStatusText = "Cleaning MediaCache, orphaned state files, and temp leftovers...";
+            try
+            {
+                var report = await Task.Run(() =>
+                {
+                    var svc = new FilmrauschDITSuite.IO.HousekeepingService();
+                    return svc.RunCleanup(_allSyncProfiles.ToList(), _allProxyWatchFolders.ToList(), _stateManager, aggressiveManualClean: true);
+                });
+                HousekeepingStatusText = report.Summary;
+                ShowGlobalStatus($"Housekeeping: {report.Summary}");
+            }
+            finally
+            {
+                IsRunningHousekeeping = false;
+            }
         }
     }
 }

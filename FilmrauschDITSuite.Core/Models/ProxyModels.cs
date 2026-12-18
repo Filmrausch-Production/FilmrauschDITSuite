@@ -68,6 +68,8 @@ namespace FilmrauschDITSuite.Core.Models
 
         public bool AutoWatch { get; set; } = true;
         public bool AutoQueueToCloudDelivery { get; set; } = false;
+        public System.Collections.Generic.List<string> AutoCloudTargetIds { get; set; } = new();
+        public string AutoCloudCustomSubFolder { get; set; } = string.Empty;
 
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
         public DateTime? LastScanUtc { get; set; }

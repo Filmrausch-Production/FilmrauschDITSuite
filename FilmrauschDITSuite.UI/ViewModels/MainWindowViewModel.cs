@@ -779,6 +779,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             Task.Run(ProcessCloudQueueAsync);
             _ = Task.Run(RunStartupSyncCheckAsync);
             _ = Task.Run(RunQuietStartupUpdateCheckAsync);
+            _ = Task.Run(RunStartupHousekeepingAsync);
         }
 
         private async Task RunStartupSyncCheckAsync()

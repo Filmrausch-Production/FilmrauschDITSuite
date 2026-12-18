@@ -210,6 +210,14 @@ namespace FilmrauschDITSuite.Core.Models
         public bool AutoProxyBurnInClipName { get; set; } = false;
         public bool AutoProxyQueueToCloud { get; set; } = false;
         public bool AutoCloudUploadSyncedFiles { get; set; } = false;
+        /// <summary>
+        /// Specific Cloud Delivery Target IDs for this Sync Profile (empty = all enabled targets).
+        /// </summary>
+        public List<string> AutoCloudTargetIds { get; set; } = new();
+        /// <summary>
+        /// Optional custom cloud subfolder or pasted folder link override for this Sync Profile (e.g., "Day01/CamA_Proxies").
+        /// </summary>
+        public string AutoCloudCustomSubFolder { get; set; } = string.Empty;
 
         [JsonIgnore]
         public bool HasAutoCloudBadge => AutoProxyQueueToCloud || AutoCloudUploadSyncedFiles;

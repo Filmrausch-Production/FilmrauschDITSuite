@@ -316,6 +316,27 @@ namespace FilmrauschDITSuite.Core.Models
             }
         }
 
+        private bool _isFolderTreeExpanded;
+
+        [JsonIgnore]
+        public bool IsFolderTreeExpanded
+        {
+            get => _isFolderTreeExpanded;
+            set
+            {
+                if (SetField(ref _isFolderTreeExpanded, value))
+                {
+                    OnPropertyChanged(nameof(FolderTreeToggleGlyph));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public string FolderTreeToggleGlyph => _isFolderTreeExpanded ? "▾" : "▸";
+
+        [JsonIgnore]
+        public System.Collections.ObjectModel.ObservableCollection<VolumeFolderNode> RootFolders { get; } = new();
+
         protected bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
         {
             if (EqualityComparer<T>.Default.Equals(field, value)) return false;

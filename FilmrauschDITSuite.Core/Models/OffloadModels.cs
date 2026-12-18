@@ -184,6 +184,8 @@ namespace FilmrauschDITSuite.Core.Models
     {
         private bool _isSelected = true;
         public string RootPath { get; init; } = string.Empty;
+        public string DisplayLabel { get; init; } = string.Empty;
+        public string LabelOrPath => !string.IsNullOrWhiteSpace(DisplayLabel) ? DisplayLabel : RootPath;
         public bool IsSelected
         {
             get => _isSelected;

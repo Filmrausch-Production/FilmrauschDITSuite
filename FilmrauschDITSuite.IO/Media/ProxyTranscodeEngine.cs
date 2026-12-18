@@ -921,7 +921,9 @@ namespace FilmrauschDITSuite.IO.Media
             BurnInTimecode = src.BurnInTimecode,
             BurnInClipName = src.BurnInClipName,
             AutoWatch = src.AutoWatch,
-            AutoQueueToCloudDelivery = src.AutoQueueToCloudDelivery
+            AutoQueueToCloudDelivery = src.AutoQueueToCloudDelivery,
+            AutoCloudTargetIds = src.AutoCloudTargetIds != null ? new List<string>(src.AutoCloudTargetIds) : new List<string>(),
+            AutoCloudCustomSubFolder = src.AutoCloudCustomSubFolder ?? string.Empty
         };
 
         private static string QueryFfmpegEncoders(string ffmpegPath)
