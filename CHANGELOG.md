@@ -3,6 +3,16 @@
 All notable changes to Filmrausch DIT Suite are documented in this file.
 GitHub Actions automatically publishes the matching version section into the GitHub Release notes, which are shown inside the in-app Update Window before downloading or installing.
 
+## [v1.1.3] - 2026-12-19
+### Added
+- **Performed-Action Filter Checkboxes in Reports & History**: Added a dedicated **`FILTER ACTIONS:`** multi-select checkbox strip (with quick `All` / `None` buttons) to filter the transfer logbook by any combination of **Copied**, **Updated**, **Moved / Renamed**, **Deleted**, **Verified / Seal**, **Skipped / Locked**, **Errors / Mismatch**, and **No Changes**.
+
+### Changed
+- **Subfolder Fake-Format / Auto-Eject Enabled by Default**: **`Allow Fake-Format / Auto-Eject on subfolder offloads`** under **Project Settings → Offload & Naming** is now enabled by default for all new projects and offloads.
+
+### Fixed
+- **Sync-End File Move Race Condition**: Files moved, renamed, created, modified, or deleted during a running sync or at the exact moment a sync finishes are now reliably detected and mirrored without being dropped or resurrected — combining peer-consistent baseline preservation in `MultiFolderSyncEngine` with post-sync cooldown event queuing in `ProfileWatchdog` and a fast read-only Watchdog diff check to prevent empty echo runs.
+
 ## [v1.1.2] - 2026-12-19
 ### Added
 - **Live Smoothed ETA Everywhere**: Exponentially-weighted moving average (`EtaEstimator`) displaying live remaining time across **Offload & Sync Transfers**, **Proxy Generator** (per-clip & total queue), **Cloud Delivery** (per-file & total queue), and **ASC-MHL / Multi-Peer Verify**.
