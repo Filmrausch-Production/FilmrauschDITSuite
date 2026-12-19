@@ -10,17 +10,42 @@ namespace FilmrauschDITSuite.Core.Engine
     {
         private readonly object _queueLock = new object();
         private readonly List<SyncJob> _queue = new List<SyncJob>();
+        private readonly List<SyncJob> _activeJobs = new List<SyncJob>();
+        private readonly List<SyncJob> _completedJobs = new List<SyncJob>();
 
         public IReadOnlyList<SyncJob> Queue => GetQueueSnapshot();
-        public SyncJob? CurrentJob { get; private set; }
+        public IReadOnlyList<SyncJob> ActiveJobs => GetActiveJobsSnapshot();
+        public IReadOnlyList<SyncJob> CompletedJobs => GetCompletedJobsSnapshot();
+        public SyncJob? CurrentJob
+        {
+            get
+            {
+                lock (_queueLock) { return _activeJobs.FirstOrDefault(); }
+            }
+            private set
+            {
+                lock (_queueLock)
+                {
+                    if (value == null) _activeJobs.Clear();
+                    else if (!_activeJobs.Contains(value)) _activeJobs.Insert(0, value);
+                }
+            }
+        }
         public event Action? QueueChanged;
 
         public SyncJob[] GetQueueSnapshot()
         {
-            lock (_queueLock)
-            {
-                return _queue.ToArray();
-            }
+            lock (_queueLock) { return _queue.ToArray(); }
+        }
+
+        public SyncJob[] GetActiveJobsSnapshot()
+        {
+            lock (_queueLock) { return _activeJobs.ToArray(); }
+        }
+
+        public SyncJob[] GetCompletedJobsSnapshot()
+        {
+            lock (_queueLock) { return _completedJobs.ToArray(); }
         }
 
         public void Enqueue(SyncJob job)
@@ -30,7 +55,9 @@ namespace FilmrauschDITSuite.Core.Engine
             bool added = false;
             lock (_queueLock)
             {
-                if (!IsSameTargetPair(CurrentJob, job) && !_queue.Any(q => IsSameTargetPair(q, job)))
+                bool alreadyActive = _activeJobs.Any(a => IsSameTargetPair(a, job));
+                bool alreadyQueued = _queue.Any(q => IsSameTargetPair(q, job));
+                if (!alreadyActive && !alreadyQueued)
                 {
                     _queue.Add(job);
                     added = true;
@@ -86,40 +113,74 @@ namespace FilmrauschDITSuite.Core.Engine
             QueueChanged?.Invoke();
         }
 
-        public SyncJob? GetNextJob()
+        /// <summary>
+        /// Dequeues the next runnable job that does not conflict with any currently active job's target/source paths.
+        /// Enables concurrent Offloads, Multi-Folder Syncs, and Verifications simultaneously!
+        /// </summary>
+        public SyncJob? TryDequeueNextConcurrentJob(int maxConcurrentJobs = 4)
         {
-            SyncJob? selected;
+            SyncJob? selected = null;
             lock (_queueLock)
             {
-                var nextJob = _queue.FirstOrDefault(j => j.Status != SyncJobStatus.Hardware_Wait);
+                if (_activeJobs.Count >= maxConcurrentJobs) return null;
 
-                if (nextJob != null)
-                {
-                    _queue.Remove(nextJob);
-                    CurrentJob = nextJob;
-                    CurrentJob.Status = SyncJobStatus.Running;
-                }
-                else
-                {
-                    CurrentJob = null;
-                }
+                var candidate = _queue.FirstOrDefault(j =>
+                    j.Status != SyncJobStatus.Hardware_Wait &&
+                    !_activeJobs.Any(active => IsSameTargetPair(active, j)));
 
-                selected = CurrentJob;
+                if (candidate != null)
+                {
+                    _queue.Remove(candidate);
+                    candidate.Status = SyncJobStatus.Running;
+                    _activeJobs.Add(candidate);
+                    selected = candidate;
+                }
             }
 
-            if (selected != null)
-            {
-                QueueChanged?.Invoke();
-            }
-
+            if (selected != null) QueueChanged?.Invoke();
             return selected;
+        }
+
+        public void CompleteJob(SyncJob job)
+        {
+            if (job == null) return;
+            lock (_queueLock)
+            {
+                _activeJobs.Remove(job);
+                _completedJobs.Insert(0, job);
+                if (_completedJobs.Count > 50) _completedJobs.RemoveAt(_completedJobs.Count - 1);
+            }
+            QueueChanged?.Invoke();
+        }
+
+        public void MarkJobHardwareWait(SyncJob job)
+        {
+            if (job == null) return;
+            lock (_queueLock)
+            {
+                _activeJobs.Remove(job);
+                job.Status = SyncJobStatus.Hardware_Wait;
+                if (!_queue.Contains(job)) _queue.Insert(0, job);
+            }
+            QueueChanged?.Invoke();
+        }
+
+        public SyncJob? GetNextJob()
+        {
+            return TryDequeueNextConcurrentJob(maxConcurrentJobs: 1);
         }
 
         public void ClearCurrentJob()
         {
             lock (_queueLock)
             {
-                CurrentJob = null;
+                if (_activeJobs.Count > 0)
+                {
+                    var finished = _activeJobs[0];
+                    _activeJobs.RemoveAt(0);
+                    _completedJobs.Insert(0, finished);
+                    if (_completedJobs.Count > 50) _completedJobs.RemoveAt(_completedJobs.Count - 1);
+                }
             }
             QueueChanged?.Invoke();
         }

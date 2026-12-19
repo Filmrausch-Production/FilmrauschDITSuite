@@ -144,8 +144,137 @@ namespace FilmrauschDITSuite.Core.Models
         public string SummaryText => $"{DestinationRoots.Count} target(s) • {FolderTokenTemplate} • {VerificationMode}";
     }
 
+    public enum OffloadVerificationTiming
+    {
+        AtEndOfTransfer = 0,
+        AfterEachClip = 1
+    }
+
+    public enum OffloadConflictAction
+    {
+        Unresolved = 0,
+        Overwrite = 1,
+        KeepBothRenameExisting = 2,
+        Skip = 3
+    }
+
+    public sealed class OffloadConflictDestInfo
+    {
+        public string DestinationRoot { get; set; } = string.Empty;
+        public string DestinationLabel { get; set; } = string.Empty;
+        public string DestinationFilePath { get; set; } = string.Empty;
+        public bool Exists { get; set; }
+        public long ExistingSizeBytes { get; set; }
+        public string ExistingHashShort { get; set; } = string.Empty;
+        public string StatusBadge { get; set; } = "missing, will copy";
+        public bool IsConflict { get; set; }
+        public bool IsIdentical { get; set; }
+    }
+
+    public sealed class OffloadConflictItem : INotifyPropertyChanged
+    {
+        private bool _isChecked = true;
+        private OffloadConflictAction _selectedAction = OffloadConflictAction.Unresolved;
+
+        public string SourceRelativePath { get; init; } = string.Empty;
+        public string TargetRelativePath { get; init; } = string.Empty;
+        public string FileName { get; init; } = string.Empty;
+        public string SourceFullPath { get; init; } = string.Empty;
+        public long SourceSizeBytes { get; init; }
+        public string SourceHashShort { get; set; } = string.Empty;
+        public string SourceSizeDisplay => TransferFileRecord.FormatBytes(SourceSizeBytes);
+        public List<OffloadConflictDestInfo> Destinations { get; init; } = new();
+
+        public bool IsChecked
+        {
+            get => _isChecked;
+            set
+            {
+                if (_isChecked != value)
+                {
+                    _isChecked = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChecked)));
+                }
+            }
+        }
+
+        public OffloadConflictAction SelectedAction
+        {
+            get => _selectedAction;
+            set
+            {
+                if (_selectedAction != value)
+                {
+                    _selectedAction = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedAction)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedActionDisplay)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsResolved)));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public bool IsResolved => _selectedAction != OffloadConflictAction.Unresolved;
+
+        [JsonIgnore]
+        public string SelectedActionDisplay => _selectedAction switch
+        {
+            OffloadConflictAction.Overwrite => "Overwrite",
+            OffloadConflictAction.KeepBothRenameExisting => "Keep both (rename existing)",
+            OffloadConflictAction.Skip => "Skip",
+            _ => "Choose..."
+        };
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    public sealed class OffloadVerifyCheckpointFile
+    {
+        public string SourceRelativePath { get; set; } = string.Empty;
+        public string TargetRelativePath { get; set; } = string.Empty;
+        public string SourceFullPath { get; set; } = string.Empty;
+        public long SizeBytes { get; set; }
+        public DateTime SourceLastWriteUtc { get; set; }
+        public string SourceHashHex { get; set; } = string.Empty;
+        public string MhlHashFormat { get; set; } = string.Empty;
+        public List<string> DestinationPaths { get; set; } = new();
+        public List<string> VerifiedDestinationPaths { get; set; } = new();
+    }
+
+    public sealed class OffloadVerifyCheckpoint
+    {
+        public string JobId { get; set; } = Guid.NewGuid().ToString("N");
+        public string ProjectId { get; set; } = string.Empty;
+        public string SourcePath { get; set; } = string.Empty;
+        public string CameraLabel { get; set; } = string.Empty;
+        public string RollLabel { get; set; } = string.Empty;
+        public string VerificationMode { get; set; } = string.Empty;
+        public List<string> TargetFolders { get; set; } = new();
+        public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+        public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
+        public string Status { get; set; } = "Copying"; // Copying | CopiedNotVerified | Verified
+        public List<OffloadVerifyCheckpointFile> Files { get; set; } = new();
+    }
+
+    public static class OffloadHiddenFileDefaults
+    {
+        public static readonly string[] DefaultPatterns =
+        {
+            "Thumbs.db",
+            ".DS_Store",
+            "System Volume Information",
+            "$RECYCLE.BIN",
+            "._*",
+            ".*",
+            "desktop.ini"
+        };
+
+        public static List<string> CreateDefaultList() => new(DefaultPatterns);
+    }
+
     public class OffloadRequest
     {
+        public string JobId { get; set; } = Guid.NewGuid().ToString("N");
         public string CustomOffloadName { get; set; } = string.Empty;
         public string SourcePath { get; set; } = string.Empty;
         public string SourceVolumeSerial { get; set; } = string.Empty;
@@ -155,8 +284,12 @@ namespace FilmrauschDITSuite.Core.Models
         public string FolderTokenTemplate { get; set; } = "{Project}/Day{ShootDay}/{Cam}_{Roll}";
         public string CameraLabel { get; set; } = "CamA";
         public string CameraModel { get; set; } = string.Empty;
-        public string RollLabel { get; set; } = "A001";
+        public string RollLabel { get; set; } = "001";
         public string VerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
+        public OffloadVerificationTiming VerificationTiming { get; set; } = OffloadVerificationTiming.AfterEachClip;
+        public bool IgnoreHiddenFiles { get; set; } = true;
+        public List<string> HiddenIgnorePatterns { get; set; } = OffloadHiddenFileDefaults.CreateDefaultList();
+        public Dictionary<string, OffloadConflictAction> PerFileConflictDecisions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public bool AutoEjectSource { get; set; } = false;
         public bool FakeFormatBeforeEject { get; set; } = false;
         public bool RequireTwoTargetsForFakeFormat { get; set; } = true;
@@ -253,15 +386,36 @@ namespace FilmrauschDITSuite.Core.Models
         public bool IsOnline { get; init; }
         public bool HasEnoughSpace { get; init; }
         public bool TargetAlreadyExists { get; init; }
+        public int NewFileCount { get; init; }
+        public long NewBytes { get; init; }
+        public int AlreadyBackedUpCount { get; init; }
+        public int ConflictCount { get; init; }
         public string WarningText { get; init; } = string.Empty;
+
+        public string DriveShortLabel
+        {
+            get
+            {
+                try
+                {
+                    string? root = Path.GetPathRoot(RootPath);
+                    if (!string.IsNullOrWhiteSpace(root)) return root.TrimEnd('\\');
+                }
+                catch { }
+                return RootPath;
+            }
+        }
+
+        public string PerDestSummary => $"{DriveShortLabel} {NewFileCount} new • {AlreadyBackedUpCount} skipped • {ConflictCount} conflicts";
 
         public string StatusBadge => !IsOnline ? "OFFLINE"
             : !HasEnoughSpace ? "LOW SPACE"
-            : TargetAlreadyExists ? "EXISTS"
+            : ConflictCount > 0 ? $"{ConflictCount} CONFLICT(S)"
+            : TargetAlreadyExists ? "ONLINE"
             : "READY";
 
         public string StatusColor => !IsOnline || !HasEnoughSpace ? "#EF4444"
-            : TargetAlreadyExists ? "#F59E0B"
+            : ConflictCount > 0 ? "#F59E0B"
             : "#10B981";
 
         public string FreeSpaceDisplay => IsOnline ? $"{TransferFileRecord.FormatBytes(FreeBytes)} free" : "Drive offline";
@@ -272,16 +426,32 @@ namespace FilmrauschDITSuite.Core.Models
         public bool CanProceed { get; init; }
         public int SourceFileCount { get; init; }
         public long SourceTotalBytes { get; init; }
+        public int HiddenIgnoredCount { get; init; }
+        public List<string> SampleHiddenIgnoredNames { get; init; } = new();
         public string ResolvedRelativeSubPath { get; init; } = string.Empty;
         public List<OffloadDestinationCheck> Destinations { get; init; } = new();
         public int ExactMatchingFilesOnTarget { get; init; }
         public int ConflictingFilesOnTarget { get; init; }
         public List<string> SampleConflictNames { get; init; } = new();
+        public List<OffloadConflictItem> Conflicts { get; init; } = new();
+        public TimeSpan? EstimatedDuration { get; init; }
         public bool HasTargetDuplicatesOrCollisions => ExactMatchingFilesOnTarget > 0 || ConflictingFilesOnTarget > 0;
         public string ErrorMessage { get; init; } = string.Empty;
 
+        public string HiddenIgnoredSampleText => SampleHiddenIgnoredNames.Count == 0
+            ? "none"
+            : string.Join(", ", SampleHiddenIgnoredNames.Take(3)) + (SampleHiddenIgnoredNames.Count > 3 ? " …" : string.Empty);
+
+        public string EstimatedTimeDisplay => EstimatedDuration.HasValue
+            ? (EstimatedDuration.Value.TotalMinutes >= 1
+                ? $"{Math.Max(1, (int)Math.Ceiling(EstimatedDuration.Value.TotalMinutes))} min"
+                : $"{Math.Max(1, (int)Math.Ceiling(EstimatedDuration.Value.TotalSeconds))} s")
+            : "--";
+
+        public string PerDestinationSummaryLine => string.Join("   |   ", Destinations.Select(d => d.PerDestSummary));
+
         public string SourceSummary => SourceFileCount > 0
-            ? $"{SourceFileCount} file(s) • {TransferFileRecord.FormatBytes(SourceTotalBytes)}"
+            ? $"{SourceFileCount} clip(s) • {TransferFileRecord.FormatBytes(SourceTotalBytes)}"
             : "No files scanned";
     }
 

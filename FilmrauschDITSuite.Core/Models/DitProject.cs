@@ -133,12 +133,68 @@ namespace FilmrauschDITSuite.Core.Models
         public string OffloadFolderTemplate { get; set; } = string.Empty;
         public List<RegexRenameRule> OffloadRenameRules { get; set; } = new();
         public string OffloadVerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
+        public OffloadVerificationTiming OffloadVerifyTiming { get; set; } = OffloadVerificationTiming.AtEndOfTransfer;
         public bool OffloadSkipExistingVerified { get; set; } = true;
+        public bool OffloadIgnoreHiddenFiles { get; set; } = true;
+        public List<string> OffloadHiddenIgnorePatterns { get; set; } = OffloadHiddenFileDefaults.CreateDefaultList();
         public bool OffloadDoubleVerifySource { get; set; } = false;
         public bool OffloadAutoEjectSource { get; set; } = false;
         public bool OffloadFakeFormatBeforeEject { get; set; } = false;
         public bool OffloadRequireTwoTargetsForFakeFormat { get; set; } = true;
         public bool OffloadAllowSubfolderFakeFormat { get; set; } = true;
+
+        // v1.2 Hardware-ID Locked Backup Slots, Difference-Only Presets & E2E Share State
+        public List<ProjectBackupSlot> BackupSlots { get; set; } = new();
+        public List<ProjectOffloadPreset> DiffPresets { get; set; } = new();
+        public ProjectShareState? ShareState { get; set; }
+
+        /// <summary>
+        /// Backward-compatible v1.1 -> v1.2 migration: populates BackupSlots from legacy OffloadDestinationRoots
+        /// without losing any existing user project data.
+        /// </summary>
+        public void EnsureV12Migrated()
+        {
+            if (OffloadHiddenIgnorePatterns == null || OffloadHiddenIgnorePatterns.Count == 0)
+            {
+                OffloadHiddenIgnorePatterns = OffloadHiddenFileDefaults.CreateDefaultList();
+            }
+
+            if (BackupSlots.Count == 0 && OffloadDestinationRoots.Count > 0)
+            {
+                int idx = 1;
+                foreach (var root in OffloadDestinationRoots.Where(r => !string.IsNullOrWhiteSpace(r)))
+                {
+                    string hwId = OffloadDestinationVolumeSerials.TryGetValue(root, out var s) ? s : string.Empty;
+                    string relPath = ExtractRelativePathFromRoot(root);
+                    string label = string.IsNullOrWhiteSpace(relPath)
+                        ? $"Backup Drive {idx}"
+                        : (Path.GetFileName(relPath.TrimEnd('\\', '/')) is { Length: > 0 } leaf ? leaf : $"Backup Drive {idx}");
+
+                    BackupSlots.Add(new ProjectBackupSlot
+                    {
+                        SlotIndex = idx++,
+                        Label = label,
+                        HardwareId = hwId,
+                        RelativeFolderPath = relPath
+                    });
+                }
+            }
+        }
+
+        public static string ExtractRelativePathFromRoot(string fullPath)
+        {
+            try
+            {
+                string? driveRoot = Path.GetPathRoot(fullPath);
+                if (!string.IsNullOrWhiteSpace(driveRoot) && fullPath.StartsWith(driveRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    string rem = fullPath.Substring(driveRoot.Length).TrimStart('\\', '/');
+                    return string.IsNullOrEmpty(rem) ? string.Empty : "\\" + rem.Replace('/', '\\');
+                }
+            }
+            catch { }
+            return fullPath;
+        }
 
         // Project-persisted Offload Auto-Proxy & Cloud Delivery defaults
         public bool OffloadAutoGenerateProxies { get; set; } = false;

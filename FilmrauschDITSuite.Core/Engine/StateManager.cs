@@ -187,7 +187,12 @@ namespace FilmrauschDITSuite.Core.Engine
 
         // --- DIT PROJECTS ---
         public void SaveProjects(List<DitProject> projects) => SaveJson("Projects.json", projects);
-        public List<DitProject> LoadProjects() => LoadJson<List<DitProject>>("Projects.json") ?? new List<DitProject>();
+        public List<DitProject> LoadProjects()
+        {
+            var projects = LoadJson<List<DitProject>>("Projects.json") ?? new List<DitProject>();
+            foreach (var p in projects) p.EnsureV12Migrated();
+            return projects;
+        }
 
         // --- OFFLOAD PRESETS ---
         public void SaveOffloadPresets(List<OffloadPreset> presets) => SaveJson("OffloadPresets.json", presets);
@@ -249,6 +254,92 @@ namespace FilmrauschDITSuite.Core.Engine
 
         public void SaveProxyQueue(List<ProxyJobItem> jobs) => SaveJson("ProxyJobQueue.json", jobs);
         public List<ProxyJobItem> LoadProxyQueue() => LoadJson<List<ProxyJobItem>>("ProxyJobQueue.json") ?? new List<ProxyJobItem>();
+
+        // --- LOCAL-ONLY BACKUP SLOT MAPPINGS (Spec D7: NEVER stored in DitProject, NEVER synced!) ---
+        public void SaveLocalSlotMappings(Dictionary<string, LocalSlotMapping> mappings)
+            => SaveJson("local_slot_mappings.json", mappings ?? new Dictionary<string, LocalSlotMapping>(StringComparer.OrdinalIgnoreCase));
+
+        public Dictionary<string, LocalSlotMapping> LoadLocalSlotMappings()
+            => LoadJson<Dictionary<string, LocalSlotMapping>>("local_slot_mappings.json")
+               ?? new Dictionary<string, LocalSlotMapping>(StringComparer.OrdinalIgnoreCase);
+
+        public static string BuildSlotMappingKey(string projectId, string slotId) => $"{projectId}:{slotId}";
+
+        // --- PERSISTED OFFLOAD END-OF-TRANSFER VERIFICATION CHECKPOINTS (Spec B1) ---
+        private string GetOffloadVerifyDir()
+        {
+            string dir = Path.Combine(_dataDirectory, "OffloadVerifyState");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        public void SaveOffloadVerifyCheckpoint(OffloadVerifyCheckpoint checkpoint)
+        {
+            if (checkpoint == null || string.IsNullOrWhiteSpace(checkpoint.JobId)) return;
+            checkpoint.UpdatedUtc = DateTime.UtcNow;
+            string dir = GetOffloadVerifyDir();
+            string target = Path.Combine(dir, $"{SanitizeIdentifier(checkpoint.JobId)}.json");
+            string temp = $"{target}.{Guid.NewGuid():N}.tmp";
+            byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(checkpoint, WriteIndentedOptions);
+            lock (SharedIoLock)
+            {
+                try
+                {
+                    using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        fs.Write(utf8, 0, utf8.Length);
+                        fs.Flush(flushToDisk: true);
+                    }
+                    File.Move(temp, target, overwrite: true);
+                }
+                finally
+                {
+                    if (File.Exists(temp)) { try { File.Delete(temp); } catch { } }
+                }
+            }
+        }
+
+        public OffloadVerifyCheckpoint? LoadOffloadVerifyCheckpoint(string jobId)
+        {
+            if (string.IsNullOrWhiteSpace(jobId)) return null;
+            string target = Path.Combine(GetOffloadVerifyDir(), $"{SanitizeIdentifier(jobId)}.json");
+            lock (SharedIoLock)
+            {
+                if (!File.Exists(target)) return null;
+                try { return JsonSerializer.Deserialize<OffloadVerifyCheckpoint>(File.ReadAllText(target)); }
+                catch { return null; }
+            }
+        }
+
+        public List<OffloadVerifyCheckpoint> LoadAllOffloadVerifyCheckpoints()
+        {
+            var list = new List<OffloadVerifyCheckpoint>();
+            string dir = GetOffloadVerifyDir();
+            lock (SharedIoLock)
+            {
+                if (!Directory.Exists(dir)) return list;
+                foreach (var file in Directory.GetFiles(dir, "*.json"))
+                {
+                    try
+                    {
+                        var cp = JsonSerializer.Deserialize<OffloadVerifyCheckpoint>(File.ReadAllText(file));
+                        if (cp != null) list.Add(cp);
+                    }
+                    catch { }
+                }
+            }
+            return list;
+        }
+
+        public void DeleteOffloadVerifyCheckpoint(string jobId)
+        {
+            if (string.IsNullOrWhiteSpace(jobId)) return;
+            string target = Path.Combine(GetOffloadVerifyDir(), $"{SanitizeIdentifier(jobId)}.json");
+            lock (SharedIoLock)
+            {
+                if (File.Exists(target)) { try { File.Delete(target); } catch { } }
+            }
+        }
 
         // --- PERSISTENT TRANSFER HISTORY LEDGER (FOR REPORTS & DAILY PDF EXPORTS) ---
         private string GetHistoryDirectory()

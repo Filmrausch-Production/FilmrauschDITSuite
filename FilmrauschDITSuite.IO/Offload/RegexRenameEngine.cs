@@ -34,7 +34,8 @@ namespace FilmrauschDITSuite.IO.Offload
             string relativePath,
             IReadOnlyList<RegexRenameRule>? rules,
             int folderCounter = 0,
-            string? contextFolder = null)
+            string? contextFolder = null,
+            OffloadRequest? tokenContext = null)
         {
             if (string.IsNullOrWhiteSpace(relativePath))
                 return relativePath;
@@ -63,7 +64,7 @@ namespace FilmrauschDITSuite.IO.Offload
                 foreach (var rule in activeRules)
                 {
                     if (!rule.ApplyToFolders) continue;
-                    seg = ApplySingleRule(seg, rule, folderCounter, contextLeaf);
+                    seg = ApplySingleRule(seg, rule, folderCounter, contextLeaf, tokenContext);
                 }
                 outSegments[i] = SanitizeSegment(seg, segments[i]);
             }
@@ -76,13 +77,13 @@ namespace FilmrauschDITSuite.IO.Offload
 
                 if (rule.IncludeExtension)
                 {
-                    fileSeg = ApplySingleRule(fileSeg, rule, folderCounter, contextLeaf);
+                    fileSeg = ApplySingleRule(fileSeg, rule, folderCounter, contextLeaf, tokenContext);
                 }
                 else
                 {
                     string ext = Path.GetExtension(fileSeg);
                     string stem = Path.GetFileNameWithoutExtension(fileSeg);
-                    stem = ApplySingleRule(stem, rule, folderCounter, contextLeaf);
+                    stem = ApplySingleRule(stem, rule, folderCounter, contextLeaf, tokenContext);
                     fileSeg = stem + ext;
                 }
             }
@@ -97,24 +98,28 @@ namespace FilmrauschDITSuite.IO.Offload
         /// <summary>
         /// Resolves destination relative paths for an entire batch of files with per-folder counters
         /// that ALWAYS reset to 0 for every distinct destination folder, plus collision detection!
+        /// Spec C10: Placeholders ({Project}, {ShootDay}, {Cam}, {Roll}, etc.) are resolved in BOTH
+        /// search and replace fields BEFORE the regex runs. Literal braces use \{.
         /// </summary>
         public static (Dictionary<string, string> TargetBySource, RenameValidationResult Validation) ResolveBatchTargets(
             IEnumerable<string> sourceRelativePaths,
             IReadOnlyList<RegexRenameRule>? rules,
             IReadOnlyDictionary<string, string>? perFileContextFolders = null,
-            int maxPreviewItems = 40)
+            int maxPreviewItems = 40,
+            OffloadRequest? tokenContext = null)
         {
             var targetBySource = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var ruleList = rules?.Where(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)).ToList()
                            ?? new List<RegexRenameRule>();
 
-            // 1. Validate regex syntax first
+            // 1. Validate regex syntax first (after resolving placeholders in pattern!)
             foreach (var rule in ruleList)
             {
                 if (!rule.UseRegex) continue;
                 try
                 {
-                    _ = new Regex(rule.Pattern, rule.IgnoreCase ? RegexOptions.IgnoreCase : RegexOptions.None, TimeSpan.FromMilliseconds(250));
+                    string resolvedPattern = ExpandPlaceholders(rule.Pattern, 0, string.Empty, tokenContext, isRegexPattern: true);
+                    _ = new Regex(resolvedPattern, rule.IgnoreCase ? RegexOptions.IgnoreCase : RegexOptions.None, TimeSpan.FromMilliseconds(250));
                 }
                 catch (ArgumentException ex)
                 {
@@ -142,7 +147,7 @@ namespace FilmrauschDITSuite.IO.Offload
                     }
 
                     // Determine the destination folder key first (without filename counter) so counter resets per folder!
-                    string probePath = ApplyToRelativePath(srcRel, ruleList, folderCounter: 0, contextFolder: ctx);
+                    string probePath = ApplyToRelativePath(srcRel, ruleList, folderCounter: 0, contextFolder: ctx, tokenContext: tokenContext);
                     string folderKey = Path.GetDirectoryName(probePath) ?? string.Empty;
 
                     if (!counterByFolder.TryGetValue(folderKey, out int folderIdx))
@@ -153,7 +158,7 @@ namespace FilmrauschDITSuite.IO.Offload
 
                     string renamed = folderIdx == 0
                         ? probePath
-                        : ApplyToRelativePath(srcRel, ruleList, folderCounter: folderIdx, contextFolder: ctx);
+                        : ApplyToRelativePath(srcRel, ruleList, folderCounter: folderIdx, contextFolder: ctx, tokenContext: tokenContext);
 
                     if (seenTargets.TryGetValue(renamed, out string? otherSrc))
                     {
@@ -208,35 +213,57 @@ namespace FilmrauschDITSuite.IO.Offload
             IEnumerable<string> sourceRelativePaths,
             IReadOnlyList<RegexRenameRule>? rules,
             int maxPreviewItems = 40,
-            IReadOnlyDictionary<string, string>? perFileContextFolders = null)
+            IReadOnlyDictionary<string, string>? perFileContextFolders = null,
+            OffloadRequest? tokenContext = null)
         {
-            var (_, validation) = ResolveBatchTargets(sourceRelativePaths, rules, perFileContextFolders, maxPreviewItems);
+            var (_, validation) = ResolveBatchTargets(sourceRelativePaths, rules, perFileContextFolders, maxPreviewItems, tokenContext);
             return validation;
         }
 
-        private static string ApplySingleRule(string input, RegexRenameRule rule, int folderCounter, string contextLeaf)
+        private static string ApplySingleRule(
+            string input,
+            RegexRenameRule rule,
+            int folderCounter,
+            string contextLeaf,
+            OffloadRequest? tokenContext)
         {
             if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(rule.Pattern))
                 return input;
 
-            string replacement = ExpandCounterAndContextTokens(rule.Replacement ?? string.Empty, folderCounter, contextLeaf);
+            // Spec C10: Resolve placeholders in BOTH search & replace BEFORE the regex runs!
+            // Backreferences ($1, $2) stay intact; literal braces are written as \{.
+            string pattern = ExpandPlaceholders(rule.Pattern, folderCounter, contextLeaf, tokenContext, isRegexPattern: rule.UseRegex);
+            string replacement = ExpandPlaceholders(rule.Replacement ?? string.Empty, folderCounter, contextLeaf, tokenContext, isRegexPattern: false);
 
             if (rule.UseRegex)
             {
                 var opts = rule.IgnoreCase ? RegexOptions.IgnoreCase : RegexOptions.None;
-                return Regex.Replace(input, rule.Pattern, replacement, opts, TimeSpan.FromMilliseconds(250));
+                return Regex.Replace(input, pattern, replacement, opts, TimeSpan.FromMilliseconds(250));
             }
 
-            return input.Replace(rule.Pattern, replacement,
+            return input.Replace(pattern, replacement,
                 rule.IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         }
 
-        private static string ExpandCounterAndContextTokens(string replacement, int folderCounter, string contextLeaf)
+        /// <summary>
+        /// Expands all folder-structure &amp; counter placeholders ({Project}, {ShootDay}, {ShootDayName},
+        /// {Date}, {yyyy}, {yy}, {mm}, {dd}, {Cam}, {Roll}, {CardName}, {OffloadName}, {nnn1}, {nnn}, {context}).
+        /// Supports literal brace escaping via \{.
+        /// </summary>
+        public static string ExpandPlaceholders(
+            string template,
+            int folderCounter,
+            string contextLeaf,
+            OffloadRequest? tokenContext,
+            bool isRegexPattern)
         {
-            if (string.IsNullOrEmpty(replacement) || !replacement.Contains('{'))
-                return replacement;
+            if (string.IsNullOrEmpty(template) || !template.Contains('{'))
+                return template;
 
-            string r = replacement;
+            const string LiteralBraceSentinel = "\uE001";
+            string r = template.Replace(@"\{", LiteralBraceSentinel, StringComparison.Ordinal);
+
+            // Counter & context tokens
             r = r.Replace("{nnnn1}", (folderCounter + 1).ToString("D4"), StringComparison.OrdinalIgnoreCase);
             r = r.Replace("{nnn1}", (folderCounter + 1).ToString("D3"), StringComparison.OrdinalIgnoreCase);
             r = r.Replace("{nn1}", (folderCounter + 1).ToString("D2"), StringComparison.OrdinalIgnoreCase);
@@ -247,7 +274,40 @@ namespace FilmrauschDITSuite.IO.Offload
             r = r.Replace("{n}", folderCounter.ToString(), StringComparison.OrdinalIgnoreCase);
             r = r.Replace("{context}", contextLeaf, StringComparison.OrdinalIgnoreCase);
             r = r.Replace("{folder}", contextLeaf, StringComparison.OrdinalIgnoreCase);
-            return r;
+
+            if (tokenContext != null)
+            {
+                DateTime dt = DateTime.TryParse(tokenContext.ShootDateIso, out var parsed) ? parsed : DateTime.Now;
+                string cardName = string.Empty;
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(tokenContext.SourcePath))
+                    {
+                        string trimmed = Path.TrimEndingDirectorySeparator(tokenContext.SourcePath);
+                        string leaf = Path.GetFileName(trimmed);
+                        cardName = string.IsNullOrWhiteSpace(leaf) ? trimmed.TrimEnd(':') : leaf;
+                    }
+                }
+                catch { }
+
+                string EscapeIfRegex(string val) => isRegexPattern ? Regex.Escape(val) : val;
+
+                r = r.Replace("{Project}", EscapeIfRegex(tokenContext.ProjectName ?? string.Empty), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{ShootDay}", EscapeIfRegex(tokenContext.ShootDayNumber.ToString("D2")), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{ShootDayName}", EscapeIfRegex(tokenContext.ShootDayName ?? string.Empty), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{Date}", EscapeIfRegex(dt.ToString("yyyy-MM-dd")), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{yyyy}", EscapeIfRegex(dt.ToString("yyyy")), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{yy}", EscapeIfRegex(dt.ToString("yy")), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{mm}", EscapeIfRegex(dt.ToString("MM")), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{dd}", EscapeIfRegex(dt.ToString("dd")), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{Cam}", EscapeIfRegex(tokenContext.CameraLabel ?? string.Empty), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{Roll}", EscapeIfRegex(tokenContext.RollLabel ?? string.Empty), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{CardName}", EscapeIfRegex(cardName), StringComparison.OrdinalIgnoreCase);
+                r = r.Replace("{OffloadName}", EscapeIfRegex(tokenContext.CustomOffloadName ?? string.Empty), StringComparison.OrdinalIgnoreCase);
+            }
+
+            // Restore escaped literal braces (\{ -> \{ in regex pattern so regex doesn't treat it as a quantifier; { in replacement/plain)
+            return r.Replace(LiteralBraceSentinel, isRegexPattern ? @"\{" : "{", StringComparison.Ordinal);
         }
 
         public static string NormalizeContextSubPath(string? contextFolder)
