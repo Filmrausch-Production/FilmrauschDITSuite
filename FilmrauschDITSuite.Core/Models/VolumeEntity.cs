@@ -7,9 +7,26 @@ using System.Text.Json.Serialization;
 
 namespace FilmrauschDITSuite.Core.Models
 {
+    public enum DriveSerialSource
+    {
+        Unknown = 0,
+        CardOrDrive = 1,
+        ReaderShared = 2,
+        VolumeOnly = 3
+    }
+
     public class VolumeEntity : INotifyPropertyChanged
     {
         private string _serial = "UNKNOWN";
+        private string _physicalDiskSerial = string.Empty;
+        private string _diskModel = string.Empty;
+        private string _busTypeDisplay = string.Empty;
+        private DriveSerialSource _serialSource = DriveSerialSource.Unknown;
+        private bool _isReaderSerialUnreliable;
+        private List<string> _observedVolumeSignatures = new();
+        private string _linkedCameraName = string.Empty;
+        private string _linkedPresetId = string.Empty;
+        private bool _hasSeenBefore;
         private string _lastKnownLetter = string.Empty;
         private string _hardwareName = "Local Disk";
         private string _customLabel = string.Empty;
@@ -39,9 +56,156 @@ namespace FilmrauschDITSuite.Core.Models
                 {
                     OnPropertyChanged(nameof(HybridKey));
                     OnPropertyChanged(nameof(HardwareSubtext));
+                    OnPropertyChanged(nameof(EffectiveHardwareId));
+                    OnPropertyChanged(nameof(ShortHardwareId));
+                    OnPropertyChanged(nameof(IsFakeFormatted));
+                    OnPropertyChanged(nameof(ShowFakeFormatMenuItem));
+                    OnPropertyChanged(nameof(ShowRestoreFakeFormatMenuItem));
                 }
             }
         }
+
+        /// <summary>
+        /// Physical disk/card hardware serial queried via IOCTL_STORAGE_QUERY_PROPERTY.
+        /// Survives reformatting (unlike the filesystem volume serial).
+        /// </summary>
+        public string PhysicalDiskSerial
+        {
+            get => _physicalDiskSerial;
+            set
+            {
+                if (SetField(ref _physicalDiskSerial, value ?? string.Empty))
+                {
+                    OnPropertyChanged(nameof(EffectiveHardwareId));
+                    OnPropertyChanged(nameof(ShortHardwareId));
+                    OnPropertyChanged(nameof(HardwareSubtext));
+                }
+            }
+        }
+
+        public string DiskModel
+        {
+            get => _diskModel;
+            set => SetField(ref _diskModel, value ?? string.Empty);
+        }
+
+        public string BusTypeDisplay
+        {
+            get => _busTypeDisplay;
+            set => SetField(ref _busTypeDisplay, value ?? string.Empty);
+        }
+
+        public DriveSerialSource SerialSource
+        {
+            get => _serialSource;
+            set
+            {
+                if (SetField(ref _serialSource, value))
+                {
+                    OnPropertyChanged(nameof(SerialSourceBadgeText));
+                    OnPropertyChanged(nameof(EffectiveHardwareId));
+                    OnPropertyChanged(nameof(ShortHardwareId));
+                }
+            }
+        }
+
+        /// <summary>
+        /// True when a USB card reader reports its own fixed serial for different inserted cards.
+        /// When true, automatic drive recognition is disabled safely for this drive.
+        /// </summary>
+        public bool IsReaderSerialUnreliable
+        {
+            get => _isReaderSerialUnreliable;
+            set
+            {
+                if (SetField(ref _isReaderSerialUnreliable, value))
+                {
+                    OnPropertyChanged(nameof(SerialSourceBadgeText));
+                    OnPropertyChanged(nameof(CanAutoRecognize));
+                    OnPropertyChanged(nameof(EffectiveHardwareId));
+                    OnPropertyChanged(nameof(ShortHardwareId));
+                }
+            }
+        }
+
+        public List<string> ObservedVolumeSignatures
+        {
+            get => _observedVolumeSignatures;
+            set => _observedVolumeSignatures = value ?? new List<string>();
+        }
+
+        public string LinkedCameraName
+        {
+            get => _linkedCameraName;
+            set => SetField(ref _linkedCameraName, value ?? string.Empty);
+        }
+
+        public string LinkedPresetId
+        {
+            get => _linkedPresetId;
+            set => SetField(ref _linkedPresetId, value ?? string.Empty);
+        }
+
+        public bool HasSeenBefore
+        {
+            get => _hasSeenBefore;
+            set
+            {
+                if (SetField(ref _hasSeenBefore, value))
+                {
+                    OnPropertyChanged(nameof(HardwareSubtext));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Stable hardware identifier: physical disk serial when present and reliable, otherwise filesystem volume serial.
+        /// </summary>
+        [JsonIgnore]
+        public string EffectiveHardwareId =>
+            !string.IsNullOrWhiteSpace(_physicalDiskSerial) && !_isReaderSerialUnreliable
+                ? _physicalDiskSerial
+                : _serial;
+
+        [JsonIgnore]
+        public string ShortHardwareId
+        {
+            get
+            {
+                string id = EffectiveHardwareId;
+                if (string.IsNullOrWhiteSpace(id)) return "UNKNOWN";
+                return id.Length > 6 ? "…" + id.Substring(id.Length - 4) : id;
+            }
+        }
+
+        [JsonIgnore]
+        public bool CanAutoRecognize =>
+            !_isReaderSerialUnreliable &&
+            !IsVirtualDrive &&
+            !string.IsNullOrWhiteSpace(EffectiveHardwareId) &&
+            !string.Equals(EffectiveHardwareId, "UNKNOWN", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(EffectiveHardwareId, "00000000", StringComparison.OrdinalIgnoreCase);
+
+        [JsonIgnore]
+        public string SerialSourceBadgeText => _isReaderSerialUnreliable || _serialSource == DriveSerialSource.ReaderShared
+            ? "reader, not the card"
+            : _serialSource switch
+            {
+                DriveSerialSource.CardOrDrive => "hardware serial (survives format)",
+                DriveSerialSource.VolumeOnly => "volume serial (changes on format)",
+                _ => "unknown"
+            };
+
+        [JsonIgnore]
+        public bool IsFakeFormatted =>
+            string.Equals(_roleTag, "FAKE-FORMATTED", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_serial, "FAKE-FORMATTED", StringComparison.OrdinalIgnoreCase);
+
+        [JsonIgnore]
+        public bool ShowFakeFormatMenuItem => !IsVirtualDrive && IsEjectable && !IsFakeFormatted;
+
+        [JsonIgnore]
+        public bool ShowRestoreFakeFormatMenuItem => !IsVirtualDrive && IsFakeFormatted;
 
         public string LastKnownLetter
         {
@@ -144,7 +308,12 @@ namespace FilmrauschDITSuite.Core.Models
         {
             get
             {
-                string kindPrefix = IsVirtualDrive ? "Cloud / Virtual" : $"SN {ShortSerial}";
+                string snDisplay = !string.IsNullOrWhiteSpace(_physicalDiskSerial) && !_isReaderSerialUnreliable
+                    ? (_physicalDiskSerial.Length > 14 ? _physicalDiskSerial.Substring(0, 14) : _physicalDiskSerial)
+                    : ShortSerial;
+                string kindPrefix = IsVirtualDrive
+                    ? "Cloud / Virtual"
+                    : (_hasSeenBefore ? $"SN {snDisplay} • seen before" : $"SN {snDisplay}");
                 return !string.IsNullOrWhiteSpace(CustomLabel)
                     ? $"{HardwareName} • {kindPrefix}"
                     : kindPrefix;

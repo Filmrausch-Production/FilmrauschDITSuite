@@ -2604,7 +2604,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                     _ = warmCache.PreWarmClipsAsync(clipsToWarm, warmProbe);
                                 }
 
-                                // Auto-increment roll label, persist per-camera memory & optionally Fake-Format + Auto-Eject source card!
+                                // Auto-increment roll label, persist per-camera memory & strictly ordered Post-Offload Actions (A1, A3, B5)
                                 if (job.OffloadRequest != null)
                                 {
                                     var req = job.OffloadRequest;
@@ -2615,57 +2615,65 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                                     Dispatcher.UIThread.Post(() =>
                                     {
-                                        RecordCameraOffloadMemory(req, nextRoll);
-                                        OffloadRollLabel = nextRoll;
-                                        OffloadCustomName = string.Empty;
-                                        ShowGlobalStatus($"Verified offload complete: '{job.Name}'{retryNote} — next roll ready ({nextRoll}).");
+                                        RecordCameraOffloadMemory(req);
+                                        // Bug A1 fix: Reset draft cleanly after a completed offload ONLY if the user
+                                        // hasn't already started drafting a different card/camera in the center column!
+                                        bool draftMatchesCompletedCard =
+                                            string.Equals(OffloadSourcePath, req.SourcePath, StringComparison.OrdinalIgnoreCase);
+                                        bool draftMatchesCompletedCamera =
+                                            string.Equals(OffloadCameraLabel?.Trim(), req.CameraLabel?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+                                        if (draftMatchesCompletedCard)
+                                        {
+                                            ClearOffloadSource();
+                                        }
+                                        if (draftMatchesCompletedCamera)
+                                        {
+                                            OffloadRollLabel = nextRoll;
+                                            OffloadCustomName = string.Empty;
+                                        }
+
+                                        ShowGlobalStatus($"Verified offload complete: '{job.Name}'{retryNote} — camera '{req.CameraLabel}' saved (last roll {req.RollLabel}, next {nextRoll}).");
                                     });
 
-                                    string? srcRoot = Path.GetPathRoot(req.SourcePath);
-                                    bool sourceIsWholeCardRoot = !string.IsNullOrEmpty(srcRoot) &&
-                                                                 string.Equals(
-                                                                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(req.SourcePath)),
-                                                                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(srcRoot)),
-                                                                     StringComparison.OrdinalIgnoreCase);
-                                    bool canActOnCardVolume = !string.IsNullOrEmpty(srcRoot) &&
-                                                              (sourceIsWholeCardRoot || req.AllowSubfolderFakeFormat);
-                                    bool verifiedForInvalidation =
-                                        canActOnCardVolume &&
-                                        MasterSyncController.ParseVerificationMode(req.VerificationMode) != VerificationMode.None &&
-                                        auditRecord.FilesFailed == 0 &&
-                                        auditRecord.MhlPaths.Count >= req.DestinationRoots.Count;
+                                    // Bug A3 / B5 fix: Strict post-offload order via PostOffloadActionCoordinator:
+                                    //   1. All targets verified -> 2. Fake-Format -> 3. Auto-Eject.
+                                    //   Eject NEVER runs if Fake-Format was requested and failed or was blocked!
+                                    string? srcRoot = null;
+                                    try { srcRoot = Path.GetPathRoot(Path.GetFullPath(req.SourcePath)); } catch { }
+                                    var srcVol = !string.IsNullOrEmpty(srcRoot)
+                                        ? ActiveVolumes.FirstOrDefault(v =>
+                                            string.Equals(v.LastKnownLetter.TrimEnd('\\'), srcRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                                        : null;
+                                    bool sourceDriveIsRemovableCameraCard = !string.IsNullOrEmpty(srcRoot) &&
+                                        (srcVol != null
+                                            ? (!srcVol.IsVirtualDrive && srcVol.IsEjectable)
+                                            : SafeEjector.CanVolumeBeEjected(srcRoot, new DriveInfo(srcRoot).DriveType, false));
 
-                                    var postOffloadNotes = new List<string>();
-
-                                    if ((req.FakeFormatBeforeEject || req.AutoEjectSource) && !canActOnCardVolume)
-                                    {
-                                        postOffloadNotes.Add("Auto Fake-Format/Eject skipped (source was a subfolder — enable 'Allow on subfolder offloads' in Project Settings -> Offload & Naming to allow)");
-                                    }
-
-                                    if (req.FakeFormatBeforeEject && verifiedForInvalidation)
-                                    {
-                                        if (req.RequireTwoTargetsForFakeFormat && req.DestinationRoots.Count < 2)
+                                    bool hashEnabled = MasterSyncController.ParseVerificationMode(req.VerificationMode) != VerificationMode.None;
+                                    var postOutcome = PostOffloadActionCoordinator.Execute(
+                                        req,
+                                        auditRecord,
+                                        hashEnabled,
+                                        sourceDriveIsRemovableCameraCard,
+                                        runFakeFormat: root =>
                                         {
-                                            postOffloadNotes.Add("Fake-Format skipped (Project Safety requires 2+ backup targets — disable in Project Settings for 1-target offloads)");
-                                        }
-                                        else
+                                            var ffRes = RunFakeFormatWithAutoElevation(root, req.SourceVolumeSerial, req.ProjectName, req.RollLabel, srcVol);
+                                            return (ffRes.Success, ffRes.Message);
+                                        },
+                                        runSafeEject: root =>
                                         {
-                                            var srcVol = ActiveVolumes.FirstOrDefault(v =>
-                                                string.Equals(v.LastKnownLetter.TrimEnd('\\'), srcRoot!.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
-                                            var ffRes = RunFakeFormatWithAutoElevation(srcRoot!, req.SourceVolumeSerial, req.ProjectName, req.RollLabel, srcVol);
-                                            postOffloadNotes.Add(ffRes.Message);
-                                        }
-                                    }
+                                            var ejectRes = _safeEjector.EjectVolume(root);
+                                            return (ejectRes.Success, ejectRes.Message);
+                                        });
 
-                                    if (req.AutoEjectSource && verifiedForInvalidation)
+                                    if (postOutcome.Messages.Count > 0)
                                     {
-                                        var ejectRes = _safeEjector.EjectVolume(srcRoot!);
-                                        postOffloadNotes.Add($"Auto-Eject {srcRoot}: {ejectRes.Message}");
-                                    }
+                                        string combined = string.Join("  •  ", postOutcome.Messages);
+                                        // Persist post-offload notes into the audit record so blocked/failed Fake-Format is NEVER silent!
+                                        auditRecord.PostOffloadNotes.AddRange(postOutcome.Messages);
+                                        try { _stateManager.SaveTransferRecord(auditRecord); } catch { }
 
-                                    if (postOffloadNotes.Count > 0)
-                                    {
-                                        string combined = string.Join("  •  ", postOffloadNotes);
                                         Dispatcher.UIThread.Post(() =>
                                         {
                                             ShowGlobalStatus(combined);
@@ -3492,7 +3500,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 OffloadCameraLabel = latestCam.CameraName;
                 OffloadCameraModel = latestCam.CameraModel;
                 if (!string.IsNullOrWhiteSpace(latestCam.LastRollLabel))
-                    OffloadRollLabel = latestCam.LastRollLabel;
+                    OffloadRollLabel = latestCam.ComputeNextRoll();
             }
 
             // Project-level Folder Structure Template & Rename Rules are the single source of truth
@@ -3603,12 +3611,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (_suppressCameraLookup || ActiveProject == null || string.IsNullOrWhiteSpace(cameraName)) return;
             var mem = ActiveProject.CameraMemories.FirstOrDefault(m =>
                 string.Equals(m.CameraName, cameraName.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (mem == null) return;
+            if (mem == null)
+            {
+                // Spec C2: Typing a NEW camera name automatically starts at roll 001!
+                OffloadRollLabel = "001";
+                return;
+            }
 
             if (string.IsNullOrWhiteSpace(ActiveProject.OffloadFolderTemplate) && !string.IsNullOrWhiteSpace(mem.FolderTokenTemplate))
                 OffloadFolderTemplate = mem.FolderTokenTemplate;
-            if (!string.IsNullOrWhiteSpace(mem.LastRollLabel))
-                OffloadRollLabel = mem.LastRollLabel;
+            OffloadRollLabel = mem.ComputeNextRoll();
             if (!string.IsNullOrWhiteSpace(mem.CameraModel))
                 OffloadCameraModel = mem.CameraModel;
 
@@ -3620,20 +3632,30 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
-        private void RecordCameraOffloadMemory(OffloadRequest req, string nextRoll)
+        private void RecordCameraOffloadMemory(OffloadRequest req)
         {
-            if (ActiveProject == null) return;
-            var mem = ActiveProject.CameraMemories.FirstOrDefault(m =>
-                string.Equals(m.CameraName, req.CameraLabel, StringComparison.OrdinalIgnoreCase));
+            // Look up the originating project by ProjectId (so even if the user switched projects mid-job,
+            // the camera & roll are always saved to the right project — Bug A1!)
+            var targetProject = !string.IsNullOrWhiteSpace(req.ProjectId)
+                ? Projects.FirstOrDefault(p => string.Equals(p.ProjectId, req.ProjectId, StringComparison.OrdinalIgnoreCase)) ?? ActiveProject
+                : ActiveProject;
+            if (targetProject == null || IsNoProject(targetProject)) return;
+
+            string camName = string.IsNullOrWhiteSpace(req.CameraLabel) ? "CamA" : req.CameraLabel.Trim();
+            var mem = targetProject.CameraMemories.FirstOrDefault(m =>
+                string.Equals(m.CameraName, camName, StringComparison.OrdinalIgnoreCase));
             if (mem == null)
             {
-                mem = new ProjectCameraMemory { CameraName = req.CameraLabel };
-                ActiveProject.CameraMemories.Add(mem);
+                mem = new ProjectCameraMemory { CameraName = camName };
+                targetProject.CameraMemories.Add(mem);
             }
 
             mem.CameraModel = req.CameraModel;
             mem.FolderTokenTemplate = req.FolderTokenTemplate;
-            mem.LastRollLabel = nextRoll;
+            mem.LastRollLabel = string.IsNullOrWhiteSpace(req.RollLabel) ? "001" : req.RollLabel.Trim();
+            mem.UsesLastCompletedRollSemantics = true;
+            var trailingDigits = new string(mem.LastRollLabel.Reverse().TakeWhile(char.IsDigit).Reverse().ToArray());
+            if (trailingDigits.Length > 0) mem.RollDigits = Math.Clamp(trailingDigits.Length, 1, 6);
             mem.LastUsedUtc = DateTime.UtcNow;
             mem.RenameRules = req.RenameRules.ToList();
             if (!string.IsNullOrWhiteSpace(req.SourceVolumeSerial) &&
@@ -3644,18 +3666,18 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             // Persist any newly added destination roots back into the project as well
-            if (ActiveProject.OffloadDestinationRoots.Count == 0 && req.DestinationRoots.Count > 0)
+            if (targetProject.OffloadDestinationRoots.Count == 0 && req.DestinationRoots.Count > 0)
             {
-                ActiveProject.OffloadDestinationRoots = req.DestinationRoots.ToList();
+                targetProject.OffloadDestinationRoots = req.DestinationRoots.ToList();
                 foreach (var d in req.DestinationRoots)
                 {
-                    string s = _volumeManager.GetSerialForPath(d);
-                    if (!string.IsNullOrWhiteSpace(s)) ActiveProject.OffloadDestinationVolumeSerials[d] = s;
+                    string s = _volumeManager.GetHardwareIdForPath(d);
+                    if (!string.IsNullOrWhiteSpace(s)) targetProject.OffloadDestinationVolumeSerials[d] = s;
                 }
             }
 
-            if (!IsNoProject(ActiveProject)) PersistRealProjects();
-            if (!OffloadKnownCameraNames.Contains(mem.CameraName))
+            PersistRealProjects();
+            if (ReferenceEquals(targetProject, ActiveProject) && !OffloadKnownCameraNames.Contains(mem.CameraName))
                 OffloadKnownCameraNames.Add(mem.CameraName);
         }
 
@@ -3853,7 +3875,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         if (!string.IsNullOrWhiteSpace(rememberedBySerial.FolderTokenTemplate))
                             OffloadFolderTemplate = rememberedBySerial.FolderTokenTemplate;
                         if (!string.IsNullOrWhiteSpace(rememberedBySerial.LastRollLabel))
-                            OffloadRollLabel = rememberedBySerial.LastRollLabel;
+                            OffloadRollLabel = rememberedBySerial.ComputeNextRoll();
                         OffloadRenameRules.Clear();
                         foreach (var r in rememberedBySerial.RenameRules) OffloadRenameRules.Add(r);
                     }
@@ -3987,12 +4009,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
             {
                 CustomOffloadName = OffloadCustomName?.Trim() ?? string.Empty,
                 SourcePath = OffloadSourcePath,
-                SourceVolumeSerial = _volumeManager.GetSerialForPath(OffloadSourcePath),
+                SourceVolumeSerial = _volumeManager.GetHardwareIdForPath(OffloadSourcePath),
                 DestinationRoots = OffloadDestinationRoots.ToList(),
                 FolderTokenTemplate = OffloadFolderTemplate,
                 CameraLabel = string.IsNullOrWhiteSpace(OffloadCameraLabel) ? "CamA" : OffloadCameraLabel.Trim(),
                 CameraModel = OffloadCameraModel?.Trim() ?? string.Empty,
-                RollLabel = string.IsNullOrWhiteSpace(OffloadRollLabel) ? "A001" : OffloadRollLabel.Trim(),
+                RollLabel = string.IsNullOrWhiteSpace(OffloadRollLabel) ? "001" : OffloadRollLabel.Trim(),
                 VerificationMode = OffloadVerificationMode,
                 AutoEjectSource = OffloadAutoEjectSource,
                 // Safety gate: never Parashoot Fake-Format a camera card if only a subset of files was selected!

@@ -88,10 +88,37 @@ namespace FilmrauschDITSuite.Core.Models
         public string CameraName { get; set; } = "CamA";
         public string CameraModel { get; set; } = string.Empty;
         public string FolderTokenTemplate { get; set; } = "{Project}/Day{ShootDay}/{Cam}_{Roll}";
-        public string LastRollLabel { get; set; } = "A001";
+        public string LastRollLabel { get; set; } = "000";
+        /// <summary>
+        /// v1.2 migration marker: true when LastRollLabel stores the last USED roll (so Next = Last + 1).
+        /// Legacy v1.1 projects stored the already-incremented next roll; ComputeNextRoll() handles both seamlessly.
+        /// </summary>
+        public bool UsesLastCompletedRollSemantics { get; set; } = false;
+        public int RollDigits { get; set; } = 3;
         public List<string> KnownCardSerials { get; set; } = new();
         public List<RegexRenameRule> RenameRules { get; set; } = new();
         public DateTime LastUsedUtc { get; set; } = DateTime.UtcNow;
+
+        [JsonIgnore]
+        public string NextRollLabel => ComputeNextRoll();
+
+        [JsonIgnore]
+        public string RollFormatDisplay => $"{Math.Clamp(RollDigits, 1, 6)} digits";
+
+        [JsonIgnore]
+        public string LinkedDrivesSummary => KnownCardSerials.Count == 0
+            ? "none"
+            : string.Join(", ", KnownCardSerials.Select(s => $"SN {s}"));
+
+        public string ComputeNextRoll()
+        {
+            if (string.IsNullOrWhiteSpace(LastRollLabel))
+                return "1".PadLeft(Math.Clamp(RollDigits, 1, 6), '0');
+
+            return UsesLastCompletedRollSemantics
+                ? OffloadTokenResolver.IncrementRollLabel(LastRollLabel)
+                : LastRollLabel;
+        }
     }
 
     public class OffloadPreset

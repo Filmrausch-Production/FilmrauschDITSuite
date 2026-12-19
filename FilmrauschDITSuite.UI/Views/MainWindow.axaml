@@ -59,8 +59,8 @@
 							<MenuItem Header="✕ Clear Gaff Tape" Tag="" Click="VolumeContext_SetTape_Click"/>
 						</MenuItem>
 						<Separator/>
-						<MenuItem Header="Fake-Format Card (Parashoot)" IsVisible="{Binding CanEject}" Click="VolumeContext_FakeFormat_Click"/>
-						<MenuItem Header="Restore Fake-Formatted Card (Undo Parashoot)" Click="VolumeContext_RestoreFakeFormat_Click"/>
+						<MenuItem Header="Fake-Format Card (Parashoot)" IsVisible="{Binding ShowFakeFormatMenuItem}" Click="VolumeContext_FakeFormat_Click"/>
+						<MenuItem Header="Restore Fake-Formatted Card (Undo Parashoot)" IsVisible="{Binding ShowRestoreFakeFormatMenuItem}" Click="VolumeContext_RestoreFakeFormat_Click"/>
 					</ContextMenu>
 				</Border.ContextMenu>
 

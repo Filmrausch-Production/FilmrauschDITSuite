@@ -84,6 +84,7 @@ namespace FilmrauschDITSuite.Core.Models
 
         public List<string> Locations { get; set; } = new();
         public List<string> MhlPaths { get; set; } = new();
+        public List<string> PostOffloadNotes { get; set; } = new();
         public List<TransferFileRecord> Files { get; set; } = new();
 
         // Night-shoot-safe Archive tracking:
