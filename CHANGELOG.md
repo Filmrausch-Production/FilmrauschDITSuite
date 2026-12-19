@@ -3,6 +3,24 @@
 All notable changes to Filmrausch DIT Suite are documented in this file.
 GitHub Actions automatically publishes the matching version section into the GitHub Release notes, which are shown inside the in-app Update Window before downloading or installing.
 
+## [v1.1.2] - 2026-12-19
+### Added
+- **Live Smoothed ETA Everywhere**: Exponentially-weighted moving average (`EtaEstimator`) displaying live remaining time across **Offload & Sync Transfers**, **Proxy Generator** (per-clip & total queue), **Cloud Delivery** (per-file & total queue), and **ASC-MHL / Multi-Peer Verify**.
+- **Active Transfer Origin Badges**: The Active Transfer bar and Pipeline Queue now clearly show where every job comes from (e.g., `FeldbergFilm • SYNC: Dailies Mirror` or `FeldbergFilm • OFFLOAD: CamA_A001`).
+- **1-Click `Cancel All` Queue Controls**: Cancel the entire **Proxy Generator** or **Cloud Delivery** queue at once with automatic temp-file cleanup.
+- **Strict Project Isolation for Cloud Targets**: Project-linked Cloud Delivery folders only appear inside their own project; global cloud targets display a clear `[GLOBAL]` prefix everywhere.
+- **Zero-Overwrite Offload & Full Destination Duplicate Check**: Pre-flight now scans all backup destinations for both identical duplicates and same-name filename collisions and prompts you before copying (`Skip Verified Duplicates & Keep Collisions Separate (_dup1)`, `+ Offload into New Roll (+1)`, or `Copy All & Keep Both (_dup1 — Never Overwrite)`). Existing clips are never overwritten.
+- **Windows DPAPI Credential Encryption at Rest**: Saved S3 Secret Access Keys, custom OAuth Client Secrets, and `rclone.conf` OAuth refresh tokens are now automatically encrypted using Windows DPAPI (`CurrentUser`), with seamless migration of existing configs.
+- **Persistent Proxy Queue & Full Exit/Update Safety Locks**: Queued/paused proxy jobs survive restarts and updates (`ProxyJobQueue.json`), and closing the app or installing updates warns/blocks whenever any transfer, MHL verification, Fake-Format, Sync Undo, report export, or pending Proxy/Cloud queue exists.
+- **Subfolder Fake-Format Project Toggle**: Added **`Allow Fake-Format / Auto-Eject on subfolder offloads`** under **Project Settings → Offload & Naming** for workflows offloading camera subfolders like `PRIVATE\M4ROOT\CLIP`.
+
+### Fixed & Hardened
+- **Offload Tab Guard**: Automatically blocks **Offload Media** (and `Set as Offload Source`) whenever `No Project` is selected so offloads always belong to a project.
+- **Hardware & Parashoot Fake-Format Safety**: Enforced kernel removable/exFAT/FAT32 + live serial checks even under UAC elevation, Sector 0 `BackupId` + capacity verification before restore, and dual-slot card reader protection in `SafeEjector`.
+- **Sync, Offload & ASC-MHL Reliability**: Physical disk flush (`Flush(flushToDisk: true)`) before read-back verification, post-verification staging swap in `MultiFolderSyncEngine`, offline-shuttle deletion tombstones for moves/all-peer deletes, match-only ASC-MHL sealing in `MultiPeerVerifyEngine`, `E:\` drive-root fix, and strict `ascmhl/` path confinement.
+- **Native `.braw`, FFmpeg & Proxy Guards**: Clean COM callback `FlushJobs()` / `ReleaseComObject` teardown, safe UTF-8 `drawtext` / `.cube` LUT filter staging, `DeleteProxies` camera-original protection, and Windows Job Object child-process cleanup.
+- **Cloud, Reports & UI Responsiveness**: Enforced HTTPS + RFC 3986 S3 SigV4 signing, CSV formula injection neutralization, non-blocking async `rclone` status & settings persistence (eliminating UI button stalls), and resilient background worker loops.
+
 ## [v1.1.1] - 2026-12-18
 ### Added
 - **Standalone ASC-MHL v2.0 Seal Verifier**: Cryptographically verify any backup drive or shuttle folder against its `ascmhl/` chain (`xxh3`, `xxh64`, `xxh128`, `sha256`, `sha1`, `md5`), catching 1-byte corruption, missing files, and unlisted extra files — accessible via **`✓ Verify ASC-MHL`** in **Reports & History** or right-clicking any folder in the Hardware Bay, with automatic logbook recording.
