@@ -133,7 +133,7 @@ namespace FilmrauschDITSuite.Core.Models
         public bool AutoEjectSource { get; set; } = false;
         public bool FakeFormatBeforeEject { get; set; } = false;
         public bool RequireTwoTargetsForFakeFormat { get; set; } = true;
-        public bool AllowSubfolderFakeFormat { get; set; } = false;
+        public bool AllowSubfolderFakeFormat { get; set; } = true;
         public bool DoubleVerifySource { get; set; } = false;
         public bool SkipExistingVerified { get; set; } = true;
         public OffloadCollisionPolicy CollisionPolicy { get; set; } = OffloadCollisionPolicy.AbortOnConflict;

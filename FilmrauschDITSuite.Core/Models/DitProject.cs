@@ -138,7 +138,7 @@ namespace FilmrauschDITSuite.Core.Models
         public bool OffloadAutoEjectSource { get; set; } = false;
         public bool OffloadFakeFormatBeforeEject { get; set; } = false;
         public bool OffloadRequireTwoTargetsForFakeFormat { get; set; } = true;
-        public bool OffloadAllowSubfolderFakeFormat { get; set; } = false;
+        public bool OffloadAllowSubfolderFakeFormat { get; set; } = true;
 
         // Project-persisted Offload Auto-Proxy & Cloud Delivery defaults
         public bool OffloadAutoGenerateProxies { get; set; } = false;

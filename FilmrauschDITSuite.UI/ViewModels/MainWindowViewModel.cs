@@ -435,7 +435,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _editProjectOffloadAutoEject = false;
         [ObservableProperty] private bool _editProjectOffloadFakeFormat = false;
         [ObservableProperty] private bool _editProjectOffloadRequireTwoTargets = true;
-        [ObservableProperty] private bool _editProjectOffloadAllowSubfolderFakeFormat = false;
+        [ObservableProperty] private bool _editProjectOffloadAllowSubfolderFakeFormat = true;
         [ObservableProperty] private string _editProjectCustomIgnores = string.Empty;
         [ObservableProperty]
         private List<string> _projectExcludeModeOptions = new()
@@ -651,7 +651,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _offloadAutoEjectSource = false;
         [ObservableProperty] private bool _offloadFakeFormatBeforeEject = false;
         [ObservableProperty] private bool _offloadRequireTwoTargetsForFakeFormat = true;
-        [ObservableProperty] private bool _offloadAllowSubfolderFakeFormat = false;
+        [ObservableProperty] private bool _offloadAllowSubfolderFakeFormat = true;
         [ObservableProperty] private bool _offloadDoubleVerifySource = false;
         [ObservableProperty] private bool _offloadSkipExistingVerified = true;
         [ObservableProperty] private ObservableCollection<RegexRenameRule> _offloadRenameRules = new();
@@ -1295,7 +1295,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectOffloadAutoEject = false;
             EditProjectOffloadFakeFormat = false;
             EditProjectOffloadRequireTwoTargets = true;
-            EditProjectOffloadAllowSubfolderFakeFormat = false;
+            EditProjectOffloadAllowSubfolderFakeFormat = true;
             EditProjectCustomIgnores = string.Empty;
             EditProjectExcludeModeOption = ProjectExcludeModeOptions[0];
             EditProjectWatchdogPolicyOption = ProjectWatchdogPolicyOptions[0];
