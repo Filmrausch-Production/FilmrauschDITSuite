@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Core.Security;
+using FilmrauschDITSuite.Core.Sharing;
 
 namespace FilmrauschDITSuite.Core.Engine
 {
@@ -339,6 +340,37 @@ namespace FilmrauschDITSuite.Core.Engine
             {
                 if (File.Exists(target)) { try { File.Delete(target); } catch { } }
             }
+        }
+
+        // --- DEVICE IDENTITY (Ed25519) & E2E SHARE KEYS (DPAPI-PROTECTED) ---
+        public DeviceIdentity LoadOrCreateDeviceIdentity()
+        {
+            var existing = LoadJson<DeviceIdentity>("device_identity.json");
+            if (existing != null && !string.IsNullOrWhiteSpace(existing.DeviceId) && !string.IsNullOrWhiteSpace(existing.PublicKeyBase64Url))
+                return existing;
+
+            var created = ProjectShareCrypto.CreateNewDeviceIdentity();
+            SaveJson("device_identity.json", created);
+            return created;
+        }
+
+        public void SaveDeviceIdentity(DeviceIdentity identity) => SaveJson("device_identity.json", identity);
+
+        public void SaveShareProjectKey(string shareId, byte[] key32)
+        {
+            if (string.IsNullOrWhiteSpace(shareId) || key32 == null || key32.Length != 32) return;
+            var map = LoadJson<Dictionary<string, string>>("share_keys.json") ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            map[shareId] = DpapiSecretProtector.Protect(ProjectShareCrypto.Base64UrlEncode(key32));
+            SaveJson("share_keys.json", map);
+        }
+
+        public byte[]? LoadShareProjectKey(string shareId)
+        {
+            if (string.IsNullOrWhiteSpace(shareId)) return null;
+            var map = LoadJson<Dictionary<string, string>>("share_keys.json");
+            if (map == null || !map.TryGetValue(shareId, out var protectedKey)) return null;
+            try { return ProjectShareCrypto.Base64UrlDecode(DpapiSecretProtector.Unprotect(protectedKey)); }
+            catch { return null; }
         }
 
         // --- PERSISTENT TRANSFER HISTORY LEDGER (FOR REPORTS & DAILY PDF EXPORTS) ---
