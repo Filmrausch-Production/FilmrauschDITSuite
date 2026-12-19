@@ -3,6 +3,23 @@
 All notable changes to Filmrausch DIT Suite are documented in this file.
 GitHub Actions automatically publishes the matching version section into the GitHub Release notes, which are shown inside the in-app Update Window before downloading or installing.
 
+## [v1.2.0] - 2026-12-19
+### Added
+- **End-of-Transfer Verification Mode (`B1`)**: Switchable per project & per offload between **At end of transfer** (computes inline source hashes during copy, persists checkpoints to disk so verification survives restarts, holds `"Copied, not verified"` status until single-pass parallel destination read-back succeeds) and **After each clip**.
+- **Per-Destination Skip-Existing & Conflict Resolver (`B2`, Board `05`)**: Evaluates every backup target independently, logs skip reasons in reports, and opens a per-file & bulk Conflict Resolver (`Overwrite`, `Keep both (rename existing)` to `_prev1`, `Skip`) — never silently overwriting any clip.
+- **Hidden & System File Filtering (`B3`)**: Configurable ignore list (enabled by default for `Thumbs.db`, `.DS_Store`, `System Volume Information`, `$RECYCLE.BIN`, `._*`, dot-files) with Preflight count & sample preview.
+- **Decluttered v1.2 Header, Hardware Bay & Override/Preset Modals (`C1`–`C6`, Boards `01`–`07`)**: Project strip next to logo with live `Targets X/Y online` chip and Share sync-state button, icon-only right header, fallback rescan button inside Hardware Bay, Cloud & System `C:` drives collapsed by default, **Override...** drawer with difference counter, **Save as preset...** (diff-only presets), and **Project Settings → Cameras & Presets** + **Sharing** tabs.
+- **Physical Disk Hardware-Serial Recognition & Shared Card-Reader Guard (`C8`, `C9`, Board `10`)**: Queries physical disk serial via Win32 `IOCTL_STORAGE_QUERY_PROPERTY` (survives card reformatting!), detects unreliable shared card-reader serials automatically, adds **Hardware details...** and **Forget recognition** to volume context menus, and shows only ONE of Fake-Format / Restore Fake-Format depending on card state.
+- **Renamer Placeholders Before Regex (`C10`)**: Both Search and Replace fields accept all project/offload placeholders (`{Project}`, `{ShootDay}`, `{Cam}`, `{Roll}`, etc.) resolved before regex execution, preserving `$1` backreferences and `\{` literal braces.
+- **Anonymous In-App Feedback (`C11`, Board `11`)**: Posts directly to `https://dit.filmrausch-production.com/api/v1/feedback` with exact sanitized payload preview (zero usernames/paths/IPs, zero GitHub/email required) and failed-send `Retry` + `Copy to clipboard` keeping your text intact.
+- **End-to-End Encrypted Project Sharing, Protected Backup Slots & Live Delta Sync Foundation (`D1`–`D7`, Boards `08`, `09`, `12`, `13`)**: Client-side **AES-256-GCM** encryption (`#k=...` URL fragment never sent to server), **Ed25519** per-installation device keypairs & signed HTTP/SSE client, deterministic 3-way delta merge (higher roll counters always win), strict never-shared field isolation, hardware-ID locked Backup Slots with local-only mappings, and the owner-only **3-Step Change Shared Hardware ID** wizard with 10-second countdown.
+- **Concurrent Multi-Job Pipeline**: `PipelineManager` now supports concurrent non-overlapping Offloads, Syncs, and Verifications.
+
+### Fixed
+- **A1 — Stale Camera & Roll State After Offload**: Camera memory now stores last-used roll reliably on the originating `ProjectId`, resets draft cleanly on completion, auto-increments known cameras (`last + 1`), and starts newly typed cameras at `001`.
+- **A2 — Automatic Drive Arrival / Removal Without Refresh**: Replaced `HWND_MESSAGE` with a hidden top-level Win32 listener + `RegisterDeviceNotification` (`VOLUME` + `DISK`) + 350ms debouncing so plugged/unplugged drives update the Hardware Bay automatically.
+- **A3 — Strict Auto Fake-Format → Auto-Eject Ordering**: Enforced via `PostOffloadActionCoordinator` (verified targets → Fake-Format → Eject); Eject never runs if Fake-Format was requested and failed or was blocked, and blocking reasons are always logged visibly.
+
 ## [v1.1.3] - 2026-12-19
 ### Added
 - **Performed-Action Filter Checkboxes in Reports & History**: Added a dedicated **`FILTER ACTIONS:`** multi-select checkbox strip (with quick `All` / `None` buttons) to filter the transfer logbook by any combination of **Copied**, **Updated**, **Moved / Renamed**, **Deleted**, **Verified / Seal**, **Skipped / Locked**, **Errors / Mismatch**, and **No Changes**.

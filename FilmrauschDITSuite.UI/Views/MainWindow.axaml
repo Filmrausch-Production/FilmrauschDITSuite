@@ -59,6 +59,13 @@
 							<MenuItem Header="✕ Clear Gaff Tape" Tag="" Click="VolumeContext_SetTape_Click"/>
 						</MenuItem>
 						<Separator/>
+						<MenuItem Header="Hardware details..."
+                                  Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenHardwareDetailsCommand}"
+                                  CommandParameter="{Binding}"/>
+						<MenuItem Header="Forget recognition of this drive"
+                                  Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ForgetVolumeRecognitionCommand}"
+                                  CommandParameter="{Binding}"/>
+						<Separator/>
 						<MenuItem Header="Fake-Format Card (Parashoot)" IsVisible="{Binding ShowFakeFormatMenuItem}" Click="VolumeContext_FakeFormat_Click"/>
 						<MenuItem Header="Restore Fake-Formatted Card (Undo Parashoot)" IsVisible="{Binding ShowRestoreFakeFormatMenuItem}" Click="VolumeContext_RestoreFakeFormat_Click"/>
 					</ContextMenu>
@@ -273,11 +280,11 @@
 	<Panel>
 		<Grid RowDefinitions="Auto, Auto, *, Auto">
 
-			<!-- ROW 0: TIER 1 — SLIM STUDIO UTILITY HEADER (BRAND | PROJECT & COMPACT DAY STEPPER | RELOAD & SETTINGS) -->
+			<!-- ROW 0: TIER 1 — DECLUTTERED v1.2 STUDIO HEADER (Board 01 / C5) -->
 			<Border Grid.Row="0" Background="#05080C" Padding="20,10" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1">
-				<Grid ColumnDefinitions="Auto, *, Auto, *, Auto">
+				<Grid ColumnDefinitions="Auto, 16, Auto, *, Auto">
 
-					<!-- Brand Mark (Left): Official Filmrausch Vector Camera Icon + Wordmark -->
+					<!-- Brand Mark (Left) -->
 					<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
 						<Viewbox Width="28" Height="28" VerticalAlignment="Center">
 							<Canvas Width="4500" Height="4500">
@@ -297,26 +304,25 @@
 						<TextBlock Text="{Binding AppVersionDisplay, StringFormat='DIT SUITE {0}'}" FontSize="11" Foreground="#71717A" VerticalAlignment="Bottom" Margin="0,0,0,4"/>
 					</StackPanel>
 
-					<!-- Centered Project Switcher + Sleek Compact DAY [ - ] 01 [ + ] Pill -->
+					<!-- Project Strip sits next to logo (Board 01 — same position even with No Project) -->
 					<Border Grid.Column="2" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="10,4" VerticalAlignment="Center">
 						<StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
 							<TextBlock Text="PROJECT" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
 
 							<ComboBox ItemsSource="{Binding Projects}" SelectedItem="{Binding ActiveProject}"
                                       DisplayMemberBinding="{Binding Name}"
-                                      Width="210" FontSize="12" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
+                                      Width="200" FontSize="12" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
 
 							<Button Content="+" ToolTip.Tip="Create New Project" Command="{Binding StartNewProjectCommand}"
                                     Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12" Padding="8,4" CornerRadius="4"/>
 
-							<Button Content="✎" ToolTip.Tip="Edit Project Metadata, Logo, Excludes &amp; Watchdog Policy" Command="{Binding EditActiveProjectCommand}"
+							<Button Content="✎" ToolTip.Tip="Open Project Settings (Metadata, Cameras &amp; Presets, Offload &amp; Naming, Sharing)" Command="{Binding EditActiveProjectCommand}"
                                     IsVisible="{Binding HasRealActiveProject}"
                                     Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="8,4" CornerRadius="4"/>
 
 							<StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding HasRealActiveProject}">
-								<Border Width="1" Height="18" Background="#2A2A2A" Margin="4,0"/>
+								<Border Width="1" Height="18" Background="#2A2A2A" Margin="2,0"/>
 
-								<!-- Sleek Compact Shoot Day Stepper + Mandatory Date Display -->
 								<TextBlock Text="DAY" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
 								<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="2">
 									<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
@@ -330,29 +336,33 @@
 									</StackPanel>
 								</Border>
 
-								<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="8,4" VerticalAlignment="Center"
-                                        ToolTip.Tip="Actual calendar date recorded for this shooting day (editable in Project Settings)">
+								<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="8,4" VerticalAlignment="Center">
 									<TextBlock Text="{Binding ActiveProject.ActiveShootDayDateDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#9EC3E8"/>
 								</Border>
+
+								<Border Background="#05080C" BorderBrush="{Binding HeaderTargetsStatusColor}" BorderThickness="1" CornerRadius="10" Padding="9,3" VerticalAlignment="Center">
+									<TextBlock Text="{Binding HeaderTargetsStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding HeaderTargetsStatusColor}"/>
+								</Border>
+
+								<Button Content="{Binding ShareSyncHeaderBadgeText}" Command="{Binding OpenImportShareModalCommand}"
+                                        ToolTip.Tip="Project Sharing &amp; Live Delta Sync (Import or inspect share link)"
+                                        Background="#05080C" Foreground="{Binding ShareSyncHeaderBadgeColor}" BorderBrush="#2A2A2A" BorderThickness="1"
+                                        FontSize="11" FontWeight="SemiBold" Padding="9,4" CornerRadius="6"/>
 							</StackPanel>
 						</StackPanel>
 					</Border>
 
-					<!-- Reload, Feedback & Settings (Right — plenty of breathing room, never clips!) -->
+					<!-- Right Side: Icon Buttons Only (Board 01 / C5) -->
 					<StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-						<Button Content="↻ Reload" ToolTip.Tip="Rescan drives, free space, and online/offline folder statuses"
-                                Command="{Binding RefreshWorkspaceCommand}"
-                                Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
-                                CornerRadius="6" Padding="11,6" FontSize="12" FontWeight="SemiBold"/>
-
-						<Button Content="Feedback" ToolTip.Tip="Report a bug, request a feature, or share beta feedback"
+						<Button Content="💬" ToolTip.Tip="Send Anonymous Feedback"
                                 Command="{Binding OpenFeedbackOverlayCommand}"
                                 Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
-                                CornerRadius="6" Padding="11,6" FontSize="12" FontWeight="SemiBold"/>
+                                CornerRadius="6" Width="34" Height="32" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="14"/>
 
-						<Button Content="⚙ Settings" Command="{Binding OpenSettingsCommand}"
+						<Button Content="⚙" ToolTip.Tip="Global Settings"
+                                Command="{Binding OpenSettingsCommand}"
                                 Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
-                                CornerRadius="6" Padding="12,6" FontSize="12" FontWeight="SemiBold"/>
+                                CornerRadius="6" Width="34" Height="32" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="15"/>
 					</StackPanel>
 				</Grid>
 			</Border>
@@ -398,8 +408,14 @@
 				<!-- LEFT SIDEBAR: DRAGGABLE & SORTABLE HARDWARE BAY -->
 				<Border Grid.Column="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="0,0,1,0" Padding="15">
 					<Grid RowDefinitions="Auto, Auto, *">
-						<TextBlock Grid.Row="0" Text="{Binding HardwareStatus}" FontSize="12" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" Margin="0,0,0,4"/>
-						<TextBlock Grid.Row="1" Text="Drag to reorder/drop • Right-click for Role &amp; Gaff Tape" FontSize="10" Foreground="#71717A" Margin="0,0,0,12"/>
+						<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,4">
+							<TextBlock Grid.Column="0" Text="{Binding HardwareStatus}" FontSize="12" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
+							<Button Grid.Column="1" Content="↻" ToolTip.Tip="Fallback manual rescan (Hardware Bay updates automatically on plug/unplug)"
+                                    Command="{Binding RefreshWorkspaceCommand}"
+                                    Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
+                                    CornerRadius="5" Width="26" Height="24" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="12"/>
+						</Grid>
+						<TextBlock Grid.Row="1" Text="Updates automatically on plug / unplug • Right-click for menu" FontSize="10" Foreground="#71717A" Margin="0,0,0,12"/>
 
 						<ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
 							<StackPanel Spacing="6">
@@ -409,11 +425,31 @@
 									<ItemsControl ItemsSource="{Binding ProjectVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
 								</StackPanel>
 
-								<!-- SMART GROUP 2: OTHER MOUNTED DRIVES -->
+								<!-- SMART GROUP 2: OTHER MOUNTED DRIVES (Primary physical drives) -->
 								<StackPanel Spacing="6">
 									<TextBlock Text="{Binding OtherVolumesHeader}" FontSize="10" FontWeight="Bold" Foreground="#71717A" LetterSpacing="1.2" Margin="2,0,0,2"/>
-									<ItemsControl ItemsSource="{Binding OtherVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
+									<ItemsControl ItemsSource="{Binding PrimaryVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
 								</StackPanel>
+
+								<!-- COLLAPSED BY DEFAULT: CLOUD DRIVES (Board 01 / C5) -->
+								<Border IsVisible="{Binding HasCloudVolumes}" Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,4,0,0">
+									<StackPanel Spacing="6">
+										<Button Command="{Binding ToggleCloudDrivesExpandedCommand}" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="2,2">
+											<TextBlock Text="{Binding CloudDrivesHeader}" FontSize="11" FontWeight="SemiBold" Foreground="#93C5FD"/>
+										</Button>
+										<ItemsControl IsVisible="{Binding IsCloudDrivesExpanded}" ItemsSource="{Binding CloudVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
+									</StackPanel>
+								</Border>
+
+								<!-- COLLAPSED BY DEFAULT: SYSTEM DRIVE C: (Board 01 / C5) -->
+								<Border IsVisible="{Binding HasSystemVolumes}" Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,2,0,0">
+									<StackPanel Spacing="6">
+										<Button Command="{Binding ToggleSystemDriveExpandedCommand}" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="2,2">
+											<TextBlock Text="▸ System drive C: (hidden by default)" FontSize="11" Foreground="#71717A"/>
+										</Button>
+										<ItemsControl IsVisible="{Binding IsSystemDriveExpanded}" ItemsSource="{Binding SystemVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
+									</StackPanel>
+								</Border>
 
 								<!-- CLOUD ACCESS (CONNECTED OAUTH ACCOUNTS & DELIVERY TARGETS) -->
 								<Border Height="1" Background="#2A2A2A" Margin="0,10,0,6"/>
@@ -705,6 +741,12 @@
 										<TextBlock Text="{Binding OffloadVerificationMode}" FontSize="11" FontWeight="SemiBold" Foreground="#10B981"/>
 									</StackPanel>
 									<WrapPanel Grid.Column="1" Orientation="Horizontal">
+										<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,0,6,0">
+											<TextBlock Text="{Binding OffloadVerifyTimingChipText}" FontSize="9.5" FontWeight="Bold" Foreground="#DFCA9B"/>
+										</Border>
+										<Border IsVisible="{Binding OffloadIgnoreHiddenFiles}" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,0,6,0">
+											<TextBlock Text="IGNORE HIDDEN" FontSize="9.5" FontWeight="Bold" Foreground="#A1A1AA"/>
+										</Border>
 										<Border IsVisible="{Binding OffloadAutoGenerateProxies}" Background="#0A281E" BorderBrush="#10B981" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,0,6,0">
 											<TextBlock Text="AUTO-PROXY" FontSize="9.5" FontWeight="Bold" Foreground="#10B981"/>
 										</Border>
@@ -717,9 +759,9 @@
 										<Border IsVisible="{Binding OffloadAutoEjectSource}" Background="#0B1926" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,0,6,0">
 											<TextBlock Text="AUTO-EJECT" FontSize="9.5" FontWeight="Bold" Foreground="#9EC3E8"/>
 										</Border>
-										<Border IsVisible="{Binding OffloadDoubleVerifySource}" Background="#0A281E" BorderBrush="#10B981" BorderThickness="1" CornerRadius="4" Padding="7,2">
-											<TextBlock Text="DOUBLE-VERIFY" FontSize="9.5" FontWeight="Bold" Foreground="#10B981"/>
-										</Border>
+										<Button Content="Override..." Command="{Binding OpenOverrideDrawerCommand}"
+                                                Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#DFCA9B" BorderThickness="1"
+                                                FontSize="10" FontWeight="Bold" Padding="9,2" CornerRadius="4" Margin="2,0,0,0"/>
 									</WrapPanel>
 								</Grid>
 
@@ -2155,63 +2197,247 @@
 			</Border>
 		</Border>
 
-		<!-- IN-APP FEEDBACK & BUG REPORT OVERLAY (BETA / DEVELOPMENT) -->
+		<!-- ANONYMOUS IN-APP FEEDBACK OVERLAY (Spec C11 / Board 11) -->
 		<Border IsVisible="{Binding IsFeedbackOverlayOpen}" Background="#CC020508" ZIndex="1003">
-			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="2" CornerRadius="10"
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="1.5" CornerRadius="10"
                     Padding="24" Width="580" HorizontalAlignment="Center" VerticalAlignment="Center"
                     BoxShadow="0 16 40 0 #E6000000">
 				<StackPanel Spacing="12">
 					<Grid ColumnDefinitions="*, Auto">
 						<StackPanel Grid.Column="0" Spacing="2">
-							<TextBlock Text="SEND FEEDBACK &amp; BUG REPORTS" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
-							<TextBlock Text="Filmrausch DIT Suite is actively developed — share bugs, ideas, or workflow friction directly." FontSize="11.5" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+							<TextBlock Text="SEND FEEDBACK" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+							<TextBlock Text="No account and no mail program needed. Sent anonymously to dit.filmrausch-production.com." FontSize="11.5" Foreground="#A1A1AA" TextWrapping="Wrap"/>
 						</StackPanel>
-						<Button Grid.Column="1" Content="Close" Command="{Binding CloseFeedbackOverlayCommand}" Background="Transparent" Foreground="#71717A" FontSize="11.5" Padding="6,2" VerticalAlignment="Top"/>
-					</Grid>
-
-					<Grid ColumnDefinitions="180, 10, *">
-						<StackPanel Grid.Column="0" Spacing="4">
-							<TextBlock Text="Category" FontSize="11" Foreground="#9EC3E8"/>
-							<ComboBox ItemsSource="{Binding FeedbackCategories}" SelectedItem="{Binding SelectedFeedbackCategory}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-						</StackPanel>
-						<StackPanel Grid.Column="2" Spacing="4">
-							<TextBlock Text="Short Title / Summary" FontSize="11" Foreground="#9EC3E8"/>
-							<TextBox Text="{Binding FeedbackTitle}" PlaceholderText="e.g., Proxy Generator LUT path with spaces" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-						</StackPanel>
+						<Button Grid.Column="1" Content="✕" Command="{Binding CloseFeedbackOverlayCommand}" Background="Transparent" Foreground="#71717A" FontSize="13" Padding="6,2" VerticalAlignment="Top"/>
 					</Grid>
 
 					<StackPanel Spacing="4">
-						<TextBlock Text="Details (steps to reproduce, expected behavior, or feature idea)" FontSize="11" Foreground="#9EC3E8"/>
-						<TextBox Text="{Binding FeedbackDescription}" AcceptsReturn="True" TextWrapping="Wrap" Height="130"
+						<TextBlock Text="Category" FontSize="11" Foreground="#9EC3E8"/>
+						<ComboBox ItemsSource="{Binding FeedbackCategories}" SelectedItem="{Binding SelectedFeedbackCategory}"
+                                  HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					</StackPanel>
+
+					<StackPanel Spacing="4">
+						<TextBlock Text="Message" FontSize="11" Foreground="#9EC3E8"/>
+						<TextBox Text="{Binding FeedbackDescription}" AcceptsReturn="True" TextWrapping="Wrap" Height="110"
                                  PlaceholderText="Describe what happened or what would make your on-set workflow smoother..."
                                  Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
 					</StackPanel>
 
+					<StackPanel Spacing="4">
+						<TextBlock Text="Contact (optional)" FontSize="11" Foreground="#9EC3E8"/>
+						<TextBox Text="{Binding FeedbackContact}" PlaceholderText="Only if you want a reply. Leave empty to stay anonymous."
+                                 Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					</StackPanel>
+
 					<CheckBox IsChecked="{Binding FeedbackIncludeDiagnostics}"
-                              Content="Attach system diagnostics (app version, OS, .NET &amp; GPU/decoder status — zero file paths or credentials)"
-                              FontSize="11.5" Foreground="#A1A1AA"/>
+                              Content="Attach technical info (app version, Windows version, last log lines)"
+                              FontSize="11.5" Foreground="#E8ECEF"/>
+
+					<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,8">
+						<StackPanel Spacing="4">
+							<TextBlock Text="EXACTLY WHAT WILL BE SENT" FontSize="10" FontWeight="Bold" Foreground="#71717A" LetterSpacing="0.8"/>
+							<TextBlock Text="{Binding FeedbackExactPreview}" FontFamily="Consolas, Monospace" FontSize="11" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+						</StackPanel>
+					</Border>
 
 					<Border IsVisible="{Binding HasFeedbackValidationError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,6">
-						<TextBlock Text="{Binding FeedbackValidationError}" Foreground="#FCA5A5" FontSize="11.5"/>
+						<TextBlock Text="{Binding FeedbackValidationError}" Foreground="#FCA5A5" FontSize="11.5" TextWrapping="Wrap"/>
 					</Border>
 
 					<Border IsVisible="{Binding HasFeedbackStatusBanner}" Background="#0B2419" BorderBrush="#10B981" BorderThickness="1" CornerRadius="4" Padding="10,6">
 						<TextBlock Text="{Binding FeedbackStatusBanner}" Foreground="#6EE7B7" FontSize="11.5" TextWrapping="Wrap"/>
 					</Border>
 
-					<Grid ColumnDefinitions="Auto, *, Auto" Margin="0,6,0,0">
-						<Button Grid.Column="0" Content="Copy Report" Click="CopyFeedbackReport_Click"
-                                Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1"
-                                FontSize="11.5" Padding="12,8" CornerRadius="5"/>
-						<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-							<Button Content="Send via Email" Command="{Binding SubmitFeedbackEmailCommand}"
-                                    Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
-                                    FontSize="12" Padding="14,8" CornerRadius="5"/>
-							<Button Content="Submit on GitHub" Command="{Binding SubmitFeedbackGitHubCommand}"
+					<Grid ColumnDefinitions="*, Auto" Margin="0,4,0,0">
+						<TextBlock Grid.Column="0" Text="No usernames, paths or IP addresses are stored with your feedback."
+                                   FontSize="10.5" Foreground="#71717A" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+						<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+							<Button Content="Copy to clipboard" Click="CopyFeedbackReport_Click" IsVisible="{Binding FeedbackSendFailed}"
+                                    Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1"
+                                    FontSize="11.5" Padding="12,8" CornerRadius="5"/>
+							<Button Content="Retry" Command="{Binding SubmitAnonymousFeedbackCommand}" IsVisible="{Binding FeedbackSendFailed}"
+                                    IsEnabled="{Binding !IsSendingFeedback}"
                                     Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
-                                    FontSize="12" Padding="16,8" CornerRadius="5"/>
+                                    FontSize="12" Padding="14,8" CornerRadius="5"/>
+							<Button Content="Cancel" Command="{Binding CloseFeedbackOverlayCommand}" IsVisible="{Binding !FeedbackSendFailed}"
+                                    Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1"
+                                    FontSize="12" Padding="14,8" CornerRadius="5"/>
+							<Button Content="Send" Command="{Binding SubmitAnonymousFeedbackCommand}" IsVisible="{Binding !FeedbackSendFailed}"
+                                    IsEnabled="{Binding !IsSendingFeedback}"
+                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
+                                    FontSize="12" Padding="18,8" CornerRadius="5"/>
 						</StackPanel>
 					</Grid>
+				</StackPanel>
+			</Border>
+		</Border>
+
+		<!-- v1.2 OVERLAYS: OVERRIDE DRAWER (03), SAVE AS PRESET (03b), CONFLICT RESOLVER (05), HARDWARE DETAILS (10), IMPORT SHARE (09), 3-STEP SLOT HWID WIZARD (13) -->
+		<Border IsVisible="{Binding IsOverrideDrawerOpen}" Background="#CC020508" ZIndex="1004">
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="1.5" CornerRadius="10" Padding="22" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center">
+				<StackPanel Spacing="12">
+					<Grid ColumnDefinitions="*, Auto, Auto">
+						<StackPanel Grid.Column="0" Spacing="2">
+							<TextBlock Text="OVERRIDE • THIS OFFLOAD ONLY" FontSize="14" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+							<TextBlock Text="Differences are highlighted. Nothing here changes the project." FontSize="11.5" Foreground="#A1A1AA"/>
+						</StackPanel>
+						<Border Grid.Column="1" Background="#291E09" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="10" Padding="9,3" VerticalAlignment="Center" Margin="0,0,8,0">
+							<TextBlock Text="{Binding OverrideDifferenceBadge}" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B"/>
+						</Border>
+						<Button Grid.Column="2" Content="✕" Command="{Binding CloseOverrideDrawerCommand}" Background="Transparent" Foreground="#71717A" Padding="6,2"/>
+					</Grid>
+
+					<StackPanel Spacing="4">
+						<TextBlock Text="Verification mode" FontSize="11" Foreground="#9EC3E8"/>
+						<StackPanel Orientation="Horizontal" Spacing="12">
+							<RadioButton IsChecked="{Binding IsOffloadVerifyAtEnd}" Content="At end of transfer (easier on HDDs)" Foreground="#E8ECEF" FontSize="12"/>
+							<RadioButton IsChecked="{Binding IsOffloadVerifyPerClip}" Content="After each clip" Foreground="#E8ECEF" FontSize="12"/>
+						</StackPanel>
+					</StackPanel>
+
+					<StackPanel Spacing="6">
+						<CheckBox IsChecked="{Binding OffloadSkipExistingVerified}" Content="Skip existing verified clips (per destination)" Foreground="#E8ECEF" FontSize="12"/>
+						<CheckBox IsChecked="{Binding OffloadIgnoreHiddenFiles}" Content="Ignore hidden and system files (.DS_Store, Thumbs.db, dot-files)" Foreground="#E8ECEF" FontSize="12"/>
+						<CheckBox IsChecked="{Binding OffloadAutoGenerateProxies}" Content="Auto-Proxy after offload" Foreground="#10B981" FontSize="12"/>
+						<CheckBox IsChecked="{Binding OffloadAutoEjectSource}" Content="Auto-Eject card after offload" Foreground="#9EC3E8" FontSize="12"/>
+						<CheckBox IsChecked="{Binding OffloadFakeFormatBeforeEject}" Content="Fake-Format (Parashoot) before eject" Foreground="#DFCA9B" FontSize="12"/>
+					</StackPanel>
+
+					<Grid ColumnDefinitions="Auto, Auto, *, Auto" Margin="0,6,0,0">
+						<Button Grid.Column="0" Content="Reset to project defaults" Command="{Binding ResetOffloadOverridesToProjectDefaultsCommand}"
+                                Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11.5" Padding="10,7" CornerRadius="5" Margin="0,0,8,0"/>
+						<Button Grid.Column="1" Content="Save as preset..." Command="{Binding OpenSavePresetModalCommand}"
+                                Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11.5" Padding="10,7" CornerRadius="5"/>
+						<Button Grid.Column="3" Content="Apply to this offload" Command="{Binding CloseOverrideDrawerCommand}"
+                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12" Padding="16,7" CornerRadius="5"/>
+					</Grid>
+				</StackPanel>
+			</Border>
+		</Border>
+
+		<Border IsVisible="{Binding IsSavePresetModalOpen}" Background="#DD020508" ZIndex="1005">
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="1.5" CornerRadius="10" Padding="22" Width="480" HorizontalAlignment="Center" VerticalAlignment="Center">
+				<StackPanel Spacing="12">
+					<TextBlock Text="SAVE AS PRESET (DIFFERENCES ONLY)" FontSize="14" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+					<TextBox Text="{Binding SavePresetName}" PlaceholderText="e.g., FF • A-Cam standard" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					<CheckBox IsChecked="{Binding SavePresetLinkDriveSerial}" Content="Link to current source drive hardware serial" Foreground="#E8ECEF" FontSize="12"/>
+					<CheckBox IsChecked="{Binding SavePresetLinkCamera}" Content="Link to current camera" Foreground="#E8ECEF" FontSize="12"/>
+					<CheckBox IsChecked="{Binding SavePresetAutoStart}" Content="Auto-start when recognized (only when preflight is 100% clean)" Foreground="#FBBF24" FontSize="12"/>
+					<TextBlock Text="Stores only differences from project defaults, so future project changes still flow through." FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>
+					<StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+						<Button Content="Cancel" Command="{Binding CloseSavePresetModalCommand}" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,7" CornerRadius="5"/>
+						<Button Content="Save preset" Command="{Binding SaveCurrentOverrideAsPresetCommand}" Background="#DFCA9B" Foreground="Black" FontWeight="Bold" Padding="16,7" CornerRadius="5"/>
+					</StackPanel>
+				</StackPanel>
+			</Border>
+		</Border>
+
+		<Border IsVisible="{Binding IsConflictResolverOpen}" Background="#CC020508" ZIndex="1006">
+			<Border Background="#0A1118" BorderBrush="#F59E0B" BorderThickness="1.5" CornerRadius="10" Padding="22" Width="760" MaxHeight="620" HorizontalAlignment="Center" VerticalAlignment="Center">
+				<Grid RowDefinitions="Auto, Auto, *, Auto">
+					<StackPanel Grid.Row="0" Spacing="2" Margin="0,0,0,10">
+						<TextBlock Text="RESOLVE CONFLICTS — FILES DIFFER FROM SOURCE" FontSize="14" FontWeight="Bold" Foreground="#F59E0B" LetterSpacing="1"/>
+						<TextBlock Text="{Binding ConflictResolverSubtitle}" FontSize="11.5" Foreground="#A1A1AA"/>
+					</StackPanel>
+					<StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+						<TextBlock Text="For selected:" FontSize="11.5" Foreground="#71717A" VerticalAlignment="Center"/>
+						<Button Content="Overwrite" Command="{Binding BulkResolveSelectedConflictsCommand}" CommandParameter="Overwrite" Background="#05080C" Foreground="#F87171" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="10,5" CornerRadius="4"/>
+						<Button Content="Keep both (rename existing)" Command="{Binding BulkResolveSelectedConflictsCommand}" CommandParameter="KeepBoth" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="10,5" CornerRadius="4"/>
+						<Button Content="Skip" Command="{Binding BulkResolveSelectedConflictsCommand}" CommandParameter="Skip" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="10,5" CornerRadius="4"/>
+					</StackPanel>
+					<ScrollViewer Grid.Row="2" MaxHeight="360">
+						<ItemsControl ItemsSource="{Binding OffloadConflictItems}">
+							<ItemsControl.ItemTemplate>
+								<DataTemplate x:DataType="models:OffloadConflictItem">
+									<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
+										<Grid ColumnDefinitions="Auto, *, Auto, Auto">
+											<CheckBox Grid.Column="0" IsChecked="{Binding IsChecked}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+											<StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+												<TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="SemiBold" Foreground="#E8ECEF"/>
+												<TextBlock Text="{Binding TargetRelativePath}" FontSize="10.5" Foreground="#71717A"/>
+											</StackPanel>
+											<TextBlock Grid.Column="2" Text="{Binding SourceSizeDisplay}" FontSize="11" Foreground="#9EC3E8" VerticalAlignment="Center" Margin="10,0,14,0"/>
+											<Border Grid.Column="3" Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
+												<TextBlock Text="{Binding SelectedActionDisplay}" FontSize="11" FontWeight="SemiBold" Foreground="#DFCA9B"/>
+											</Border>
+										</Grid>
+									</Border>
+								</DataTemplate>
+							</ItemsControl.ItemTemplate>
+						</ItemsControl>
+					</ScrollViewer>
+					<Grid Grid.Row="3" ColumnDefinitions="*, Auto, Auto" Margin="0,12,0,0">
+						<TextBlock Grid.Column="0" Text="{Binding ConflictResolutionCounterText}" FontSize="11.5" Foreground="#A1A1AA" VerticalAlignment="Center"/>
+						<Button Grid.Column="1" Content="Cancel" Command="{Binding CloseConflictResolverCommand}" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,8" CornerRadius="5" Margin="0,0,8,0"/>
+						<Button Grid.Column="2" Content="Apply and continue" Command="{Binding ApplyConflictDecisionsAndStartCommand}" IsEnabled="{Binding AreAllConflictsResolved}" Background="#DFCA9B" Foreground="Black" FontWeight="Bold" Padding="16,8" CornerRadius="5"/>
+					</Grid>
+				</Grid>
+			</Border>
+		</Border>
+
+		<Border IsVisible="{Binding IsHardwareDetailsOverlayOpen}" Background="#CC020508" ZIndex="1007">
+			<Border Background="#0A1118" BorderBrush="#9EC3E8" BorderThickness="1.5" CornerRadius="10" Padding="22" Width="480" HorizontalAlignment="Center" VerticalAlignment="Center">
+				<StackPanel Spacing="10">
+					<TextBlock Text="HARDWARE DETAILS" FontSize="14" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1"/>
+					<Grid ColumnDefinitions="130, *" RowDefinitions="Auto, Auto, Auto, Auto" Margin="0,4,0,4">
+						<TextBlock Grid.Row="0" Grid.Column="0" Text="Drive / Model:" FontSize="12" Foreground="#71717A" Margin="0,0,0,6"/>
+						<TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding InspectedHardwareVolume.DiskModel}" FontSize="12" Foreground="#E8ECEF" Margin="0,0,0,6"/>
+						<TextBlock Grid.Row="1" Grid.Column="0" Text="Hardware Serial:" FontSize="12" Foreground="#71717A" Margin="0,0,0,6"/>
+						<TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding InspectedHardwareVolume.EffectiveHardwareId}" FontSize="12" FontWeight="SemiBold" Foreground="#DFCA9B" Margin="0,0,0,6"/>
+						<TextBlock Grid.Row="2" Grid.Column="0" Text="Bus:" FontSize="12" Foreground="#71717A" Margin="0,0,0,6"/>
+						<TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding InspectedHardwareVolume.BusTypeDisplay}" FontSize="12" Foreground="#E8ECEF" Margin="0,0,0,6"/>
+						<TextBlock Grid.Row="3" Grid.Column="0" Text="Serial source:" FontSize="12" Foreground="#71717A"/>
+						<TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding InspectedHardwareVolume.SerialSourceBadgeText}" FontSize="12" FontWeight="SemiBold" Foreground="#FBBF24"/>
+					</Grid>
+					<Border IsVisible="{Binding InspectedHardwareVolume.IsReaderSerialUnreliable}" Background="#291E09" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,8">
+						<TextBlock Text="This serial belongs to the card reader and may match every card. Automatic recognition is switched off for this drive." FontSize="11.5" Foreground="#FBBF24" TextWrapping="Wrap"/>
+					</Border>
+					<Button Content="Close" Command="{Binding CloseHardwareDetailsCommand}" HorizontalAlignment="Right" Background="#DFCA9B" Foreground="Black" FontWeight="Bold" Padding="16,7" CornerRadius="5"/>
+				</StackPanel>
+			</Border>
+		</Border>
+
+		<Border IsVisible="{Binding IsImportShareOverlayOpen}" Background="#CC020508" ZIndex="1008">
+			<Border Background="#0A1118" BorderBrush="#10B981" BorderThickness="1.5" CornerRadius="10" Padding="22" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center">
+				<StackPanel Spacing="12">
+					<TextBlock Text="IMPORT SHARED PROJECT (E2E ENCRYPTED)" FontSize="14" FontWeight="Bold" Foreground="#10B981" LetterSpacing="1"/>
+					<TextBlock Text="Paste a https://dit.filmrausch-production.com/p/...#k=... link. The decryption key after # never leaves your PC." FontSize="11.5" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+					<TextBox Text="{Binding ImportShareUrlText}" PlaceholderText="https://dit.filmrausch-production.com/p/7Qm4xK2vLd9aTz#k=..." Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					<TextBox Text="{Binding ImportSharePasswordText}" PlaceholderText="Optional extra password (if protected)" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+					<CheckBox IsChecked="{Binding ImportShareKeepInSync}" Content="Keep this project in sync automatically (live encrypted delta updates)" Foreground="#E8ECEF" FontSize="12"/>
+					<TextBlock Text="Shared backup slots keep their hardware ID and are never overwritten. Higher local roll counters are never lowered." FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>
+					<StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+						<Button Content="Cancel" Command="{Binding CloseImportShareModalCommand}" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,7" CornerRadius="5"/>
+						<Button Content="Close" Command="{Binding CloseImportShareModalCommand}" Background="#10B981" Foreground="Black" FontWeight="Bold" Padding="16,7" CornerRadius="5"/>
+					</StackPanel>
+				</StackPanel>
+			</Border>
+		</Border>
+
+		<Border IsVisible="{Binding IsSlotHwidWizardOpen}" Background="#DD020508" ZIndex="1009">
+			<Border Background="#0A1118" BorderBrush="#EF4444" BorderThickness="2" CornerRadius="10" Padding="24" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center">
+				<StackPanel Spacing="12">
+					<TextBlock Text="{Binding SlotHwidWizardStep, StringFormat='CHANGE SHARED HARDWARE ID — STEP {0} OF 3'}" FontSize="14" FontWeight="Bold" Foreground="#EF4444" LetterSpacing="1"/>
+					<StackPanel IsVisible="{Binding IsSlotHwidStep1}" Spacing="10">
+						<TextBlock Text="This changes the backup slot hardware ID for EVERY device syncing this project. Usually you want 'Map locally...' instead (only affects this PC, never synced)." FontSize="12" Foreground="#E8ECEF" TextWrapping="Wrap"/>
+						<TextBlock Text="Only the project owner can do this, and only from a verified device." FontSize="11.5" Foreground="#FCA5A5"/>
+					</StackPanel>
+					<StackPanel IsVisible="{Binding IsSlotHwidStep2}" Spacing="8">
+						<TextBlock Text="What can go wrong: a different drive may already contain footage; verified offload history points to the old ID; all synced devices receive this change; skip-existing will re-copy clips." FontSize="12" Foreground="#FCA5A5" TextWrapping="Wrap"/>
+						<CheckBox IsChecked="{Binding SlotHwidWizardStep2Checked}" Content="I understand that footage can be overwritten or lost" Foreground="#E8ECEF" FontSize="12"/>
+					</StackPanel>
+					<StackPanel IsVisible="{Binding IsSlotHwidStep3}" Spacing="8">
+						<TextBox Text="{Binding SlotHwidWizardNewId}" PlaceholderText="New Hardware ID (e.g. physical disk serial)" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+						<TextBox Text="{Binding SlotHwidWizardTypedProjectName}" PlaceholderText="Type the exact project name to confirm" Background="#05080C" Foreground="White" BorderBrush="#EF4444"/>
+						<CheckBox IsChecked="{Binding SlotHwidWizardBackupChecked}" Content="I have checked the new drive and backed up its contents" Foreground="#E8ECEF" FontSize="12"/>
+					</StackPanel>
+					<StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+						<Button Content="Cancel" Command="{Binding CloseSlotHwidWizardCommand}" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,7" CornerRadius="5"/>
+						<Button Content="Back" Command="{Binding SlotHwidWizardBackCommand}" IsVisible="{Binding !IsSlotHwidStep1}" Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" Padding="12,7" CornerRadius="5"/>
+						<Button Content="Continue" Command="{Binding SlotHwidWizardAdvanceCommand}" IsVisible="{Binding !IsSlotHwidStep3}" Background="#EF4444" Foreground="White" FontWeight="Bold" Padding="14,7" CornerRadius="5"/>
+						<Button Content="{Binding SlotHwidConfirmButtonText}" Command="{Binding ConfirmSlotHwidChangeCommand}" IsVisible="{Binding IsSlotHwidStep3}" IsEnabled="{Binding CanConfirmSlotHwidChange}" Background="#EF4444" Foreground="White" FontWeight="Bold" Padding="16,7" CornerRadius="5"/>
+					</StackPanel>
 				</StackPanel>
 			</Border>
 		</Border>

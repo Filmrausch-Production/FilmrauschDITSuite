@@ -4,18 +4,23 @@ using System.IO;
 using System.IO.Hashing;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
 using FilmrauschDITSuite.Core.Security;
+using FilmrauschDITSuite.Core.Sharing;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
 using FilmrauschDITSuite.IO.Cloud;
+using FilmrauschDITSuite.IO.Feedback;
 using FilmrauschDITSuite.IO.Media;
 using FilmrauschDITSuite.IO.MHL;
 using FilmrauschDITSuite.IO.Offload;
 using FilmrauschDITSuite.IO.Reporting;
+using FilmrauschDITSuite.IO.Sharing;
 
 namespace FilmrauschDITSuite.TestRunner
 {
@@ -1653,6 +1658,271 @@ namespace FilmrauschDITSuite.TestRunner
                     }
 
                     Console.WriteLine("      -> PASS: Mid-sync baseline preservation & post-sync Watchdog cooldown move detection verified!");
+                }
+
+                // =========================================================================
+                // TEST 26: v1.2 Camera Roll Semantics (A1/C2), Strict Fake-Format->Eject Order (A3/B5),
+                //          Context Menu Exclusivity & Physical Serial / Shared Reader Detection (C9)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 26] v1.2 Camera Rolls, Post-Offload Fake-Format->Eject Order & Hardware Serial / Reader Detection...");
+                {
+                    var knownCam = new ProjectCameraMemory { CameraName = "A_BM4KFR", LastRollLabel = "027", UsesLastCompletedRollSemantics = true, RollDigits = 3 };
+                    Assert(knownCam.ComputeNextRoll() == "028", $"Expected next roll 028, got {knownCam.ComputeNextRoll()}");
+                    var freshCam = new ProjectCameraMemory { CameraName = "DRONE", LastRollLabel = "", UsesLastCompletedRollSemantics = true, RollDigits = 3 };
+                    Assert(freshCam.ComputeNextRoll() == "001", $"Expected fresh camera roll 001, got {freshCam.ComputeNextRoll()}");
+
+                    var dummyAudit = new TransferRecord { FilesFailed = 0, MhlPaths = new List<string> { "a.mhl", "b.mhl" } };
+                    var baseOffReq = new OffloadRequest
+                    {
+                        SourcePath = @"F:\",
+                        DestinationRoots = new List<string> { @"K:\Out", @"E:\Out" },
+                        FakeFormatBeforeEject = true,
+                        AutoEjectSource = true,
+                        RequireTwoTargetsForFakeFormat = true,
+                        AllowSubfolderFakeFormat = true
+                    };
+
+                    var bothOut = PostOffloadActionCoordinator.Execute(baseOffReq, dummyAudit, true, true,
+                        _ => (true, "Formatted"), _ => (true, "Ejected"));
+                    Assert(bothOut.FakeFormatSucceeded && bothOut.EjectSucceeded &&
+                           bothOut.ExecutionOrder.SequenceEqual(new[] { "FakeFormat", "AutoEject" }),
+                        "Expected strict FakeFormat -> AutoEject order!");
+
+                    bool ejectCalledOnFail = false;
+                    var failOut = PostOffloadActionCoordinator.Execute(baseOffReq, dummyAudit, true, true,
+                        _ => (false, "UAC cancelled"), _ => { ejectCalledOnFail = true; return (true, "Ejected"); });
+                    Assert(!failOut.FakeFormatSucceeded && !ejectCalledOnFail && failOut.EjectBlocked,
+                        "Auto-Eject ran even though Fake-Format failed!");
+
+                    var oneTargetReq = new OffloadRequest
+                    {
+                        SourcePath = @"F:\",
+                        DestinationRoots = new List<string> { @"K:\Out" },
+                        FakeFormatBeforeEject = true,
+                        AutoEjectSource = true,
+                        RequireTwoTargetsForFakeFormat = true
+                    };
+                    var oneTargetAudit = new TransferRecord { FilesFailed = 0, MhlPaths = new List<string> { "a.mhl" } };
+                    var blockedOut = PostOffloadActionCoordinator.Execute(oneTargetReq, oneTargetAudit, true, true,
+                        _ => (true, "ok"), _ => (true, "ok"));
+                    Assert(blockedOut.FakeFormatBlocked && !string.IsNullOrWhiteSpace(blockedOut.FakeFormatBlockReason) &&
+                           blockedOut.EjectBlocked && blockedOut.Messages.Count >= 2,
+                        "Blocked Fake-Format must report explicit reason and prevent Eject!");
+
+                    baseOffReq.AutoEjectSource = false;
+                    var ffOnly = PostOffloadActionCoordinator.Execute(baseOffReq, dummyAudit, true, true, _ => (true, "ok"), _ => (true, "ok"));
+                    Assert(ffOnly.ExecutionOrder.SequenceEqual(new[] { "FakeFormat" }), "Fake-Format alone failed");
+
+                    baseOffReq.FakeFormatBeforeEject = false;
+                    baseOffReq.AutoEjectSource = true;
+                    var ejOnly = PostOffloadActionCoordinator.Execute(baseOffReq, dummyAudit, true, true, _ => (true, "ok"), _ => (true, "ok"));
+                    Assert(ejOnly.ExecutionOrder.SequenceEqual(new[] { "AutoEject" }), "Auto-Eject alone failed");
+
+                    var normalCard = new VolumeEntity { Serial = "ABCD1234", IsEjectable = true, IsVirtualDrive = false, RoleTag = "CAMERA CARD" };
+                    Assert(normalCard.ShowFakeFormatMenuItem && !normalCard.ShowRestoreFakeFormatMenuItem, "Normal card showed wrong fake-format items!");
+                    var fakeCard = new VolumeEntity { Serial = "FAKE-FORMATTED", IsEjectable = true, IsVirtualDrive = false, RoleTag = "FAKE-FORMATTED" };
+                    Assert(!fakeCard.ShowFakeFormatMenuItem && fakeCard.ShowRestoreFakeFormatMenuItem, "Fake-formatted card showed wrong fake-format items!");
+
+                    var reformattedCard = new VolumeEntity
+                    {
+                        Serial = "NEWVOL99",
+                        PhysicalDiskSerial = "HW_CARD_322B16F4",
+                        LastKnownLetter = @"G:\",
+                        IsEjectable = true
+                    };
+                    string remapped26 = VolumeManager.RemapPathRoot(@"F:\Clips", "HW_CARD_322B16F4", new[] { reformattedCard });
+                    Assert(remapped26.StartsWith(@"G:\", StringComparison.OrdinalIgnoreCase), $"Reformatted card was not matched by hardware serial: {remapped26}");
+
+                    reformattedCard.ObservedVolumeSignatures.Add(VolumeManager.BuildCardSignature("VOL_A", 128L * 1024 * 1024 * 1024));
+                    bool distinctCard = VolumeManager.IsDistinctCardSignature(reformattedCard, "VOL_B", 256L * 1024 * 1024 * 1024);
+                    Assert(distinctCard, "Shared card reader with different capacity card was not detected!");
+                    reformattedCard.IsReaderSerialUnreliable = true;
+                    Assert(!reformattedCard.CanAutoRecognize, "Unreliable card reader must disable auto-recognition!");
+
+                    Console.WriteLine("      -> PASS: Camera roll rules, strict Fake-Format->Eject order, menu exclusivity & hardware-serial/reader guards verified!");
+                }
+
+                // =========================================================================
+                // TEST 27: v1.2 Offload Engine (B1 At-End-Of-Transfer Verify, B2 Per-Dest Skip & Conflict
+                //          Resolver KeepBothRenameExisting, B3 Hidden File Ignore, C10 Renamer Placeholders)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 27] v1.2 Offload Engine (End-of-Transfer Verify, Per-Dest Skip/Conflicts, Hidden Ignore, Renamer Placeholders)...");
+                {
+                    string p27Card = Path.Combine(testRoot, "P27_Card");
+                    string p27DestA = Path.Combine(testRoot, "P27_DestA");
+                    string p27DestB = Path.Combine(testRoot, "P27_DestB");
+                    Directory.CreateDirectory(p27Card);
+                    Directory.CreateDirectory(p27DestA);
+                    Directory.CreateDirectory(p27DestB);
+
+                    string clip1 = Path.Combine(p27Card, "A001C001.mov");
+                    string clip2 = Path.Combine(p27Card, "A001C002.mov");
+                    WriteRandomFile(clip1, 64 * 1024);
+                    WriteRandomFile(clip2, 64 * 1024);
+                    File.WriteAllText(Path.Combine(p27Card, ".DS_Store"), "mac");
+                    File.WriteAllText(Path.Combine(p27Card, "Thumbs.db"), "win");
+                    File.WriteAllText(Path.Combine(p27Card, "._A001C001.mov"), "appledouble");
+
+                    string subFolder = Path.Combine("TestProd", "Day01", "CamA_001");
+                    Directory.CreateDirectory(Path.Combine(p27DestA, subFolder));
+                    File.Copy(clip1, Path.Combine(p27DestA, subFolder, "A001C001.mov"));
+                    File.SetLastWriteTimeUtc(Path.Combine(p27DestA, subFolder, "A001C001.mov"), File.GetLastWriteTimeUtc(clip1));
+                    File.WriteAllBytes(Path.Combine(p27DestA, subFolder, "A001C002.mov"), new byte[1024]);
+
+                    var offloadEng27 = new SimultaneousOffloadEngine();
+                    var req27 = new OffloadRequest
+                    {
+                        SourcePath = p27Card,
+                        DestinationRoots = new List<string> { p27DestA, p27DestB },
+                        FolderTokenTemplate = "{Project}/Day{ShootDay}/{Cam}_{Roll}",
+                        ProjectName = "TestProd",
+                        ShootDayNumber = 1,
+                        CameraLabel = "CamA",
+                        RollLabel = "001",
+                        VerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)",
+                        VerificationTiming = OffloadVerificationTiming.AtEndOfTransfer,
+                        SkipExistingVerified = true,
+                        IgnoreHiddenFiles = true
+                    };
+
+                    var pf27 = offloadEng27.RunPreFlight(req27);
+                    Assert(pf27.CanProceed && pf27.SourceFileCount == 2 && pf27.HiddenIgnoredCount == 3,
+                        $"Expected 2 clips & 3 hidden ignored, got files={pf27.SourceFileCount}, hidden={pf27.HiddenIgnoredCount}");
+                    Assert(pf27.Destinations[0].AlreadyBackedUpCount == 1 && pf27.Destinations[0].ConflictCount == 1,
+                        "DestA should have 1 skipped + 1 conflict");
+                    Assert(pf27.Destinations[1].NewFileCount == 2 && pf27.Destinations[1].ConflictCount == 0,
+                        "DestB should have 2 new + 0 conflicts");
+
+                    req27.PerFileConflictDecisions["A001C002.mov"] = OffloadConflictAction.KeepBothRenameExisting;
+                    var seenCopiedNotVerified = false;
+                    var prog27 = new Progress<JobProgress>(p =>
+                    {
+                        if (p.CurrentAction.Contains("Copied, not verified", StringComparison.OrdinalIgnoreCase))
+                            seenCopiedNotVerified = true;
+                    });
+                    var audit27 = new TransferRecord();
+                    bool ok27 = await offloadEng27.ExecuteOffloadAsync(req27, prog27, auditRecord: audit27);
+                    await Task.Delay(50);
+
+                    Assert(ok27 && audit27.Status == "Completed" && seenCopiedNotVerified,
+                        $"AtEndOfTransfer offload failed or skipped 'Copied, not verified' phase (status={audit27.Status}, seenPhase={seenCopiedNotVerified})");
+                    Assert(File.Exists(Path.Combine(p27DestA, subFolder, "A001C002_prev1.mov")) &&
+                           new FileInfo(Path.Combine(p27DestA, subFolder, "A001C002_prev1.mov")).Length == 1024,
+                        "KeepBothRenameExisting did not preserve old conflicting file as _prev1!");
+                    Assert(new FileInfo(Path.Combine(p27DestA, subFolder, "A001C002.mov")).Length == 64 * 1024 &&
+                           File.Exists(Path.Combine(p27DestB, subFolder, "A001C001.mov")) &&
+                           File.Exists(Path.Combine(p27DestB, subFolder, "A001C002.mov")),
+                        "Per-destination offload did not populate both targets cleanly!");
+                    Assert(!File.Exists(Path.Combine(p27DestB, subFolder, ".DS_Store")) &&
+                           !File.Exists(Path.Combine(p27DestB, subFolder, "Thumbs.db")),
+                        "Hidden/system files leaked into destination!");
+
+                    var renameRule = new RegexRenameRule
+                    {
+                        Pattern = @"^A001(C\d{3})$",
+                        Replacement = @"{Cam}_{Roll}_\{$1}_{nnn1}",
+                        UseRegex = true,
+                        IsEnabled = true
+                    };
+                    string renamed27 = RegexRenameEngine.ApplyToRelativePath("A001C014.braw", new[] { renameRule }, folderCounter: 0, tokenContext: req27);
+                    Assert(renamed27 == "CamA_001_{C014}_001.braw", $"C10 renamer placeholder/regex mismatch: {renamed27}");
+
+                    Console.WriteLine("      -> PASS: AtEndOfTransfer verification, per-dest skip, KeepBothRenameExisting, hidden ignore & C10 renamer verified!");
+                }
+
+                // =========================================================================
+                // TEST 28: v1.2 Protected Slots (D7), E2E Project Sharing, Ed25519 Signing,
+                //          Delta Merge/Conflicts, Concurrent Pipeline & Anonymous Feedback (C11, D1-D7, E8)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 28] v1.2 Protected Slots, E2E Share Crypto/Ed25519, Delta Merge, Concurrent Pipeline & Anonymous Feedback...");
+                {
+                    var proj28 = new DitProject
+                    {
+                        ProjectId = "proj-28",
+                        Name = "FeldbergFilm",
+                        OffloadVerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)",
+                        OffloadVerifyTiming = OffloadVerificationTiming.AtEndOfTransfer,
+                        CustomLogoPath = @"C:\Users\SecretUser\logo.png",
+                        BackupSlots = new List<ProjectBackupSlot>
+                        {
+                            new() { SlotId = "slot1", SlotIndex = 1, Label = "Shuttle-SSD", HardwareId = "HW_9C41", RelativeFolderPath = @"\FOOTAGE" }
+                        },
+                        CameraMemories = new List<ProjectCameraMemory>
+                        {
+                            new() { CameraName = "B_FX3", LastRollLabel = "013", UsesLastCompletedRollSemantics = true, KnownCardSerials = new List<string> { "PRIVATE_CARD_99" } }
+                        }
+                    };
+
+                    var sharedPayload = ProjectDeltaEngine.ExtractSharedPayload(proj28, includeOwnCardSerials: false);
+                    string payloadJson = JsonSerializer.Serialize(sharedPayload);
+                    Assert(!payloadJson.Contains("SecretUser") && !payloadJson.Contains("PRIVATE_CARD_99"),
+                        "Never-shared fields leaked into SharedProjectPayload!");
+
+                    var incomingTampered = ProjectDeltaEngine.ExtractSharedPayload(proj28, includeOwnCardSerials: false);
+                    incomingTampered.BackupSlots[0].HardwareId = "HW_ATTACKER";
+                    incomingTampered.Cameras[0].LastRollLabel = "005";
+                    ProjectDeltaEngine.ApplySharedPayloadToProject(proj28, incomingTampered, allowConfirmedSlotHwidUpdate: false);
+                    Assert(proj28.BackupSlots[0].HardwareId == "HW_9C41", "Import overwrote a locked slot HardwareId!");
+                    Assert(proj28.CameraMemories[0].LastRollLabel == "013", "Import lowered a higher local roll counter!");
+
+                    Assert(!ProjectDeltaEngine.ChangeSlotHardwareId(proj28, "slot1", "HW_NEW", "New", "dev2", isOwnerDevice: false, hasRunningOrQueuedOffload: false).Success,
+                        "Non-owner was allowed to change slot HardwareId!");
+                    Assert(!ProjectDeltaEngine.ChangeSlotHardwareId(proj28, "slot1", "HW_NEW", "New", "dev1", isOwnerDevice: true, hasRunningOrQueuedOffload: true).Success,
+                        "Slot HardwareId change was allowed during active offload!");
+                    Assert(ProjectDeltaEngine.ChangeSlotHardwareId(proj28, "slot1", "HW_77A2", "Offsite-HDD", "dev1", isOwnerDevice: true, hasRunningOrQueuedOffload: false).Success &&
+                           proj28.BackupSlots[0].HardwareId == "HW_77A2",
+                        "Owner slot HardwareId change failed!");
+                    Assert(ProjectDeltaEngine.RestorePreviousSlotHardwareId(proj28, "slot1", "dev1", isOwnerDevice: true, hasRunningOrQueuedOffload: false).Success &&
+                           proj28.BackupSlots[0].HardwareId == "HW_9C41",
+                        "Owner slot HardwareId restore from history failed!");
+
+                    var ownerId = ProjectShareCrypto.CreateNewDeviceIdentity();
+                    Assert(ownerId.DeviceAlias.StartsWith("Device "), "Default device alias must be anonymous!");
+                    byte[] linkKey = ProjectShareCrypto.GenerateRandomProjectKey();
+                    string shareUrl = ProjectShareCrypto.BuildShareUrl("https://dit.filmrausch-production.com", "7Qm4xK2vLd9aTz", linkKey);
+                    Assert(ProjectShareCrypto.TryParseShareUrl(shareUrl, out _, out string parsedSid, out byte[] parsedKey) &&
+                           parsedSid == "7Qm4xK2vLd9aTz" && parsedKey.SequenceEqual(linkKey),
+                        "Share URL #k= fragment round-trip failed!");
+
+                    var encEnv = ProjectShareCrypto.EncryptEnvelope(Encoding.UTF8.GetBytes(payloadJson), linkKey, parsedSid, version: 1, keyEpoch: 1);
+                    Assert(!encEnv.Ciphertext.Contains("FeldbergFilm") && !encEnv.Ciphertext.Contains("HW_9C41"),
+                        "Ciphertext leaked plaintext project data!");
+                    string decJson = Encoding.UTF8.GetString(ProjectShareCrypto.DecryptEnvelope(encEnv, linkKey, parsedSid, version: 1));
+                    Assert(decJson == payloadJson, "AES-256-GCM round-trip mismatch!");
+
+                    byte[] reqBody = Encoding.UTF8.GetBytes("{\"op\":\"test\"}");
+                    var hdrs = ProjectShareCrypto.BuildSignedHeaders(ownerId, "POST", "/api/v1/shares/test/ops", reqBody);
+                    Assert(ProjectShareCrypto.VerifySignedHeaders(ownerId.PublicKeyBase64Url, "POST", "/api/v1/shares/test/ops", reqBody, hdrs),
+                        "Valid Ed25519 signature failed verification!");
+                    Assert(!ProjectShareCrypto.VerifySignedHeaders(ownerId.PublicKeyBase64Url, "POST", "/api/v1/shares/test/ops", Encoding.UTF8.GetBytes("{\"op\":\"tampered\"}"), hdrs),
+                        "Tampered body passed Ed25519 signature check!");
+
+                    var baseS = ProjectDeltaEngine.ExtractSharedPayload(proj28);
+                    var localS = ProjectDeltaEngine.ExtractSharedPayload(proj28);
+                    var remoteS = ProjectDeltaEngine.ExtractSharedPayload(proj28);
+                    localS.OffloadVerifyTiming = OffloadVerificationTiming.AfterEachClip;
+                    remoteS.OffloadVerifyTiming = OffloadVerificationTiming.AtEndOfTransfer;
+                    remoteS.OffloadFolderTemplate = "{Project}/{Cam}_{Roll}";
+                    remoteS.Cameras[0].LastRollLabel = "019";
+                    localS.Name = "LocalRename";
+                    remoteS.Name = "RemoteRename";
+                    var mergeRes = ProjectDeltaEngine.MergeThreeWay(baseS, localS, remoteS);
+                    Assert(mergeRes.HasConflicts && mergeRes.Conflicts.Any(c => c.FieldKey == "Name"), "Dual-edit conflict was not detected!");
+                    Assert(mergeRes.MergedPayload.OffloadFolderTemplate == "{Project}/{Cam}_{Roll}", "Single-sided remote change did not merge!");
+                    Assert(mergeRes.MergedPayload.Cameras[0].LastRollLabel == "019", "Higher remote roll counter did not win!");
+
+                    var pm28 = new PipelineManager();
+                    pm28.Enqueue(new SyncJob { Name = "Offload Card A", OffloadRequest = new OffloadRequest { SourcePath = @"F:\", DestinationRoots = new List<string> { @"K:\Out" } } });
+                    pm28.Enqueue(new SyncJob { Name = "Sync Profile B", MultiPeerProfile = new SyncProfile { SyncID = "prof-b", PeerFolders = new List<string> { @"D:\A", @"E:\B" } } });
+                    var job28A = pm28.TryDequeueNextConcurrentJob(4);
+                    var job28B = pm28.TryDequeueNextConcurrentJob(4);
+                    Assert(job28A != null && job28B != null && pm28.ActiveJobs.Count == 2, "Concurrent multi-job dequeue failed!");
+
+                    string sanitizedLog = AnonymousFeedbackClient.SanitizeLogText(@"Error reading C:\Users\Shiva\Desktop\clip.mov from 192.168.1.42");
+                    Assert(!sanitizedLog.Contains("Shiva") && !sanitizedLog.Contains("192.168.1.42"),
+                        $"Feedback log sanitization leaked PII: {sanitizedLog}");
+
+                    Console.WriteLine("      -> PASS: Protected slots, E2E AES-256-GCM + Ed25519 signing, 3-way delta merge, concurrent pipeline & anonymous feedback verified!");
                 }
 
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");

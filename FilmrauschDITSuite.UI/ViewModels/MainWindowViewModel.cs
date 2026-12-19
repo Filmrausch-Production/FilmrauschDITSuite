@@ -1745,6 +1745,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             HasProjectVolumes = ProjectVolumes.Count > 0;
             OtherVolumesHeader = HasProjectVolumes ? "OTHER MOUNTED DRIVES" : "MOUNTED DRIVES";
+            PartitionHardwareBayVolumes();
+            OnPropertyChanged(nameof(HeaderTargetsStatusText));
+            OnPropertyChanged(nameof(HeaderTargetsStatusColor));
         }
 
         public void SetVolumeTapeColor(VolumeEntity? volume, string hexColor)
@@ -4016,6 +4019,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 CameraModel = OffloadCameraModel?.Trim() ?? string.Empty,
                 RollLabel = string.IsNullOrWhiteSpace(OffloadRollLabel) ? "001" : OffloadRollLabel.Trim(),
                 VerificationMode = OffloadVerificationMode,
+                VerificationTiming = OffloadVerificationTiming,
+                IgnoreHiddenFiles = OffloadIgnoreHiddenFiles,
+                HiddenIgnorePatterns = ActiveProject?.OffloadHiddenIgnorePatterns?.ToList() ?? OffloadHiddenFileDefaults.CreateDefaultList(),
                 AutoEjectSource = OffloadAutoEjectSource,
                 // Safety gate: never Parashoot Fake-Format a camera card if only a subset of files was selected!
                 FakeFormatBeforeEject = OffloadFakeFormatBeforeEject && !isPartialSelection,

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FilmrauschDITSuite.IO.Feedback;
 using FilmrauschDITSuite.UI.Services;
 
 namespace FilmrauschDITSuite.UI.ViewModels
@@ -93,24 +94,27 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OpenExternalUrl(url);
         }
 
-        // --- IN-APP FEEDBACK & BUG REPORT OVERLAY (BETA / DEVELOPMENT) ---
+        // --- ANONYMOUS IN-APP FEEDBACK OVERLAY (Spec C11 / Board 11) ---
         [ObservableProperty] private bool _isFeedbackOverlayOpen = false;
-        [ObservableProperty] private string _selectedFeedbackCategory = "Bug Report";
-        public string[] FeedbackCategories { get; } =
-        {
-            "Bug Report",
-            "Feature Request",
-            "UI / UX Feedback",
-            "General Feedback"
-        };
+        [ObservableProperty] private string _selectedFeedbackCategory = "Bug";
+        public string[] FeedbackCategories { get; } = { "Bug", "Feature request", "Other" };
 
         [ObservableProperty] private string _feedbackTitle = string.Empty;
         [ObservableProperty] private string _feedbackDescription = string.Empty;
+        [ObservableProperty] private string _feedbackContact = string.Empty;
         [ObservableProperty] private bool _feedbackIncludeDiagnostics = true;
+        [ObservableProperty] private bool _isSendingFeedback = false;
+        [ObservableProperty] private bool _feedbackSendFailed = false;
         [ObservableProperty] private string _feedbackValidationError = string.Empty;
         [ObservableProperty] private bool _hasFeedbackValidationError = false;
         [ObservableProperty] private string _feedbackStatusBanner = string.Empty;
         [ObservableProperty] private bool _hasFeedbackStatusBanner = false;
+        [ObservableProperty] private string _feedbackExactPreview = string.Empty;
+
+        partial void OnSelectedFeedbackCategoryChanged(string value) => RefreshFeedbackExactPreview();
+        partial void OnFeedbackDescriptionChanged(string value) => RefreshFeedbackExactPreview();
+        partial void OnFeedbackContactChanged(string value) => RefreshFeedbackExactPreview();
+        partial void OnFeedbackIncludeDiagnosticsChanged(bool value) => RefreshFeedbackExactPreview();
 
         [RelayCommand]
         private void OpenFeedbackOverlay()
@@ -119,6 +123,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             HasFeedbackValidationError = false;
             FeedbackStatusBanner = string.Empty;
             HasFeedbackStatusBanner = false;
+            FeedbackSendFailed = false;
+            RefreshFeedbackExactPreview();
             IsFeedbackOverlayOpen = true;
         }
 
@@ -128,93 +134,89 @@ namespace FilmrauschDITSuite.UI.ViewModels
             IsFeedbackOverlayOpen = false;
         }
 
+        private AnonymousFeedbackPayload BuildAnonymousFeedbackPayload()
+        {
+            string cat = SelectedFeedbackCategory switch
+            {
+                "Feature request" => "feature",
+                "Other" => "other",
+                _ => "bug"
+            };
+
+            return new AnonymousFeedbackPayload
+            {
+                Category = cat,
+                Message = FeedbackDescription?.Trim() ?? string.Empty,
+                Contact = FeedbackContact?.Trim() ?? string.Empty,
+                TechnicalInfo = FeedbackIncludeDiagnostics
+                    ? new AnonymousFeedbackTechnicalInfo
+                    {
+                        AppVersion = AppVersionDisplay,
+                        OsVersion = RuntimeInformation.OSDescription,
+                        LogTail = AnonymousFeedbackClient.SanitizeLogText(
+                            $"ActiveTab={GetActiveTabName()} | Decoders={ProxyFfmpegBadge}/{ProxyGpuBadge}/{ProxyBrawBadge} | Status={GlobalStatusMessage}")
+                    }
+                    : null
+            };
+        }
+
+        private void RefreshFeedbackExactPreview()
+        {
+            FeedbackExactPreview = AnonymousFeedbackClient.FormatExactPreview(BuildAnonymousFeedbackPayload());
+        }
+
         public bool TryBuildFeedbackPayload(out string subject, out string body, out string githubLabel)
         {
-            if (string.IsNullOrWhiteSpace(FeedbackTitle) || string.IsNullOrWhiteSpace(FeedbackDescription))
+            var payload = BuildAnonymousFeedbackPayload();
+            subject = $"[{SelectedFeedbackCategory}] Feedback";
+            githubLabel = payload.Category;
+            body = AnonymousFeedbackClient.FormatExactPreview(payload) + "\n\n" + payload.Message;
+            return !string.IsNullOrWhiteSpace(payload.Message);
+        }
+
+        [RelayCommand]
+        private async Task SubmitAnonymousFeedbackAsync()
+        {
+            if (IsSendingFeedback) return;
+            var payload = BuildAnonymousFeedbackPayload();
+            if (string.IsNullOrWhiteSpace(payload.Message) || payload.Message.Length < 5)
             {
-                FeedbackValidationError = "Please enter both a short title and a description before submitting.";
+                FeedbackValidationError = "Please enter a message (at least 5 characters).";
                 HasFeedbackValidationError = true;
-                subject = string.Empty;
-                body = string.Empty;
-                githubLabel = string.Empty;
-                return false;
+                return;
             }
 
             HasFeedbackValidationError = false;
             FeedbackValidationError = string.Empty;
+            HasFeedbackStatusBanner = false;
+            FeedbackSendFailed = false;
+            IsSendingFeedback = true;
 
-            string category = string.IsNullOrWhiteSpace(SelectedFeedbackCategory) ? "General Feedback" : SelectedFeedbackCategory;
-            subject = $"[{category}] {FeedbackTitle.Trim()}";
-            githubLabel = category switch
+            try
             {
-                "Bug Report" => "bug",
-                "Feature Request" => "enhancement",
-                _ => "feedback"
-            };
-
-            var sb = new StringBuilder();
-            sb.AppendLine($"### Category: {category}");
-            sb.AppendLine();
-            sb.AppendLine(FeedbackDescription.Trim());
-
-            if (FeedbackIncludeDiagnostics)
-            {
-                sb.AppendLine();
-                sb.AppendLine("---");
-                sb.AppendLine("### System & App Diagnostics");
-                sb.AppendLine($"- **App Version:** {AppVersionDisplay}");
-                sb.AppendLine($"- **Install Mode:** {(_updateService.IsInstalledViaVelopack ? "Velopack Installed" : "Preview / Portable")}");
-                sb.AppendLine($"- **OS:** {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
-                sb.AppendLine($"- **.NET Runtime:** {RuntimeInformation.FrameworkDescription}");
-                sb.AppendLine($"- **Decoders:** {ProxyFfmpegBadge} | {ProxyGpuBadge} | {ProxyBrawBadge}");
-                sb.AppendLine($"- **Active Tab:** {GetActiveTabName()}");
-                sb.AppendLine($"- **Timestamp (UTC):** {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
+                using var client = new AnonymousFeedbackClient();
+                var res = await client.SendAsync(payload);
+                if (res.Success)
+                {
+                    FeedbackStatusBanner = res.Message;
+                    HasFeedbackStatusBanner = true;
+                    FeedbackDescription = string.Empty;
+                    FeedbackContact = string.Empty;
+                    RefreshFeedbackExactPreview();
+                    ShowGlobalStatus("Anonymous feedback sent to dit.filmrausch-production.com.");
+                }
+                else
+                {
+                    // Spec C11: Keep text intact, show Retry and Copy to clipboard!
+                    FeedbackSendFailed = true;
+                    FeedbackValidationError = res.Message;
+                    HasFeedbackValidationError = true;
+                }
             }
-
-            body = sb.ToString();
-            SaveLocalFeedbackBackup(subject, body);
-            return true;
-        }
-
-        [RelayCommand]
-        private void SubmitFeedbackGitHub()
-        {
-            if (!TryBuildFeedbackPayload(out string subject, out string body, out string label))
-                return;
-
-            string safeBody = body.Length > 3500
-                ? body.Substring(0, 3500) + "\n\n[Truncated to fit URL limit — full report saved in AppData\\Feedback]"
-                : body;
-
-            string url = $"{UpdateService.ReleasesRepoUrl}/issues/new" +
-                         $"?title={Uri.EscapeDataString(subject)}" +
-                         $"&body={Uri.EscapeDataString(safeBody)}" +
-                         $"&labels={Uri.EscapeDataString(label)}";
-
-            OpenExternalUrl(url);
-            FeedbackStatusBanner = "Opened pre-filled GitHub Issue in your browser (and saved a local backup in AppData\\Feedback).";
-            HasFeedbackStatusBanner = true;
-            ShowGlobalStatus("Opened GitHub Feedback Issue in your browser.");
-        }
-
-        [RelayCommand]
-        private void SubmitFeedbackEmail()
-        {
-            if (!TryBuildFeedbackPayload(out string subject, out string body, out _))
-                return;
-
-            string safeBody = body.Length > 1500
-                ? body.Substring(0, 1500) + "\n\n[Truncated to fit mailto limit — full report saved in AppData\\Feedback]"
-                : body;
-
-            string mailto = $"mailto:{FeedbackEmailAddress}" +
-                            $"?subject={Uri.EscapeDataString($"Filmrausch DIT Suite {subject}")}" +
-                            $"&body={Uri.EscapeDataString(safeBody)}";
-
-            OpenExternalUrl(mailto);
-            FeedbackStatusBanner = $"Opened your email client addressed to {FeedbackEmailAddress} (and saved a local backup).";
-            HasFeedbackStatusBanner = true;
-            ShowGlobalStatus("Opened email client with your feedback report.");
+            finally
+            {
+                IsSendingFeedback = false;
+            }
         }
 
         public void NotifyFeedbackCopiedToClipboard()
