@@ -64,7 +64,7 @@ namespace FilmrauschDITSuite.Hardware
             int x, int y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
 
         [DllImport("user32.dll")]
-        private static extern bool GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+        private static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
 
         [DllImport("user32.dll")]
         private static extern bool TranslateMessage(ref MSG lpMsg);
@@ -96,17 +96,19 @@ namespace FilmrauschDITSuite.Hardware
 
                 RegisterClassEx(ref wndClass);
 
-                CreateWindowEx(
+                IntPtr hwnd = CreateWindowEx(
                     0,
                     "FilmrauschVolumeWatcherClass",
                     "VolumeWatcher",
-                    0, 0, 0, 0, 0,
-                    IntPtr.Zero,
+                    0,
+                    0, 0, 0, 0,
+                    new IntPtr(-3), // HWND_MESSAGE (message-only window)
                     IntPtr.Zero,
                     wndClass.hInstance,
                     IntPtr.Zero);
+                if (hwnd == IntPtr.Zero) return;
 
-                while (GetMessage(out MSG msg, IntPtr.Zero, 0, 0))
+                while (GetMessage(out MSG msg, IntPtr.Zero, 0, 0) > 0)
                 {
                     TranslateMessage(ref msg);
                     DispatchMessage(ref msg);
@@ -121,14 +123,20 @@ namespace FilmrauschDITSuite.Hardware
 
         private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
         {
-            if (msg == 0x0219)
+            try
             {
-                long eventType = wParam.ToInt64();
-                if (eventType == 0x8000 || eventType == 0x8004)
+                if (msg == 0x0219)
                 {
-                    DrivesChanged?.Invoke();
+                    long eventType = wParam.ToInt64();
+                    if (eventType == 0x8000 || eventType == 0x8004)
+                    {
+                        var handler = DrivesChanged;
+                        if (handler != null)
+                            ThreadPool.QueueUserWorkItem(_ => { try { handler.Invoke(); } catch { } });
+                    }
                 }
             }
+            catch { }
             return DefWindowProc(hWnd, msg, wParam, lParam);
         }
 
@@ -390,7 +398,7 @@ namespace FilmrauschDITSuite.Hardware
                     if (di.IsReady)
                     {
                         InspectDriveIdentity(di, out string liveId, out _, out _);
-                        if (!string.IsNullOrWhiteSpace(liveId) && liveId != "UNKNOWN")
+                        if (!string.IsNullOrWhiteSpace(liveId) && liveId != "UNKNOWN" && liveId != "00000000")
                             return liveId;
                     }
                 }
@@ -402,7 +410,8 @@ namespace FilmrauschDITSuite.Hardware
                     var match = _savedDatabase.FirstOrDefault(db =>
                         string.Equals(db.LastKnownLetter, root, StringComparison.OrdinalIgnoreCase) &&
                         !string.IsNullOrWhiteSpace(db.Serial) &&
-                        db.Serial != "UNKNOWN");
+                        db.Serial != "UNKNOWN" &&
+                        db.Serial != "00000000");
                     if (match != null) return match.Serial;
                 }
             }
@@ -421,7 +430,8 @@ namespace FilmrauschDITSuite.Hardware
         {
             if (string.IsNullOrWhiteSpace(savedPath) ||
                 string.IsNullOrWhiteSpace(savedSerial) ||
-                string.Equals(savedSerial, "UNKNOWN", StringComparison.OrdinalIgnoreCase))
+                string.Equals(savedSerial, "UNKNOWN", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(savedSerial, "00000000", StringComparison.OrdinalIgnoreCase))
             {
                 return savedPath;
             }

@@ -894,8 +894,7 @@ namespace FilmrauschDITSuite.UI.Views
             if (DataContext is MainWindowViewModel vm &&
                 sender is MenuItem { DataContext: VolumeFolderNode node })
             {
-                vm.OffloadSourcePath = node.FullPath;
-                vm.RunOffloadPreFlightCommand.Execute(null);
+                vm.SetOffloadSourcePath(node.FullPath);
                 vm.NavigateToCommand.Execute("Offload");
             }
         }

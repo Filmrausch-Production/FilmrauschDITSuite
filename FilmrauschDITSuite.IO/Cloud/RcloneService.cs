@@ -9,6 +9,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FilmrauschDITSuite.Core.Models;
+using FilmrauschDITSuite.Core.Security;
+using FilmrauschDITSuite.IO.Media;
 
 namespace FilmrauschDITSuite.IO.Cloud
 {
@@ -24,6 +26,8 @@ namespace FilmrauschDITSuite.IO.Cloud
     /// </summary>
     public sealed class RcloneService
     {
+        private static readonly Regex ValidRemoteNameRegex = new(@"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", RegexOptions.Compiled);
+        private readonly string _dataDir;
         private string? _rclonePath;
         private Process? _activeOAuthProcess;
         private readonly object _oauthLock = new();
@@ -50,10 +54,76 @@ namespace FilmrauschDITSuite.IO.Cloud
         public RcloneService()
         {
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string dir = Path.Combine(localAppData, "FilmrauschDITSuite");
-            Directory.CreateDirectory(dir);
-            ConfigPath = Path.Combine(dir, "rclone.conf");
+            _dataDir = Path.Combine(localAppData, "FilmrauschDITSuite");
+            Directory.CreateDirectory(_dataDir);
+            ConfigPath = Path.Combine(_dataDir, "rclone.conf");
             _rclonePath = LocateRclone();
+        }
+
+        public static bool IsValidRemoteName(string? name)
+            => !string.IsNullOrWhiteSpace(name) && ValidRemoteNameRegex.IsMatch(name.Trim().TrimEnd(':'));
+
+        private ProcessStartInfo CreateRclonePsi()
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = _rclonePath!,
+                WorkingDirectory = Path.GetTempPath(),
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            EnsureConfigEncryptedIfPlaintext();
+            string configPass = DpapiSecretProtector.GetOrCreateRcloneConfigPassphrase(_dataDir);
+            psi.Environment["RCLONE_CONFIG_PASS"] = configPass;
+            return psi;
+        }
+
+        /// <summary>
+        /// Automatically encrypts any pre-existing plaintext rclone.conf into RCLONE_CONFIG_PASS format
+        /// using rclone's built-in config encryption so OAuth refresh tokens never sit in plaintext on disk!
+        /// </summary>
+        public void EnsureConfigEncryptedIfPlaintext()
+        {
+            if (!IsAvailable || !File.Exists(ConfigPath)) return;
+
+            try
+            {
+                string head = File.ReadLines(ConfigPath).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? string.Empty;
+                if (head.Contains("RCLONE_ENCRYPT_V0", StringComparison.Ordinal))
+                    return; // Already encrypted!
+
+                string configPass = DpapiSecretProtector.GetOrCreateRcloneConfigPassphrase(_dataDir);
+                var psi = new ProcessStartInfo
+                {
+                    FileName = _rclonePath!,
+                    WorkingDirectory = Path.GetTempPath(),
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.Environment["RCLONE_CONFIG_PASS"] = configPass;
+                psi.ArgumentList.Add("--config");
+                psi.ArgumentList.Add(ConfigPath);
+                psi.ArgumentList.Add("config");
+                psi.ArgumentList.Add("encryption");
+                psi.ArgumentList.Add("set");
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return;
+                ChildProcessJobTracker.Attach(proc);
+                var outTask = proc.StandardOutput.ReadToEndAsync();
+                var errTask = proc.StandardError.ReadToEndAsync();
+                if (!proc.WaitForExit(5000))
+                {
+                    try { proc.Kill(entireProcessTree: true); } catch { }
+                }
+                _ = outTask.Exception;
+                _ = errTask.Exception;
+            }
+            catch { }
         }
 
         public void RefreshAvailability() => _rclonePath = LocateRclone();
@@ -107,29 +177,29 @@ namespace FilmrauschDITSuite.IO.Cloud
 
             try
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = _rclonePath!,
-                    WorkingDirectory = Path.GetTempPath(),
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+                var psi = CreateRclonePsi();
                 psi.ArgumentList.Add("--config");
                 psi.ArgumentList.Add(ConfigPath);
                 psi.ArgumentList.Add("listremotes");
 
                 using var proc = Process.Start(psi);
                 if (proc == null) return remotes;
-                proc.BeginErrorReadLine();
-                string output = proc.StandardOutput.ReadToEnd();
-                proc.WaitForExit(5000);
+                ChildProcessJobTracker.Attach(proc);
+
+                var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+                var stderrTask = proc.StandardError.ReadToEndAsync();
+                if (!proc.WaitForExit(5000))
+                {
+                    try { proc.Kill(entireProcessTree: true); } catch { }
+                    return remotes;
+                }
+                _ = stderrTask.GetAwaiter().GetResult();
+                string output = stdoutTask.GetAwaiter().GetResult();
 
                 foreach (var line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     string name = line.Trim().TrimEnd(':');
-                    if (!string.IsNullOrWhiteSpace(name)) remotes.Add(name);
+                    if (IsValidRemoteName(name)) remotes.Add(name);
                 }
             }
             catch { }
@@ -142,40 +212,37 @@ namespace FilmrauschDITSuite.IO.Cloud
         /// </summary>
         public async Task<(bool Success, string Message)> RemoveRemoteAsync(string remoteName, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(remoteName))
-                return (false, "No account name specified.");
+            string cleanName = (remoteName ?? string.Empty).Trim().TrimEnd(':');
+            if (!IsValidRemoteName(cleanName))
+                return (false, "Invalid cloud account name.");
             if (!IsAvailable)
                 return (false, "rclone is not installed.");
 
             try
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = _rclonePath!,
-                    WorkingDirectory = Path.GetTempPath(),
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+                var psi = CreateRclonePsi();
                 psi.ArgumentList.Add("--config");
                 psi.ArgumentList.Add(ConfigPath);
                 psi.ArgumentList.Add("config");
                 psi.ArgumentList.Add("delete");
-                psi.ArgumentList.Add(remoteName.Trim().TrimEnd(':'));
+                psi.ArgumentList.Add(cleanName);
 
                 using var proc = Process.Start(psi);
                 if (proc == null) return (false, "Failed to start rclone.");
-                string stderr = await proc.StandardError.ReadToEndAsync(ct);
+                ChildProcessJobTracker.Attach(proc);
+                var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+                var stderrTask = proc.StandardError.ReadToEndAsync(ct);
                 await proc.WaitForExitAsync(ct);
+                _ = await stdoutTask;
+                string stderr = await stderrTask;
 
                 if (proc.ExitCode == 0)
-                    return (true, $"Signed out and removed cloud account '{remoteName}'.");
-                return (false, $"Could not remove account '{remoteName}': {stderr.Trim()}");
+                    return (true, $"Signed out and removed cloud account '{cleanName}'.");
+                return (false, $"Could not remove account '{cleanName}': {stderr.Trim()}");
             }
             catch (Exception ex)
             {
-                return (false, $"Error removing account '{remoteName}': {ex.Message}");
+                return (false, $"Error removing account '{cleanName}': {ex.Message}");
             }
         }
 
@@ -193,8 +260,9 @@ namespace FilmrauschDITSuite.IO.Cloud
             if (!IsAvailable)
                 return (false, "rclone is not installed yet. Click 'Install rclone' first.");
 
-            string safeRemote = new string((remoteName ?? "cloud").Trim().Where(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-').ToArray());
-            if (string.IsNullOrWhiteSpace(safeRemote)) safeRemote = "filmrausch_cloud";
+            string safeRemote = new string((remoteName ?? "cloud").Trim().Where(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-').ToArray()).TrimStart('-', '_');
+            if (safeRemote.Length > 64) safeRemote = safeRemote.Substring(0, 64);
+            if (!IsValidRemoteName(safeRemote)) safeRemote = "filmrausch_cloud";
 
             string rcloneType = providerKind?.ToLowerInvariant() switch
             {
@@ -214,14 +282,15 @@ namespace FilmrauschDITSuite.IO.Cloud
                     rcloneType,
                     customClientId,
                     customClientSecret,
-                    ct);
+                    saveRemoteViaRcloneAsync: SaveRemoteViaEncryptedRcloneAsync,
+                    ct: ct);
                 if (nativeRes.Success || nativeRes.Message != "NO_CLIENT_ID")
                 {
                     return (nativeRes.Success, nativeRes.Message);
                 }
             }
 
-            // Cancel/clean up any lingering previous OAuth process (including orphaned rclone auth servers from earlier runs) so localhost:53682 is free!
+            // Cancel any previous Filmrausch-spawned OAuth child process (never kill unrelated user rclone processes!)
             lock (_oauthLock)
             {
                 if (_activeOAuthProcess != null)
@@ -230,19 +299,10 @@ namespace FilmrauschDITSuite.IO.Cloud
                     _activeOAuthProcess = null;
                 }
             }
-            CleanupStaleRcloneOAuthProcesses();
 
             try
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = _rclonePath!,
-                    WorkingDirectory = Path.GetTempPath(),
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+                var psi = CreateRclonePsi();
                 psi.ArgumentList.Add("--config");
                 psi.ArgumentList.Add(ConfigPath);
                 psi.ArgumentList.Add("config");
@@ -250,13 +310,16 @@ namespace FilmrauschDITSuite.IO.Cloud
                 psi.ArgumentList.Add(safeRemote);
                 psi.ArgumentList.Add(rcloneType);
 
+                // Pass client_id / client_secret via process environment variables rather than CLI arguments
+                // so credentials are never exposed in WMI / Task Manager command-line inspection!
+                string envPrefix = rcloneType.ToUpperInvariant();
                 if (!string.IsNullOrWhiteSpace(customClientId))
                 {
-                    psi.ArgumentList.Add($"client_id={customClientId.Trim()}");
+                    psi.Environment[$"RCLONE_{envPrefix}_CLIENT_ID"] = customClientId.Trim();
                 }
                 if (!string.IsNullOrWhiteSpace(customClientSecret))
                 {
-                    psi.ArgumentList.Add($"client_secret={customClientSecret.Trim()}");
+                    psi.Environment[$"RCLONE_{envPrefix}_CLIENT_SECRET"] = customClientSecret.Trim();
                 }
                 if (rcloneType == "drive")
                 {
@@ -265,6 +328,7 @@ namespace FilmrauschDITSuite.IO.Cloud
 
                 using var proc = Process.Start(psi);
                 if (proc == null) return (false, "Failed to launch rclone OAuth login.");
+                ChildProcessJobTracker.Attach(proc);
 
                 lock (_oauthLock) _activeOAuthProcess = proc;
 
@@ -324,6 +388,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                 var psi = new ProcessStartInfo
                 {
                     FileName = "winget",
+                    WorkingDirectory = Path.GetTempPath(),
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -369,29 +434,27 @@ namespace FilmrauschDITSuite.IO.Cloud
             if (string.IsNullOrWhiteSpace(target.RcloneRemoteName))
                 throw new InvalidOperationException("No connected rclone account selected for this Cloud Target.");
 
+            string cleanRemote = (target.RcloneRemoteName ?? string.Empty).Trim().TrimEnd(':');
+            if (!IsValidRemoteName(cleanRemote))
+                throw new InvalidOperationException($"Invalid rclone account identifier '{target.RcloneRemoteName}'.");
+
             var parsed = ParseCloudFolderLink(target.RcloneFolderLink);
             string baseSub = !string.IsNullOrWhiteSpace(target.RcloneRemoteSubPath)
-                ? target.RcloneRemoteSubPath.Trim('/')
-                : (parsed.RemoteSubPath ?? string.Empty).Trim('/');
+                ? SanitizeRelativeRemoteKey(target.RcloneRemoteSubPath)
+                : SanitizeRelativeRemoteKey(parsed.RemoteSubPath ?? string.Empty);
 
-            string relKey = item.RelativeTargetKey.TrimStart('/').Replace('\\', '/');
+            string relKey = SanitizeRelativeRemoteKey(item.RelativeTargetKey);
+            if (string.IsNullOrWhiteSpace(relKey))
+                throw new InvalidOperationException($"Rejected unsafe or empty cloud target key '{item.RelativeTargetKey}'.");
+
             string remoteFull = string.IsNullOrWhiteSpace(baseSub)
-                ? $"{target.RcloneRemoteName.TrimEnd(':')}:{relKey}"
-                : $"{target.RcloneRemoteName.TrimEnd(':')}:{baseSub}/{relKey}";
+                ? $"{cleanRemote}:{relKey}"
+                : $"{cleanRemote}:{baseSub}/{relKey}";
 
-            var psi = new ProcessStartInfo
-            {
-                FileName = _rclonePath!,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            var psi = CreateRclonePsi();
             psi.ArgumentList.Add("--config");
             psi.ArgumentList.Add(ConfigPath);
             psi.ArgumentList.Add("copyto");
-            psi.ArgumentList.Add(item.SourceFilePath);
-            psi.ArgumentList.Add(remoteFull);
             psi.ArgumentList.Add("--stats");
             psi.ArgumentList.Add("1s");
             psi.ArgumentList.Add("--use-json-log");
@@ -410,7 +473,13 @@ namespace FilmrauschDITSuite.IO.Cloud
                 psi.ArgumentList.Add($"{maxSpeedMBps.ToString("0.##", CultureInfo.InvariantCulture)}M");
             }
 
+            // End-of-flags separator so a local file starting with '-' is never parsed as an rclone flag
+            psi.ArgumentList.Add("--");
+            psi.ArgumentList.Add(item.SourceFilePath);
+            psi.ArgumentList.Add(remoteFull);
+
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start rclone upload process.");
+            ChildProcessJobTracker.Attach(proc);
             using var reg = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { } });
 
             string lastError = string.Empty;
@@ -511,33 +580,40 @@ namespace FilmrauschDITSuite.IO.Cloud
             return null;
         }
 
-        private static void CleanupStaleRcloneOAuthProcesses()
+        private Task SaveRemoteViaEncryptedRcloneAsync(
+            string remoteName,
+            string rcloneType,
+            string clientId,
+            string clientSecret,
+            string tokenJson,
+            CancellationToken ct)
         {
-            // Only intervene if port 53682 is actually occupied by a stale rclone OAuth webserver
-            bool portBusy = false;
-            try
+            if (!IsAvailable)
             {
-                using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 53682);
-                probe.Start();
-                probe.Stop();
-            }
-            catch
-            {
-                portBusy = true;
+                CloudOAuthService.UpsertRcloneIniRemote(ConfigPath, remoteName, rcloneType, clientId, clientSecret, tokenJson);
+                return Task.CompletedTask;
             }
 
-            if (!portBusy) return;
+            CloudOAuthService.UpsertRcloneIniRemoteIfUnencryptedOrViaCli(
+                _rclonePath!,
+                _dataDir,
+                ConfigPath,
+                remoteName,
+                rcloneType,
+                clientId,
+                clientSecret,
+                tokenJson);
+            return Task.CompletedTask;
+        }
 
-            try
-            {
-                foreach (var p in Process.GetProcessesByName("rclone"))
-                {
-                    try { p.Kill(entireProcessTree: true); } catch { }
-                    finally { p.Dispose(); }
-                }
-                Thread.Sleep(150);
-            }
-            catch { }
+        public static string SanitizeRelativeRemoteKey(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            var segments = raw.Replace('\\', '/')
+                .Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(seg => seg != "." && seg != ".." && !seg.Contains('\0') && !seg.Contains('\r') && !seg.Contains('\n'))
+                .ToList();
+            return string.Join("/", segments);
         }
     }
 }

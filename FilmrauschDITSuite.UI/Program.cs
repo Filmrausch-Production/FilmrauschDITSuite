@@ -132,7 +132,8 @@ sealed class Program
 
         string driveLetter = args[1];
         string resultFile = args[2];
-        var formatter = new CardFakeFormatter();
+        string? explicitRecoveryDir = args.Length > 6 ? args[6] : null;
+        var formatter = new CardFakeFormatter(explicitRecoveryDir);
 
         FakeFormatResult res = isFakeFormat
             ? formatter.FakeFormatCard(
@@ -144,7 +145,17 @@ sealed class Program
 
         try
         {
-            File.WriteAllText(resultFile, JsonSerializer.Serialize(res));
+            // Security guard: only write result JSON into a non-symlinked .json path under Temp or LocalAppData
+            string fullOut = Path.GetFullPath(resultFile);
+            string tempRoot = Path.GetFullPath(Path.GetTempPath());
+            if (fullOut.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                fullOut.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase) &&
+                (!File.Exists(fullOut) || !new FileInfo(fullOut).Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            {
+                using var fs = new FileStream(fullOut, FileMode.Create, FileAccess.Write, FileShare.Read);
+                using var sw = new StreamWriter(fs, System.Text.Encoding.UTF8);
+                sw.Write(JsonSerializer.Serialize(res));
+            }
         }
         catch { }
 

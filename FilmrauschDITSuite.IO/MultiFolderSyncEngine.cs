@@ -95,8 +95,17 @@ namespace FilmrauschDITSuite.IO
             var handledPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // "{peer}|{relPath}"
             var handledDirPrefixes = new List<(string TargetPeer, string OldPrefix, string NewPrefix)>();
 
-            // Phase A0: Whole-Folder Directory.Move detection (covers small <64KB sidecars & empty folders atomically!)
-            var detectedDirMoves = DetectWholeDirectoryMoves(onlinePeers, liveStates, baselines);
+            bool isSelectiveFilter = !(profile.IncludeHeavyMedia && profile.IncludeProxies && profile.IncludeOtherFiles) ||
+                                     (profile.IncludeHeavyMedia && profile.IncludeProxies && profile.IncludeOtherFiles &&
+                                      !string.IsNullOrWhiteSpace(profile.ProxyMode) &&
+                                      (profile.ProxyMode.Contains("Proxies Only", StringComparison.OrdinalIgnoreCase) ||
+                                       profile.ProxyMode.Contains("Exclude Heavy", StringComparison.OrdinalIgnoreCase)));
+
+            // Phase A0: Whole-Folder Directory.Move detection (only safe when all content categories are scanned;
+            // under selective filtering, filtered-out Heavy/Other files inside oldDir must never be moved blindly!)
+            var detectedDirMoves = isSelectiveFilter
+                ? new List<DetectedDirMove>()
+                : DetectWholeDirectoryMoves(onlinePeers, liveStates, baselines);
             foreach (var dm in detectedDirMoves)
             {
                 foreach (var targetPeer in onlinePeers)
@@ -172,7 +181,20 @@ namespace FilmrauschDITSuite.IO
                     .Where(p => liveStates[p].TryGetValue(relPath, out var fs) && !fs.IsDirectory)
                     .ToList();
 
-                if (presentOn.Count == 0) continue;
+                if (presentOn.Count == 0)
+                {
+                    // If ALL online peers deleted a file that existed in at least one online peer's baseline while
+                    // another shuttle drive is currently offline, record a tombstone so the offline drive will not
+                    // resurrect the deleted file when it reconnects!
+                    if (offlinePeers.Count > 0 &&
+                        onlinePeers.Any(p => baselines[p].TryGetValue(relPath, out var bf) && bf.Type == "File") &&
+                        !tombstones.ContainsKey(relPath))
+                    {
+                        tombstones[relPath] = DateTime.UtcNow;
+                        _stateManager.SaveDeletionTombstones(profile.SyncID, tombstones);
+                    }
+                    continue;
+                }
 
                 var deletedOn = onlinePeers
                     .Where(p => !liveStates[p].ContainsKey(relPath) &&
@@ -585,6 +607,12 @@ namespace FilmrauschDITSuite.IO
                     }
                 }
 
+                // Persist tombstones immediately after Phase 1 deletions so a mid-sync cancellation never loses deletion intent
+                if (plan.OfflinePeers.Count > 0)
+                {
+                    _stateManager.SaveDeletionTombstones(profile.SyncID, tombstones);
+                }
+
                 // Phase 2A: Ensure new directories exist before copying
                 foreach (var act in plan.Actions.Where(a => a.Kind == MultiSyncActionKind.CreateDirectory))
                 {
@@ -660,17 +688,12 @@ namespace FilmrauschDITSuite.IO
 
                         Report(0, 0, verb, fileName, force: true);
 
-                        // Stage any existing destination files BEFORE overwriting so abort + Undo restores them intact!
+                        // Ensure destination directories exist, NEVER moving pre-existing destination files
+                        // until AFTER the .pingpong-temp stream is flushed to physical disk and hash-verified!
                         var wasPreExisting = new bool[groupActions.Count];
                         for (int i = 0; i < groupActions.Count; i++)
                         {
-                            string destFull = destFullPaths[i];
-                            Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
-                            if (File.Exists(destFull))
-                            {
-                                wasPreExisting[i] = true;
-                                journal.StageFile(groupActions[i].TargetPeerPath, groupActions[i].RelativePath, destFull, isOverwrite: true);
-                            }
+                            Directory.CreateDirectory(Path.GetDirectoryName(destFullPaths[i])!);
                         }
 
                         TransferResult? result = null;
@@ -689,7 +712,20 @@ namespace FilmrauschDITSuite.IO
                                 });
 
                                 result = await _transferEngine.CopyOneToManyAndVerifyAsync(
-                                    srcFull, destFullPaths, vMode, chunkProg, cancellationToken, pauseGate);
+                                    srcFull,
+                                    destFullPaths,
+                                    vMode,
+                                    chunkProg,
+                                    cancellationToken,
+                                    pauseGate,
+                                    beforeFinalSwap: (idx, destFull) =>
+                                    {
+                                        if (File.Exists(destFull))
+                                        {
+                                            wasPreExisting[idx] = true;
+                                            journal.StageFile(groupActions[idx].TargetPeerPath, groupActions[idx].RelativePath, destFull, isOverwrite: true);
+                                        }
+                                    });
                                 break;
                             }
                             catch (IOException ex) when (ex.Message.Contains("HASH_MISMATCH", StringComparison.Ordinal))
@@ -799,6 +835,16 @@ namespace FilmrauschDITSuite.IO
                                 Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
                                 Directory.Move(oldDirFull, destFull);
                                 journal.RecordMovedDirectory(oldDirFull, destFull);
+                                if (plan.OfflinePeers.Count > 0 && !string.IsNullOrEmpty(act.OldRelativePath))
+                                {
+                                    string oldPrefix = act.OldRelativePath + Path.DirectorySeparatorChar;
+                                    var peerBase = _stateManager.LoadFolderState(BuildPeerBaselineId(profile, act.TargetPeerPath));
+                                    foreach (var kv in peerBase)
+                                    {
+                                        if (kv.Value.Type == "File" && kv.Key.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase))
+                                            tombstones[kv.Key] = DateTime.UtcNow;
+                                    }
+                                }
                                 if (auditRecord != null)
                                 {
                                     auditRecord.FilesMoved++;
@@ -816,12 +862,20 @@ namespace FilmrauschDITSuite.IO
                             {
                                 Report(0, 0, "Moving:", act.RelativePath, force: true);
                                 Directory.CreateDirectory(Path.GetDirectoryName(destFull)!);
-                                if (File.Exists(destFull))
+                                // Guard case-only rename on Windows NTFS/exFAT: staging destFull when oldFull == destFull (case-insensitive)
+                                // would move the source file itself into .filmrausch-sync-undo before File.Move runs!
+                                if (!string.Equals(oldFull, destFull, StringComparison.OrdinalIgnoreCase) && File.Exists(destFull))
                                 {
                                     journal.StageFile(act.TargetPeerPath, act.RelativePath, destFull, isOverwrite: true);
                                 }
                                 File.Move(oldFull, destFull, overwrite: true);
                                 journal.RecordMovedFile(oldFull, destFull);
+                                if (plan.OfflinePeers.Count > 0 &&
+                                    !string.IsNullOrEmpty(act.OldRelativePath) &&
+                                    !string.Equals(act.OldRelativePath, act.RelativePath, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    tombstones[act.OldRelativePath] = DateTime.UtcNow;
+                                }
                                 if (auditRecord != null)
                                 {
                                     auditRecord.FilesMoved++;

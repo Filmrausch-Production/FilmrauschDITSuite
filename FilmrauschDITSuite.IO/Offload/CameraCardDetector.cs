@@ -167,13 +167,14 @@ namespace FilmrauschDITSuite.IO.Offload
             }
 
             var srcSignatureMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in EnumerateSampleFiles(sourcePath, maxFiles: 2000))
+            foreach (var f in EnumerateSampleFiles(sourcePath, maxFiles: 100_000))
             {
                 try
                 {
                     var fi = new FileInfo(f);
                     if (fi.Length <= 0) continue;
-                    string key = $"{fi.Name}|{fi.Length}";
+                    string rel = Path.GetRelativePath(sourcePath, f).Replace('\\', '/');
+                    string key = $"{rel}|{fi.Length}";
                     srcSignatureMap[key] = fi.Length;
                 }
                 catch { }
@@ -188,22 +189,34 @@ namespace FilmrauschDITSuite.IO.Offload
                 };
             }
 
+            // Build secondary filename+size lookup so renamed/restructured backups still match accurately
+            var srcNameSizeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var k in srcSignatureMap.Keys)
+            {
+                int sep = k.IndexOf('|');
+                string relPart = sep >= 0 ? k[..sep] : k;
+                string lenPart = sep >= 0 ? k[(sep + 1)..] : "0";
+                string nsKey = $"{Path.GetFileName(relPart)}|{lenPart}";
+                srcNameSizeCounts[nsKey] = srcNameSizeCounts.TryGetValue(nsKey, out int c) ? c + 1 : 1;
+            }
+
             int bestMatches = 0;
             var matchedDests = new List<string>();
 
             foreach (var dest in onlineDests)
             {
                 int foundHere = 0;
-                var seenHere = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var remainingCounts = new Dictionary<string, int>(srcNameSizeCounts, StringComparer.OrdinalIgnoreCase);
 
-                foreach (var df in EnumerateSampleFiles(dest, maxFiles: 25000))
+                foreach (var df in EnumerateSampleFiles(dest, maxFiles: 250_000))
                 {
                     try
                     {
                         var fi = new FileInfo(df);
                         string key = $"{fi.Name}|{fi.Length}";
-                        if (srcSignatureMap.ContainsKey(key) && seenHere.Add(key))
+                        if (remainingCounts.TryGetValue(key, out int rem) && rem > 0)
                         {
+                            remainingCounts[key] = rem - 1;
                             foundHere++;
                             if (foundHere == srcSignatureMap.Count) break;
                         }
@@ -251,22 +264,39 @@ namespace FilmrauschDITSuite.IO.Offload
             };
         }
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto, SetLastError = true)]
+        private static extern bool GetVolumeInformation(
+            string lpRootPathName,
+            System.Text.StringBuilder? lpVolumeNameBuffer, int nVolumeNameSize,
+            out uint lpVolumeSerialNumber,
+            out uint lpMaximumComponentLength,
+            out uint lpFileSystemFlags,
+            System.Text.StringBuilder? lpFileSystemNameBuffer, int nFileSystemNameSize);
+
+        private const uint FILE_READ_ONLY_VOLUME = 0x00080000;
+
+        /// <summary>
+        /// Purely non-destructive read-only check: NEVER writes probe files onto source camera cards!
+        /// </summary>
         private static bool CheckSourceReadOnly(string sourcePath)
         {
-            string probe = Path.Combine(sourcePath, $".fr_ro_probe_{Guid.NewGuid():N}");
             try
             {
-                File.WriteAllText(probe, "0");
-                File.Delete(probe);
-                return false;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return true;
-            }
-            catch (IOException)
-            {
-                return true;
+                if (OperatingSystem.IsWindows())
+                {
+                    string? root = Path.GetPathRoot(Path.GetFullPath(sourcePath));
+                    if (!string.IsNullOrEmpty(root))
+                    {
+                        if (!root.EndsWith("\\")) root += "\\";
+                        if (GetVolumeInformation(root, null, 0, out _, out _, out uint flags, null, 0) &&
+                            (flags & FILE_READ_ONLY_VOLUME) != 0)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                var di = new DirectoryInfo(sourcePath);
+                return di.Exists && di.Attributes.HasFlag(FileAttributes.ReadOnly);
             }
             catch
             {

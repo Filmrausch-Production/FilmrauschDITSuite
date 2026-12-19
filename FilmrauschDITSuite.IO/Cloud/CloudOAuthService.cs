@@ -10,6 +10,8 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using FilmrauschDITSuite.Core.Security;
+using FilmrauschDITSuite.IO.Media;
 
 namespace FilmrauschDITSuite.IO.Cloud
 {
@@ -73,6 +75,7 @@ namespace FilmrauschDITSuite.IO.Cloud
             string providerKind,
             string? overrideClientId,
             string? overrideClientSecret,
+            Func<string, string, string, string, string, CancellationToken, Task>? saveRemoteViaRcloneAsync = null,
             CancellationToken ct = default)
         {
             string kind = providerKind.Trim().ToLowerInvariant();
@@ -148,32 +151,62 @@ namespace FilmrauschDITSuite.IO.Cloud
                 // 3. Open system browser to provider's sign-in screen
                 Process.Start(new ProcessStartInfo { FileName = authUrl, UseShellExecute = true });
 
-                // 4. Wait up to 3 minutes for the loopback redirect
+                // 4. Wait up to 3 minutes for the actual OAuth callback (ignoring /favicon.ico or browser preflights!)
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(TimeSpan.FromMinutes(3));
-
-                var contextTask = listener.GetContextAsync();
                 using var reg = timeoutCts.Token.Register(() => { try { listener.Stop(); } catch { } });
 
-                HttpListenerContext ctx;
-                try
+                HttpListenerContext? ctx = null;
+                string? returnedState = null;
+                string? code = null;
+                string? oauthError = null;
+
+                while (true)
                 {
-                    ctx = await contextTask;
-                }
-                catch when (timeoutCts.IsCancellationRequested)
-                {
-                    return new NativeOAuthResult(false, "Sign-in timed out or was cancelled before completing in the browser.");
+                    HttpListenerContext candidate;
+                    try
+                    {
+                        candidate = await listener.GetContextAsync();
+                    }
+                    catch when (timeoutCts.IsCancellationRequested)
+                    {
+                        return new NativeOAuthResult(false, "Sign-in timed out or was cancelled before completing in the browser.");
+                    }
+                    catch (Exception ex)
+                    {
+                        return new NativeOAuthResult(false, $"Local OAuth callback listener error: {ex.Message}");
+                    }
+
+                    returnedState = candidate.Request.QueryString["state"];
+                    code = candidate.Request.QueryString["code"];
+                    oauthError = candidate.Request.QueryString["error"];
+
+                    // Ignore browser preflight / favicon requests that carry neither code nor error
+                    if (string.IsNullOrEmpty(code) && string.IsNullOrEmpty(oauthError))
+                    {
+                        try
+                        {
+                            candidate.Response.StatusCode = 204;
+                            candidate.Response.Close();
+                        }
+                        catch { }
+                        continue;
+                    }
+
+                    ctx = candidate;
+                    break;
                 }
 
-                string? returnedState = ctx.Request.QueryString["state"];
-                string? code = ctx.Request.QueryString["code"];
-                string? oauthError = ctx.Request.QueryString["error"];
+                bool stateValid = !string.IsNullOrEmpty(returnedState) &&
+                                  CryptographicOperations.FixedTimeEquals(
+                                      Encoding.UTF8.GetBytes(returnedState),
+                                      Encoding.UTF8.GetBytes(state));
 
-                if (!string.IsNullOrEmpty(oauthError) || string.IsNullOrEmpty(code) || returnedState != state)
+                if (!string.IsNullOrEmpty(oauthError) || string.IsNullOrEmpty(code) || !stateValid)
                 {
                     await WriteBrowserHtmlAsync(ctx.Response, success: false,
                         !string.IsNullOrEmpty(oauthError) ? $"Sign-in was declined ({oauthError})." : "Invalid OAuth callback state.");
-                    return new NativeOAuthResult(false, $"Browser sign-in did not succeed: {oauthError ?? "cancelled"}");
+                    return new NativeOAuthResult(false, $"Browser sign-in did not succeed: {oauthError ?? "cancelled or state mismatch"}");
                 }
 
                 // 5. Exchange authorization code for access_token + refresh_token
@@ -190,13 +223,26 @@ namespace FilmrauschDITSuite.IO.Cloud
                     form["client_secret"] = clientSecret;
                 }
 
-                using var tokenResp = await Http.PostAsync(tokenEndpoint, new FormUrlEncodedContent(form), ct);
-                string tokenJson = await tokenResp.Content.ReadAsStringAsync(ct);
-
-                if (!tokenResp.IsSuccessStatusCode)
+                HttpResponseMessage tokenResp;
+                string tokenJson;
+                try
                 {
-                    await WriteBrowserHtmlAsync(ctx.Response, success: false, "Token exchange failed. Please return to Filmrausch DIT Suite.");
-                    return new NativeOAuthResult(false, $"Token exchange failed (HTTP {(int)tokenResp.StatusCode}): {tokenJson}");
+                    tokenResp = await Http.PostAsync(tokenEndpoint, new FormUrlEncodedContent(form), ct);
+                    tokenJson = await tokenResp.Content.ReadAsStringAsync(ct);
+                }
+                catch (Exception ex)
+                {
+                    await WriteBrowserHtmlAsync(ctx.Response, success: false, "Network error during OAuth token exchange.");
+                    return new NativeOAuthResult(false, $"Token exchange network failure: {ex.Message}");
+                }
+
+                using (tokenResp)
+                {
+                    if (!tokenResp.IsSuccessStatusCode)
+                    {
+                        await WriteBrowserHtmlAsync(ctx.Response, success: false, "Token exchange failed. Please return to Filmrausch DIT Suite.");
+                        return new NativeOAuthResult(false, $"Token exchange failed (HTTP {(int)tokenResp.StatusCode}).");
+                    }
                 }
 
                 using var doc = JsonDocument.Parse(tokenJson);
@@ -221,7 +267,14 @@ namespace FilmrauschDITSuite.IO.Cloud
                     expiry = DateTime.UtcNow.AddSeconds(expiresIn).ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ")
                 });
 
-                UpsertRcloneIniRemote(configPath, remoteName, rcloneType, clientId, clientSecret, rcloneToken);
+                if (saveRemoteViaRcloneAsync != null)
+                {
+                    await saveRemoteViaRcloneAsync(remoteName, rcloneType, clientId, clientSecret, rcloneToken, ct);
+                }
+                else
+                {
+                    UpsertRcloneIniRemote(configPath, remoteName, rcloneType, clientId, clientSecret, rcloneToken);
+                }
 
                 await WriteBrowserHtmlAsync(ctx.Response, success: true,
                     $"Account '{remoteName}' is now connected to Filmrausch DIT Suite. You can close this browser tab.");
@@ -234,7 +287,9 @@ namespace FilmrauschDITSuite.IO.Cloud
             }
         }
 
-        private static void UpsertRcloneIniRemote(
+        public static void UpsertRcloneIniRemoteIfUnencryptedOrViaCli(
+            string rclonePath,
+            string dataDir,
             string configPath,
             string remoteName,
             string rcloneType,
@@ -242,6 +297,88 @@ namespace FilmrauschDITSuite.IO.Cloud
             string clientSecret,
             string tokenJson)
         {
+            string pass = DpapiSecretProtector.GetOrCreateRcloneConfigPassphrase(dataDir);
+
+            // Decrypt temporarily if already encrypted, upsert cleanly without exposing token on CLI args, then re-encrypt!
+            bool wasEncrypted = false;
+            if (File.Exists(configPath))
+            {
+                try
+                {
+                    string head = System.Linq.Enumerable.FirstOrDefault(File.ReadLines(configPath), l => !string.IsNullOrWhiteSpace(l)) ?? string.Empty;
+                    wasEncrypted = head.Contains("RCLONE_ENCRYPT_V0", StringComparison.Ordinal);
+                }
+                catch { }
+            }
+
+            if (wasEncrypted && File.Exists(rclonePath))
+            {
+                RunRcloneConfigCryptCmd(rclonePath, configPath, pass, new[] { "config", "encryption", "remove" });
+            }
+
+            try
+            {
+                UpsertRcloneIniRemote(configPath, remoteName, rcloneType, clientId, clientSecret, tokenJson);
+            }
+            finally
+            {
+                if (File.Exists(rclonePath))
+                {
+                    RunRcloneConfigCryptCmd(rclonePath, configPath, pass, new[] { "config", "encryption", "set" });
+                }
+            }
+        }
+
+        private static void RunRcloneConfigCryptCmd(string rclonePath, string configPath, string pass, string[] subArgs)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = rclonePath,
+                    WorkingDirectory = Path.GetTempPath(),
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.Environment["RCLONE_CONFIG_PASS"] = pass;
+                psi.ArgumentList.Add("--config");
+                psi.ArgumentList.Add(configPath);
+                foreach (var a in subArgs) psi.ArgumentList.Add(a);
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return;
+                ChildProcessJobTracker.Attach(proc);
+                var o = proc.StandardOutput.ReadToEndAsync();
+                var e = proc.StandardError.ReadToEndAsync();
+                if (!proc.WaitForExit(5000))
+                {
+                    try { proc.Kill(entireProcessTree: true); } catch { }
+                }
+                _ = o.Exception;
+                _ = e.Exception;
+            }
+            catch { }
+        }
+
+        private static string SanitizeIniValue(string? val)
+            => string.IsNullOrEmpty(val) ? string.Empty : val.Replace("\r", string.Empty).Replace("\n", string.Empty);
+
+        private static string SanitizeIniHeader(string? name)
+            => SanitizeIniValue(name).Replace("[", string.Empty).Replace("]", string.Empty).Trim();
+
+        public static void UpsertRcloneIniRemote(
+            string configPath,
+            string remoteName,
+            string rcloneType,
+            string clientId,
+            string clientSecret,
+            string tokenJson)
+        {
+            string safeHeader = SanitizeIniHeader(remoteName);
+            if (string.IsNullOrWhiteSpace(safeHeader)) safeHeader = "filmrausch_cloud";
+
             Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
             var sections = new List<(string Header, List<string> Lines)>();
 
@@ -268,21 +405,21 @@ namespace FilmrauschDITSuite.IO.Cloud
                     sections.Add((currentHeader, currentLines));
             }
 
-            sections.RemoveAll(s => string.Equals(s.Header, remoteName, StringComparison.OrdinalIgnoreCase));
+            sections.RemoveAll(s => string.Equals(s.Header, safeHeader, StringComparison.OrdinalIgnoreCase));
 
             var newLines = new List<string>
             {
-                $"type = {rcloneType}",
-                $"client_id = {clientId}"
+                $"type = {SanitizeIniValue(rcloneType)}",
+                $"client_id = {SanitizeIniValue(clientId)}"
             };
             if (!string.IsNullOrWhiteSpace(clientSecret))
-                newLines.Add($"client_secret = {clientSecret}");
+                newLines.Add($"client_secret = {SanitizeIniValue(clientSecret)}");
             if (rcloneType == "drive")
                 newLines.Add("scope = drive");
-            newLines.Add($"token = {tokenJson}");
+            newLines.Add($"token = {SanitizeIniValue(tokenJson)}");
             newLines.Add(string.Empty);
 
-            sections.Add((remoteName, newLines));
+            sections.Add((safeHeader, newLines));
 
             var sb = new StringBuilder();
             foreach (var sec in sections)
@@ -293,7 +430,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                     sb.AppendLine(l);
             }
 
-            string tmp = configPath + ".tmp";
+            string tmp = $"{configPath}.{Guid.NewGuid():N}.tmp";
             File.WriteAllText(tmp, sb.ToString());
             File.Move(tmp, configPath, overwrite: true);
         }
@@ -315,7 +452,10 @@ p {{ color:#9EC3E8; font-size:13.5px; line-height:1.5; margin:0; }}
 </style></head>
 <body><div class=""card""><h1>FILMRAUSCH DIT SUITE</h1><h2>{heading}</h2><p>{WebUtility.HtmlEncode(message)}</p></div></body></html>";
 
-                byte[] bytes = Encoding.UTF8.GetBytes(html);
+                byte[] bytes = Encoding.UTF8.GetBytes(
+                    html.Replace("</body>", "<script>try{history.replaceState({},document.title,'/');}catch(e){}</script></body>", StringComparison.Ordinal));
+                response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+                response.Headers["Pragma"] = "no-cache";
                 response.ContentType = "text/html; charset=utf-8";
                 response.ContentLength64 = bytes.Length;
                 await response.OutputStream.WriteAsync(bytes);

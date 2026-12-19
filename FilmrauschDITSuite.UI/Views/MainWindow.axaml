@@ -568,18 +568,18 @@
 							<Border Height="1" Background="#2A2A2A" Margin="0,3,0,10"/>
 						</StackPanel>
 
-						<!-- ROW 2: INLINE INCOMPLETE / DUPLICATE BACKUP DECISION CARD -->
+						<!-- ROW 2: INLINE DUPLICATE / COLLISION DECISION CARD (ZERO-OVERWRITE GUARANTEED!) -->
 						<Border Grid.Row="2" IsVisible="{Binding IsBackupPromptOpen}" Background="#1E1708" BorderBrush="#F59E0B" BorderThickness="2" CornerRadius="8" Padding="14" Margin="0,0,0,10">
 							<StackPanel Spacing="8">
 								<TextBlock Text="{Binding BackupPromptTitle}" FontSize="13.5" FontWeight="Bold" Foreground="#FBBF24"/>
 								<TextBlock Text="{Binding BackupPromptMessage}" FontSize="12" Foreground="#E8ECEF" TextWrapping="Wrap"/>
 								<WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
-									<Button Content="✓ Resume &amp; Verify Existing (Recommended)" Command="{Binding BackupPromptResumeCommand}"
+									<Button Content="✓ Skip Verified Duplicates &amp; Keep Collisions Separate (_dup1)" Command="{Binding BackupPromptResumeCommand}"
                                             Background="#10B981" Foreground="Black" FontWeight="Bold" FontSize="12" Padding="12,7" CornerRadius="5" Margin="0,0,8,4"/>
-									<Button Content="↻ Overwrite &amp; Re-Copy Full Card" Command="{Binding BackupPromptOverwriteCommand}"
-                                            Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#DFCA9B" BorderThickness="1" FontWeight="SemiBold" FontSize="12" Padding="12,7" CornerRadius="5" Margin="0,0,8,4"/>
 									<Button Content="+ Offload into New Roll (+1)" Command="{Binding BackupPromptNewRollCommand}"
                                             Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#3B82F6" BorderThickness="1" FontWeight="SemiBold" FontSize="12" Padding="12,7" CornerRadius="5" Margin="0,0,8,4"/>
+									<Button Content="Copy All &amp; Keep Both (_dup1 — Never Overwrite)" Command="{Binding BackupPromptKeepBothSeparateCommand}"
+                                            Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#DFCA9B" BorderThickness="1" FontWeight="SemiBold" FontSize="12" Padding="12,7" CornerRadius="5" Margin="0,0,8,4"/>
 									<Button Content="Cancel" Command="{Binding BackupPromptCancelCommand}"
                                             Background="Transparent" Foreground="#A1A1AA" FontSize="12" Padding="10,7" Margin="0,0,0,4"/>
 								</WrapPanel>
@@ -1739,8 +1739,8 @@
 						<Button Grid.Column="2" Content="Restart &amp; Install Update"
                                 IsVisible="{Binding IsAppUpdateReady}"
                                 Command="{Binding RestartAndInstallUpdateCommand}"
-                                IsEnabled="{Binding !HasActiveTransfer}"
-                                ToolTip.Tip="Disabled automatically while any transfer is running"
+                                IsEnabled="{Binding CanInstallUpdateNow}"
+                                ToolTip.Tip="Disabled automatically while any transfer, verification, proxy queue, or cloud upload is active or pending"
                                 Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="14,5" CornerRadius="5"/>
 					</Grid>
 				</Border>
@@ -2129,7 +2129,7 @@
                                     FontWeight="Bold" FontSize="12" Padding="16,8" CornerRadius="5"/>
 							<Button Content="Restart &amp; Install"
                                     IsVisible="{Binding IsAppUpdateReady}"
-                                    IsEnabled="{Binding !HasActiveTransfer}"
+                                    IsEnabled="{Binding CanInstallUpdateNow}"
                                     Command="{Binding RestartAndInstallUpdateCommand}"
                                     Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
                                     FontSize="12" Padding="16,8" CornerRadius="5"/>

@@ -34,6 +34,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private readonly DailyReportExporter _reportExporter = new();
         private readonly AsyncPauseGate _pauseGate = new();
         private readonly AsyncPauseGate _cloudPauseGate = new();
+        private readonly System.Threading.CancellationTokenSource _lifetimeCts = new();
         private System.Threading.CancellationTokenSource? _cloudActiveCts;
         private readonly object _cloudQueueLock = new();
         private string? _editingCloudTargetId;
@@ -250,7 +251,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 driveLetter,
                 serial,
                 projectName,
-                rollLabel);
+                rollLabel,
+                _cardFakeFormatter.RecoveryDirectory);
         }
 
         private FakeFormatResult RunRestoreFakeFormatWithAutoElevation(string driveLetter)
@@ -258,7 +260,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
             var direct = _cardFakeFormatter.RestoreFakeFormattedCard(driveLetter);
             if (direct.Success || !direct.RequiresAdmin) return direct;
 
-            return InvokeElevatedCardHelper("--restore-fake-format", driveLetter);
+            return InvokeElevatedCardHelper(
+                "--restore-fake-format",
+                driveLetter,
+                _cardFakeFormatter.RecoveryDirectory);
         }
 
         private static FakeFormatResult InvokeElevatedCardHelper(string modeFlag, string driveLetter, params string[] extraArgs)
@@ -308,30 +313,69 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
-        // --- MID-TRANSFER EXIT PROTECTION OVERLAY ---
+        // --- MID-TRANSFER & QUEUED WORK EXIT / UPDATE PROTECTION OVERLAY ---
         [ObservableProperty] private bool _hasExitConfirmOverlay = false;
         [ObservableProperty] private string _exitConfirmDetails = string.Empty;
 
         public bool HasAnyRunningOrQueuedWork
-            => HasActiveTransfer || CurrentJob != null || PipelineQueue.Count > 0 || _cloudActiveCts != null || _proxyEngine.IsBusy;
+            => HasActiveTransfer ||
+               CurrentJob != null ||
+               PipelineQueue.Count > 0 ||
+               IsMhlVerifying ||
+               IsRunningManualFakeFormat ||
+               IsUndoingAbortedSync ||
+               IsExportingReport ||
+               _cloudActiveCts != null ||
+               CloudUploadQueue.Any(i => i.Status is CloudUploadStatus.Uploading or CloudUploadStatus.Queued or CloudUploadStatus.Paused) ||
+               _proxyEngine.IsBusy ||
+               ProxyJobQueue.Any(j => j.Status is ProxyJobStatus.Transcoding or ProxyJobStatus.Queued);
+
+        public bool CanInstallUpdateNow => !HasAnyRunningOrQueuedWork;
+
+        partial void OnHasActiveTransferChanged(bool value) => NotifyWorkLockStateChanged();
+        partial void OnCurrentJobChanged(SyncJob? value) => NotifyWorkLockStateChanged();
+        partial void OnIsRunningManualFakeFormatChanged(bool value) => NotifyWorkLockStateChanged();
+        partial void OnIsUndoingAbortedSyncChanged(bool value) => NotifyWorkLockStateChanged();
+        partial void OnIsExportingReportChanged(bool value) => NotifyWorkLockStateChanged();
+
+        private void NotifyWorkLockStateChanged()
+        {
+            OnPropertyChanged(nameof(HasAnyRunningOrQueuedWork));
+            OnPropertyChanged(nameof(CanInstallUpdateNow));
+        }
 
         public void PromptExitDuringTransfer()
         {
             var activeParts = new List<string>();
             if (CurrentJob != null)
-                activeParts.Add($"Active job: '{CurrentJob.Name}' ({CurrentJobProgress:F0}%)");
+                activeParts.Add($"Active transfer: '{CurrentJob.Name}' ({CurrentJobProgress:F0}%)");
             if (PipelineQueue.Count > 0)
-                activeParts.Add($"{PipelineQueue.Count} queued job(s) waiting");
-            if (_cloudActiveCts != null)
-                activeParts.Add("Cloud upload currently running");
-            if (_proxyEngine.IsBusy)
-                activeParts.Add("Proxy transcoding currently running");
+                activeParts.Add($"{PipelineQueue.Count} queued transfer(s)");
+            if (IsMhlVerifying)
+                activeParts.Add("ASC-MHL / Multi-Peer verification running");
+            if (IsRunningManualFakeFormat)
+                activeParts.Add("Card Fake-Format in progress");
+            if (IsUndoingAbortedSync)
+                activeParts.Add("Sync Undo rollback in progress");
+            if (IsExportingReport)
+                activeParts.Add("PDF / CSV report export running");
+
+            int activeCloud = CloudUploadQueue.Count(i => i.Status is CloudUploadStatus.Uploading or CloudUploadStatus.Queued or CloudUploadStatus.Paused);
+            if (_cloudActiveCts != null || activeCloud > 0)
+                activeParts.Add($"{Math.Max(1, activeCloud)} cloud upload(s) active/queued");
+
+            int pendingProxies = ProxyJobQueue.Count(j => j.Status is ProxyJobStatus.Transcoding or ProxyJobStatus.Queued);
+            if (_proxyEngine.IsBusy || pendingProxies > 0)
+            {
+                string pausedTag = IsProxyPaused ? " (paused — persisted to disk for next launch)" : string.Empty;
+                activeParts.Add($"{Math.Max(1, pendingProxies)} proxy transcode job(s) in queue{pausedTag}");
+            }
 
             string detail = activeParts.Count > 0
                 ? string.Join("  •  ", activeParts)
-                : "A transfer is currently running.";
+                : "Work is currently active or queued.";
 
-            ExitConfirmDetails = $"{detail}.\nClosing Filmrausch DIT Suite right now will abort the active transfer and may leave files incomplete.";
+            ExitConfirmDetails = $"{detail}.\nClosing Filmrausch DIT Suite right now will stop active operations (queued proxy & cloud items are saved for next launch).";
             HasExitConfirmOverlay = true;
         }
 
@@ -352,7 +396,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private async Task ConfirmAbortAndExitAsync()
         {
             HasExitConfirmOverlay = false;
+            PersistProxyQueue();
+            PersistCloudQueue();
             try { _activeTransferCts?.Cancel(); } catch { }
+            try { _mhlVerifyCts?.Cancel(); } catch { }
             try { _cloudActiveCts?.Cancel(); } catch { }
             try { _proxyEngine.CancelCurrentJob(); } catch { }
             await Task.Delay(300);
@@ -1707,9 +1754,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             foreach (var drive in ActiveVolumes)
             {
+                string normRoot = drive.LastKnownLetter.TrimEnd('\\') + "\\";
+                bool mhlUsingDrive = IsMhlVerifying && !string.IsNullOrWhiteSpace(MhlVerifyFolderPath) &&
+                                     MhlVerifyFolderPath.Contains(normRoot, StringComparison.OrdinalIgnoreCase);
+
                 drive.IsBusyInTransfer =
                     _pipelineManager.IsDriveRootInUse(drive.LastKnownLetter) ||
-                    _proxyEngine.IsDriveRootInUse(drive.LastKnownLetter);
+                    _proxyEngine.IsDriveRootInUse(drive.LastKnownLetter) ||
+                    mhlUsingDrive;
             }
         }
 
@@ -2347,8 +2399,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 });
             });
 
-            while (true)
+            var lifetimeToken = _lifetimeCts.Token;
+            while (!lifetimeToken.IsCancellationRequested)
             {
+                try
+                {
                 var job = _pipelineManager.GetNextJob();
                 if (job != null)
                 {
@@ -2533,13 +2588,23 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                     });
 
                                     string? srcRoot = Path.GetPathRoot(req.SourcePath);
+                                    bool sourceIsWholeCardRoot = !string.IsNullOrEmpty(srcRoot) &&
+                                                                 string.Equals(
+                                                                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(req.SourcePath)),
+                                                                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(srcRoot)),
+                                                                     StringComparison.OrdinalIgnoreCase);
                                     bool verifiedForInvalidation =
-                                        !string.IsNullOrEmpty(srcRoot) &&
+                                        sourceIsWholeCardRoot &&
                                         MasterSyncController.ParseVerificationMode(req.VerificationMode) != VerificationMode.None &&
                                         auditRecord.FilesFailed == 0 &&
                                         auditRecord.MhlPaths.Count >= req.DestinationRoots.Count;
 
                                     var postOffloadNotes = new List<string>();
+
+                                    if ((req.FakeFormatBeforeEject || req.AutoEjectSource) && !sourceIsWholeCardRoot)
+                                    {
+                                        postOffloadNotes.Add("Auto Fake-Format/Eject skipped (source was a subfolder rather than a full camera card root)");
+                                    }
 
                                     if (req.FakeFormatBeforeEject && verifiedForInvalidation)
                                     {
@@ -2675,7 +2740,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
                 else
                 {
-                    await Task.Delay(500);
+                    await Task.Delay(500, lifetimeToken);
+                }
+                }
+                catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception loopEx)
+                {
+                    Console.WriteLine($"[Pipeline Supervisor] Recovered from unexpected error: {loopEx.Message}");
+                    try { await Task.Delay(1000, lifetimeToken); } catch { break; }
                 }
             }
         }
@@ -2736,6 +2811,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 HasActiveTransfer = false;
                 IsPipelineVisible = false;
             }
+            NotifyWorkLockStateChanged();
         }
 
         public void ResetProfileBuilderForm()
@@ -3995,60 +4071,74 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OffloadResolvedPreview = OffloadTokenResolver.ResolveRelativePath(req);
         }
 
+        private bool _offloadPreFlightRerunPending;
+        private OffloadPreFlightResult? _lastOffloadPreFlightResult;
+
         [RelayCommand]
         private async Task RunOffloadPreFlightAsync()
         {
-            if (IsRunningOffloadPreFlight) return;
-            IsRunningOffloadPreFlight = true;
-            UpdateOffloadPreview();
+            if (IsRunningOffloadPreFlight)
+            {
+                _offloadPreFlightRerunPending = true;
+                return;
+            }
 
+            IsRunningOffloadPreFlight = true;
             try
             {
-                var req = BuildCurrentOffloadRequest();
-                var result = await Task.Run(() => _offloadEngine.RunPreFlight(req));
-
-                OffloadResolvedPreview = result.ResolvedRelativeSubPath;
-                OffloadSourceSummary = HasOffloadSource ? result.SourceSummary : "Drop a camera card or folder to scan";
-
-                OffloadDestinationChecks.Clear();
-                if (result.Destinations.Count > 0)
+                do
                 {
-                    foreach (var dc in result.Destinations) OffloadDestinationChecks.Add(dc);
-                }
-                else
-                {
-                    foreach (var root in OffloadDestinationRoots)
+                    _offloadPreFlightRerunPending = false;
+                    UpdateOffloadPreview();
+
+                    var req = BuildCurrentOffloadRequest();
+                    var result = await Task.Run(() => _offloadEngine.RunPreFlight(req));
+                    _lastOffloadPreFlightResult = result;
+
+                    OffloadResolvedPreview = result.ResolvedRelativeSubPath;
+                    OffloadSourceSummary = HasOffloadSource ? result.SourceSummary : "Drop a camera card or folder to scan";
+
+                    OffloadDestinationChecks.Clear();
+                    if (result.Destinations.Count > 0)
                     {
-                        OffloadDestinationChecks.Add(new OffloadDestinationCheck
+                        foreach (var dc in result.Destinations) OffloadDestinationChecks.Add(dc);
+                    }
+                    else
+                    {
+                        foreach (var root in OffloadDestinationRoots)
                         {
-                            RootPath = root,
-                            ResolvedTargetFolder = Path.Combine(root, result.ResolvedRelativeSubPath),
-                            IsOnline = Directory.Exists(Path.GetPathRoot(root) ?? root),
-                            HasEnoughSpace = true
-                        });
+                            OffloadDestinationChecks.Add(new OffloadDestinationCheck
+                            {
+                                RootPath = root,
+                                ResolvedTargetFolder = Path.Combine(root, result.ResolvedRelativeSubPath),
+                                IsOnline = Directory.Exists(Path.GetPathRoot(root) ?? root),
+                                HasEnoughSpace = true
+                            });
+                        }
+                    }
+
+                    OffloadPreFlightError = result.ErrorMessage;
+                    HasOffloadPreFlightError = !string.IsNullOrWhiteSpace(result.ErrorMessage) && (HasOffloadSource || OffloadDestinationRoots.Count > 0);
+                    CanStartOffload = result.CanProceed;
+
+                    // Refresh live Regex Rename Before -> After preview (with per-folder counters & context routing!)
+                    RefreshOffloadFilePreviews();
+                    OffloadRenamePreviews.Clear();
+                    if (HasOffloadSource && Directory.Exists(OffloadSourcePath) &&
+                        (OffloadRenameRules.Any(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)) || req.PerFileContextFolders.Count > 0))
+                    {
+                        var sampleRel = OffloadSelectableFiles.Count > 0
+                            ? OffloadSelectableFiles.Where(f => f.IsSelected).Take(25).Select(f => f.RelativePath).ToList()
+                            : await Task.Run(() =>
+                                Directory.EnumerateFiles(OffloadSourcePath, "*", SearchOption.AllDirectories)
+                                    .Take(25)
+                                    .Select(f => Path.GetRelativePath(OffloadSourcePath, f))
+                                    .ToList());
+                        var prev = RegexRenameEngine.ValidateAndPreview(sampleRel, OffloadRenameRules.ToList(), 15, req.PerFileContextFolders);
+                        foreach (var item in prev.Previews) OffloadRenamePreviews.Add(item);
                     }
                 }
-
-                OffloadPreFlightError = result.ErrorMessage;
-                HasOffloadPreFlightError = !string.IsNullOrWhiteSpace(result.ErrorMessage) && (HasOffloadSource || OffloadDestinationRoots.Count > 0);
-                CanStartOffload = result.CanProceed;
-
-                // Refresh live Regex Rename Before -> After preview (with per-folder counters & context routing!)
-                RefreshOffloadFilePreviews();
-                OffloadRenamePreviews.Clear();
-                if (HasOffloadSource && Directory.Exists(OffloadSourcePath) &&
-                    (OffloadRenameRules.Any(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern)) || req.PerFileContextFolders.Count > 0))
-                {
-                    var sampleRel = OffloadSelectableFiles.Count > 0
-                        ? OffloadSelectableFiles.Where(f => f.IsSelected).Take(25).Select(f => f.RelativePath).ToList()
-                        : await Task.Run(() =>
-                            Directory.EnumerateFiles(OffloadSourcePath, "*", SearchOption.AllDirectories)
-                                .Take(25)
-                                .Select(f => Path.GetRelativePath(OffloadSourcePath, f))
-                                .ToList());
-                    var prev = RegexRenameEngine.ValidateAndPreview(sampleRel, OffloadRenameRules.ToList(), 15, req.PerFileContextFolders);
-                    foreach (var item in prev.Previews) OffloadRenamePreviews.Add(item);
-                }
+                while (_offloadPreFlightRerunPending);
             }
             finally
             {
@@ -4066,38 +4156,72 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 return;
             }
 
-            // If an incomplete or already-complete backup was detected, show the inline decision card instead of guessing!
+            var pf = _lastOffloadPreFlightResult;
+            bool hasTargetDuplicatesOrConflicts = pf?.HasTargetDuplicatesOrCollisions == true;
             bool targetAlreadyHasFiles = OffloadDestinationChecks.Any(d => d.TargetAlreadyExists);
-            if (_lastBackupCheckState == CardBackupCheckState.PartiallyBackedUp ||
+
+            // ZERO-OVERWRITE POLICY: Always run a full destination duplicate/collision check and prompt the user!
+            // Existing clips on destination drives are NEVER overwritten under any circumstance.
+            if (hasTargetDuplicatesOrConflicts ||
+                _lastBackupCheckState == CardBackupCheckState.PartiallyBackedUp ||
                 _lastBackupCheckState == CardBackupCheckState.FullyBackedUp ||
                 targetAlreadyHasFiles)
             {
-                IsBackupPromptPartial = _lastBackupCheckState != CardBackupCheckState.FullyBackedUp;
-                BackupPromptTitle = IsBackupPromptPartial
-                    ? "⚠ INCOMPLETE BACKUP DETECTED FOR THIS CARD"
-                    : "✓ CARD ALREADY BACKED UP ON ALL DESTINATIONS";
-                BackupPromptMessage = !string.IsNullOrWhiteSpace(OffloadBackupCheckMessage)
-                    ? OffloadBackupCheckMessage
-                    : "The target roll folder already contains files on one or more backup drives. Choose how to proceed:";
+                int exactDups = pf?.ExactMatchingFilesOnTarget ?? 0;
+                int nameConflicts = pf?.ConflictingFilesOnTarget ?? 0;
+
+                if (nameConflicts > 0)
+                {
+                    string sample = pf != null && pf.SampleConflictNames.Count > 0
+                        ? $" (e.g., {string.Join(", ", pf.SampleConflictNames)})"
+                        : string.Empty;
+                    BackupPromptTitle = $"DUPLICATE FILENAME COLLISION DETECTED ({nameConflicts} FILE(S))";
+                    BackupPromptMessage =
+                        $"Full destination check found {nameConflicts} file(s) with the same filename{sample}" +
+                        (exactDups > 0 ? $" plus {exactDups} identical duplicate file(s)." : ".") +
+                        " Filmrausch NEVER overwrites clips. Choose whether to keep conflicting clips alongside originals with a '_dup1' suffix (skipping verified identical duplicates) or offload into a New Roll (+1):";
+                }
+                else if (exactDups > 0)
+                {
+                    BackupPromptTitle = exactDups >= (pf?.SourceFileCount ?? int.MaxValue)
+                        ? "ALL CLIPS ALREADY EXIST ON DESTINATION"
+                        : $"DUPLICATE CLIPS DETECTED ON DESTINATION ({exactDups} OF {pf?.SourceFileCount ?? exactDups})";
+                    BackupPromptMessage =
+                        $"Full destination check found {exactDups} matching clip(s) already present on the target drive(s). " +
+                        "Filmrausch NEVER overwrites existing clips. Choose whether to skip verified identical files & copy only missing clips, or offload into a New Roll (+1):";
+                }
+                else
+                {
+                    IsBackupPromptPartial = _lastBackupCheckState != CardBackupCheckState.FullyBackedUp;
+                    BackupPromptTitle = IsBackupPromptPartial
+                        ? "EXISTING FILES DETECTED IN TARGET ROLL FOLDER"
+                        : "CARD ALREADY BACKED UP ON DESTINATION DRIVES";
+                    BackupPromptMessage = !string.IsNullOrWhiteSpace(OffloadBackupCheckMessage)
+                        ? $"{OffloadBackupCheckMessage} (Existing clips are never overwritten.)"
+                        : "The target roll folder already contains files on one or more backup drives. Existing clips will never be overwritten — choose how to proceed:";
+                }
+
                 IsBackupPromptOpen = true;
                 return;
             }
 
-            EnqueueValidatedOffload(skipExistingVerified: true);
+            EnqueueValidatedOffload(skipExistingVerified: true, collisionPolicy: OffloadCollisionPolicy.AbortOnConflict);
         }
 
         [RelayCommand]
         private void BackupPromptResume()
         {
             IsBackupPromptOpen = false;
-            EnqueueValidatedOffload(skipExistingVerified: true);
+            // Non-destructive: verifies & skips identical duplicates, and if any different clip shares a name, saves as _dup1 without ever overwriting!
+            EnqueueValidatedOffload(skipExistingVerified: true, collisionPolicy: OffloadCollisionPolicy.KeepBothWithSuffix);
         }
 
         [RelayCommand]
-        private void BackupPromptOverwrite()
+        private void BackupPromptKeepBothSeparate()
         {
             IsBackupPromptOpen = false;
-            EnqueueValidatedOffload(skipExistingVerified: false);
+            // Copies every selected clip while keeping any pre-existing files untouched by saving collisions as _dup1, _dup2...
+            EnqueueValidatedOffload(skipExistingVerified: false, collisionPolicy: OffloadCollisionPolicy.KeepBothWithSuffix);
         }
 
         [RelayCommand]
@@ -4109,7 +4233,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             await RunOffloadPreFlightAsync();
             if (CanStartOffload)
             {
-                EnqueueValidatedOffload(skipExistingVerified: true);
+                EnqueueValidatedOffload(skipExistingVerified: true, collisionPolicy: OffloadCollisionPolicy.AbortOnConflict);
             }
         }
 
@@ -4119,12 +4243,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
             IsBackupPromptOpen = false;
         }
 
-        private void EnqueueValidatedOffload(bool skipExistingVerified)
+        private void EnqueueValidatedOffload(
+            bool skipExistingVerified,
+            OffloadCollisionPolicy collisionPolicy = OffloadCollisionPolicy.AbortOnConflict)
         {
             ConfirmActiveProjectShootDayIfPending();
 
             var req = BuildCurrentOffloadRequest();
             req.SkipExistingVerified = skipExistingVerified;
+            req.CollisionPolicy = collisionPolicy;
             PopulateOffloadRequestAutoProxy(req);
             HasActiveTransfer = true;
 
@@ -4152,12 +4279,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (System.Threading.Interlocked.Exchange(ref _isDisposed, 1) != 0) return;
 
+            PersistProxyQueue();
+            PersistCloudQueue();
+            try { _lifetimeCts.Cancel(); } catch { }
             try { _dateRolloverTimer.Stop(); _dateRolloverTimer.Dispose(); } catch { }
             try { _activeTransferCts?.Cancel(); } catch { }
+            try { _mhlVerifyCts?.Cancel(); } catch { }
             try { _cloudActiveCts?.Cancel(); } catch { }
             try { _cloudEngine.Dispose(); } catch { }
             try { DisposeProxyGenerator(); } catch { }
             try { _watchdogManager.Dispose(); } catch { }
+            try { _lifetimeCts.Dispose(); } catch { }
         }
 
         // --- CLOUD DELIVERY (MILESTONE C) ---
@@ -4771,12 +4903,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
             CloudQueueSummary = $"{uploading} uploading • {queued} queued • {completed} delivered" +
                                 (failed > 0 ? $" • {failed} failed" : string.Empty) +
                                 etaSegment;
+            NotifyWorkLockStateChanged();
         }
 
         private async Task ProcessCloudQueueAsync()
         {
-            while (true)
+            var lifetimeToken = _lifetimeCts.Token;
+            while (!lifetimeToken.IsCancellationRequested)
             {
+                try
+                {
                 CloudUploadItem? next = null;
                 lock (_cloudQueueLock)
                 {
@@ -4785,7 +4921,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                 if (next == null)
                 {
-                    await Task.Delay(700);
+                    await Task.Delay(700, lifetimeToken);
                     continue;
                 }
 
@@ -4802,7 +4938,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     continue;
                 }
 
-                using var cts = new System.Threading.CancellationTokenSource();
+                using var cts = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
                 _cloudActiveCts = cts;
 
                 Dispatcher.UIThread.Post(() =>
@@ -4862,6 +4998,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 {
                     _cloudActiveCts = null;
                     PersistCloudQueue();
+                }
+                }
+                catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception loopEx)
+                {
+                    Console.WriteLine($"[Cloud Supervisor] Recovered from unexpected error: {loopEx.Message}");
+                    try { await Task.Delay(1000, lifetimeToken); } catch { break; }
                 }
             }
         }

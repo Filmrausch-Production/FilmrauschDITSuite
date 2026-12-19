@@ -28,6 +28,12 @@ namespace FilmrauschDITSuite.IO.MHL
             string timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH-mm-ss-fffZ");
             string mhlFileName = $"Ingest_{timestamp}.mhl";
             string mhlPath = Path.Combine(mhlFolder, mhlFileName);
+            int disambig = 1;
+            while (File.Exists(mhlPath))
+            {
+                mhlFileName = $"Ingest_{timestamp}_{disambig++}.mhl";
+                mhlPath = Path.Combine(mhlFolder, mhlFileName);
+            }
 
             XNamespace ns = "urn:ASC:MHL:v2.0";
             var root = new XElement(ns + "hashlist", new XAttribute("version", "2.0"));
@@ -42,9 +48,10 @@ namespace FilmrauschDITSuite.IO.MHL
 
             foreach (var entry in entries)
             {
+                string normalizedRel = (entry.RelativePath ?? string.Empty).Replace('\\', '/');
                 var hashElement = new XElement(ns + "hash",
                     new XElement(ns + "file",
-                        new XElement(ns + "path", entry.RelativePath),
+                        new XElement(ns + "path", normalizedRel),
                         new XElement(ns + "size", entry.Size.ToString()),
                         new XElement(ns + "lastmodified", entry.LastModifiedUtc)
                     ),
@@ -55,7 +62,9 @@ namespace FilmrauschDITSuite.IO.MHL
             }
 
             var doc = new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root);
-            doc.Save(mhlPath);
+            string tempMhlPath = $"{mhlPath}.{Guid.NewGuid():N}.tmp";
+            doc.Save(tempMhlPath);
+            File.Move(tempMhlPath, mhlPath, overwrite: true);
 
             UpdateChain(mhlFolder, mhlFileName, sourceName);
             return mhlPath;
@@ -93,7 +102,7 @@ namespace FilmrauschDITSuite.IO.MHL
                 new XElement(ns + "date", DateTime.UtcNow.ToString("O"))
             ));
 
-            string tempChainPath = chainPath + ".tmp";
+            string tempChainPath = $"{chainPath}.{Guid.NewGuid():N}.tmp";
             var doc = new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root);
             doc.Save(tempChainPath);
             File.Move(tempChainPath, chainPath, overwrite: true);

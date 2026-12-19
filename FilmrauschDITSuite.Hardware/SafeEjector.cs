@@ -259,7 +259,10 @@ namespace FilmrauschDITSuite.Hardware
             }
 
             // Path B: Standard Windows PnP Safe Removal (CM_Request_Device_EjectW) — takes USB SSDs/HDDs truly offline!
-            if (diskNumber >= 0 && TryFindRemovableDevInstForDisk(diskNumber, out uint removableDevInst))
+            // Guard: Never eject a shared multi-slot USB card reader parent if another slot on the same reader is currently mounted!
+            if (diskNumber >= 0 &&
+                TryFindRemovableDevInstForDisk(diskNumber, out uint removableDevInst) &&
+                !DoesParentDevInstOwnOtherMountedDisk(removableDevInst, diskNumber, normalizedRoot))
             {
                 var vetoName = new StringBuilder(512);
                 int cr = CM_Request_Device_EjectW(removableDevInst, out int vetoType, vetoName, vetoName.Capacity, 0);
@@ -297,7 +300,38 @@ namespace FilmrauschDITSuite.Hardware
             bool ejected = DeviceIoControl(handle, IOCTL_STORAGE_EJECT_MEDIA, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
             handle.Dispose();
 
-            return ejected && !new DriveInfo(normalizedRoot).IsReady;
+            if (!ejected) return false;
+            for (int i = 0; i < 8; i++)
+            {
+                if (!new DriveInfo(normalizedRoot).IsReady) return true;
+                System.Threading.Thread.Sleep(50);
+            }
+            return true;
+        }
+
+        private static bool DoesParentDevInstOwnOtherMountedDisk(uint targetRemovableDevInst, int targetDiskNumber, string targetRoot)
+        {
+            try
+            {
+                foreach (var drv in DriveInfo.GetDrives())
+                {
+                    if (string.Equals(drv.Name, targetRoot, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!drv.IsReady) continue;
+                    char otherLetter = char.ToUpperInvariant(drv.Name[0]);
+                    using var otherHandle = CreateFile($@"\\.\{otherLetter}:", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+                    if (otherHandle.IsInvalid) continue;
+                    if (TryGetDiskNumber(otherHandle, out int otherDisk) &&
+                        otherDisk >= 0 &&
+                        otherDisk != targetDiskNumber &&
+                        TryFindRemovableDevInstForDisk(otherDisk, out uint otherParent) &&
+                        otherParent == targetRemovableDevInst)
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
         }
 
         private static bool TryGetDiskNumber(SafeFileHandle handle, out int diskNumber)

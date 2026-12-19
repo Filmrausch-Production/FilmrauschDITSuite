@@ -35,8 +35,46 @@ namespace FilmrauschDITSuite.IO.MHL
 
         private static readonly HashSet<string> IgnoredSystemFiles = new(StringComparer.OrdinalIgnoreCase)
         {
-            ".DS_Store", "Thumbs.db", "desktop.ini"
+            ".DS_Store", "Thumbs.db", "desktop.ini", ".pingpong-sync-id", ".filmrausch-sync-id"
         };
+
+        private static readonly EnumerationOptions SafeDiskEnumOptions = new()
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.System | FileAttributes.ReparsePoint
+        };
+
+        private static IEnumerable<string> SafeEnumerateVerificationDiskFiles(string root)
+        {
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                string cur = stack.Pop();
+                IEnumerable<string> files;
+                try { files = Directory.EnumerateFiles(cur, "*", SafeDiskEnumOptions); }
+                catch { continue; }
+                foreach (var f in files) yield return f;
+
+                IEnumerable<string> subDirs;
+                try { subDirs = Directory.EnumerateDirectories(cur, "*", SafeDiskEnumOptions); }
+                catch { continue; }
+                foreach (var d in subDirs)
+                {
+                    string leaf = Path.GetFileName(d);
+                    if (string.Equals(leaf, "ascmhl", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".filmrausch-sync-undo", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, "$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, "System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".Spotlight-V100", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".fseventsd", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".Trashes", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    stack.Push(d);
+                }
+            }
+        }
 
         public async Task<MhlVerificationReport> VerifyFolderAsync(
             string rootFolderPath,
@@ -44,7 +82,7 @@ namespace FilmrauschDITSuite.IO.MHL
             CancellationToken ct = default)
         {
             var startedUtc = DateTime.UtcNow;
-            string fullRoot = Path.GetFullPath(rootFolderPath).TrimEnd('\\', '/');
+            string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootFolderPath));
 
             if (!Directory.Exists(fullRoot))
             {
@@ -117,7 +155,14 @@ namespace FilmrauschDITSuite.IO.MHL
             }
 
             var items = new List<MhlFileVerificationItem>(parseErrors);
-            long totalExpectedBytes = expectedByRelPath.Values.Sum(v => Math.Max(0, v.Entry.Size));
+            long totalExpectedBytes = 0;
+            foreach (var v in expectedByRelPath.Values)
+            {
+                if (v.Entry.Size > 0)
+                {
+                    totalExpectedBytes = unchecked(totalExpectedBytes + v.Entry.Size);
+                }
+            }
             long totalBytesHashed = 0;
             int processed = 0;
             int totalFiles = expectedByRelPath.Count;
@@ -253,15 +298,18 @@ namespace FilmrauschDITSuite.IO.MHL
             // Detect extra / unlisted files on disk (outside ascmhl/ and system junk)
             if (!cancelled)
             {
-                string mhlDirPrefix = Path.GetFullPath(mhlDir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
-                foreach (var diskFile in Directory.EnumerateFiles(fullRoot, "*", SearchOption.AllDirectories))
+                foreach (var diskFile in SafeEnumerateVerificationDiskFiles(fullRoot))
                 {
                     if (ct.IsCancellationRequested) { cancelled = true; break; }
                     string fullDisk = Path.GetFullPath(diskFile);
-                    if (fullDisk.StartsWith(mhlDirPrefix, StringComparison.OrdinalIgnoreCase)) continue;
                     string fileName = Path.GetFileName(fullDisk);
                     if (IgnoredSystemFiles.Contains(fileName)) continue;
-                    if (fullDisk.Contains($"{Path.DirectorySeparatorChar}.filmrausch-sync-undo{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (fileName.Contains(".fr_proxy_tmp", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.EndsWith(".pingpong-temp", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.EndsWith(".offload-temp", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.EndsWith(".cloud-temp", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.StartsWith(".fr_ro_probe_", StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     string rel = NormalizeRelativePath(Path.GetRelativePath(fullRoot, fullDisk));
                     if (!expectedByRelPath.ContainsKey(rel))
@@ -325,9 +373,16 @@ namespace FilmrauschDITSuite.IO.MHL
                         {
                             string rawName = el.Value?.Trim() ?? string.Empty;
                             if (string.IsNullOrEmpty(rawName)) continue;
-                            string candidate = Path.GetFullPath(Path.Combine(mhlDir, rawName));
-                            if (File.Exists(candidate) && !result.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+                            // Strict confinement inside mhlDir + .mhl extension check so crafted ascmhl_chain.xml
+                            // can never point outside ascmhl/ or trigger SMB/UNC network probes!
+                            string candidate = ResolveSafePath(mhlDir, rawName);
+                            if (!string.IsNullOrEmpty(candidate) &&
+                                string.Equals(Path.GetExtension(candidate), ".mhl", StringComparison.OrdinalIgnoreCase) &&
+                                File.Exists(candidate) &&
+                                !result.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+                            {
                                 result.Add(candidate);
+                            }
                         }
                     }
                 }
@@ -498,8 +553,11 @@ namespace FilmrauschDITSuite.IO.MHL
 
             try
             {
-                string combined = Path.GetFullPath(Path.Combine(fullRoot, relativePath.Replace('/', Path.DirectorySeparatorChar)));
-                string rootPrefix = fullRoot.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                string normRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullRoot));
+                string rootPrefix = normRoot.EndsWith(Path.DirectorySeparatorChar)
+                    ? normRoot
+                    : normRoot + Path.DirectorySeparatorChar;
+                string combined = Path.GetFullPath(Path.Combine(normRoot, relativePath.Replace('/', Path.DirectorySeparatorChar)));
                 return combined.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) ? combined : string.Empty;
             }
             catch

@@ -53,10 +53,16 @@ namespace FilmrauschDITSuite.IO
             StateManager? stateManager = null,
             bool aggressiveManualClean = false,
             long maxMediaCacheBytes = 500L * 1024 * 1024,
-            int maxMediaCacheAgeDays = 90)
+            int maxMediaCacheAgeDays = 90,
+            bool hasActiveOperations = false)
         {
             long bytesFreed = 0;
-            int tempRemoved = CleanTempLeftovers(aggressiveManualClean ? 0 : 12, ref bytesFreed);
+            // Never use age 0 on live temp / undo / proxy artifacts while a sync, offload, or proxy job is running!
+            int tempMinAgeHours = aggressiveManualClean ? (hasActiveOperations ? 2 : 0) : 12;
+            int driveMinAgeHours = aggressiveManualClean ? (hasActiveOperations ? 2 : 0) : 24;
+
+            int tempRemoved = CleanTempLeftovers(tempMinAgeHours, ref bytesFreed);
+            tempRemoved += CleanOldFeedbackDrafts(maxAgeDays: 30, ref bytesFreed);
 
             var profiles = activeSyncProfiles?.ToList() ?? new List<SyncProfile>();
             var proxyFolders = activeProxyFolders?.ToList() ?? new List<ProxyWatchFolder>();
@@ -80,7 +86,7 @@ namespace FilmrauschDITSuite.IO
                     rootsToSweep.Add(wf.CustomOutputRoot);
             }
 
-            int staleDriveArtifacts = CleanStaleDriveLeftovers(rootsToSweep, aggressiveManualClean ? 0 : 24, ref bytesFreed);
+            int staleDriveArtifacts = CleanStaleDriveLeftovers(rootsToSweep, driveMinAgeHours, ref bytesFreed);
             int cachePruned = PruneMediaCache(
                 aggressiveManualClean ? 0 : maxMediaCacheBytes,
                 aggressiveManualClean ? 0 : maxMediaCacheAgeDays,
@@ -101,7 +107,7 @@ namespace FilmrauschDITSuite.IO
             if (!Directory.Exists(_tempDir)) return 0;
             DateTime cutoff = DateTime.UtcNow.AddHours(-minAgeHours);
 
-            string[] filePatterns = { "fr_braw_audio_*.wav", "filmrausch_ff_*.json" };
+            string[] filePatterns = { "fr_braw_audio_*.wav", "filmrausch_ff_*.json", "fr_drawtext_*.txt", "fr_lut_*.cube" };
             foreach (var pattern in filePatterns)
             {
                 try
@@ -148,6 +154,34 @@ namespace FilmrauschDITSuite.IO
                 catch { }
             }
 
+            return removed;
+        }
+
+        private int CleanOldFeedbackDrafts(int maxAgeDays, ref long bytesFreed)
+        {
+            int removed = 0;
+            string feedbackDir = Path.Combine(_appDataDir, "Feedback");
+            if (!Directory.Exists(feedbackDir)) return 0;
+            DateTime cutoff = DateTime.UtcNow.AddDays(-maxAgeDays);
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(feedbackDir, "feedback_*.txt"))
+                {
+                    try
+                    {
+                        var fi = new FileInfo(file);
+                        if (fi.LastWriteTimeUtc < cutoff)
+                        {
+                            long len = fi.Length;
+                            fi.Delete();
+                            bytesFreed += len;
+                            removed++;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
             return removed;
         }
 
@@ -369,17 +403,29 @@ namespace FilmrauschDITSuite.IO
         {
             var stack = new Stack<(string Dir, int Depth)>();
             stack.Push((root, 0));
+            string[] tempPatterns = { "*.fr_proxy_tmp*", "*.pingpong-temp", "*.offload-temp", "*.cloud-temp", ".fr_ro_probe_*" };
             while (stack.Count > 0)
             {
                 var (cur, depth) = stack.Pop();
-                IEnumerable<string> files;
-                try { files = Directory.EnumerateFiles(cur, "*.fr_proxy_tmp*"); } catch { continue; }
-                foreach (var f in files) yield return f;
+                foreach (var pat in tempPatterns)
+                {
+                    IEnumerable<string> files;
+                    try { files = Directory.EnumerateFiles(cur, pat); } catch { continue; }
+                    foreach (var f in files) yield return f;
+                }
 
                 if (depth >= maxDepth) continue;
                 IEnumerable<string> dirs;
                 try { dirs = Directory.EnumerateDirectories(cur); } catch { continue; }
-                foreach (var d in dirs) stack.Push((d, depth + 1));
+                foreach (var d in dirs)
+                {
+                    string leaf = Path.GetFileName(d);
+                    if (string.Equals(leaf, "$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, "System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".filmrausch-sync-undo", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    stack.Push((d, depth + 1));
+                }
             }
         }
 

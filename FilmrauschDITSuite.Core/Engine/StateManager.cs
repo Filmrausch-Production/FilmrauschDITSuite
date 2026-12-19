@@ -4,15 +4,16 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using FilmrauschDITSuite.Core.Models;
+using FilmrauschDITSuite.Core.Security;
 
 namespace FilmrauschDITSuite.Core.Engine
 {
     public class StateManager
     {
         private static readonly JsonSerializerOptions WriteIndentedOptions = new() { WriteIndented = true };
+        private static readonly object SharedIoLock = new();
+        private static AppSettings? _sharedCachedSettings;
         private readonly string _dataDirectory;
-        private readonly object _ioLock = new();
-        private AppSettings? _cachedSettings;
 
         public StateManager()
         {
@@ -54,17 +55,31 @@ namespace FilmrauschDITSuite.Core.Engine
             return string.IsNullOrWhiteSpace(cleaned) ? "default" : cleaned;
         }
 
-        // Atomic, thread-safe JSON write via temp file + rename
+        // Atomic, durable, thread-safe JSON write via unique temp file + Flush(flushToDisk: true) + rename
         private void SaveJson<T>(string fileName, T data)
         {
             string targetPath = ResolveSafeFilePath(fileName);
-            string tempPath = targetPath + ".tmp";
-            var json = JsonSerializer.Serialize(data, WriteIndentedOptions);
+            string tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+            byte[] utf8Bytes = JsonSerializer.SerializeToUtf8Bytes(data, WriteIndentedOptions);
 
-            lock (_ioLock)
+            lock (SharedIoLock)
             {
-                File.WriteAllText(tempPath, json);
-                File.Move(tempPath, targetPath, overwrite: true);
+                try
+                {
+                    using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        fs.Write(utf8Bytes, 0, utf8Bytes.Length);
+                        fs.Flush(flushToDisk: true);
+                    }
+                    File.Move(tempPath, targetPath, overwrite: true);
+                }
+                finally
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        try { File.Delete(tempPath); } catch { }
+                    }
+                }
             }
         }
 
@@ -73,7 +88,7 @@ namespace FilmrauschDITSuite.Core.Engine
         {
             string filePath = ResolveSafeFilePath(fileName);
 
-            lock (_ioLock)
+            lock (SharedIoLock)
             {
                 if (!File.Exists(filePath)) return default;
 
@@ -103,18 +118,40 @@ namespace FilmrauschDITSuite.Core.Engine
 
         public void SaveSettings(AppSettings settings)
         {
-            SaveJson("PingPong_Settings.json", settings);
-            lock (_ioLock) _cachedSettings = settings;
+            string plainSecret = DpapiSecretProtector.Unprotect(settings.GoogleOAuthClientSecret);
+            string originalProp = settings.GoogleOAuthClientSecret;
+            try
+            {
+                if (!string.IsNullOrEmpty(plainSecret))
+                {
+                    settings.GoogleOAuthClientSecret = DpapiSecretProtector.Protect(plainSecret);
+                }
+                SaveJson("PingPong_Settings.json", settings);
+            }
+            finally
+            {
+                settings.GoogleOAuthClientSecret = plainSecret;
+            }
+            lock (SharedIoLock) _sharedCachedSettings = settings;
         }
 
         public AppSettings LoadSettings()
         {
-            lock (_ioLock)
+            lock (SharedIoLock)
             {
-                if (_cachedSettings != null) return _cachedSettings;
+                if (_sharedCachedSettings != null) return _sharedCachedSettings;
             }
             var loaded = LoadJson<AppSettings>("PingPong_Settings.json") ?? new AppSettings();
-            lock (_ioLock) _cachedSettings = loaded;
+            if (!string.IsNullOrEmpty(loaded.GoogleOAuthClientSecret))
+            {
+                bool needsMigration = !DpapiSecretProtector.IsProtected(loaded.GoogleOAuthClientSecret) && OperatingSystem.IsWindows();
+                loaded.GoogleOAuthClientSecret = DpapiSecretProtector.Unprotect(loaded.GoogleOAuthClientSecret);
+                if (needsMigration && !string.IsNullOrEmpty(loaded.GoogleOAuthClientSecret))
+                {
+                    try { SaveSettings(loaded); } catch { }
+                }
+            }
+            lock (SharedIoLock) _sharedCachedSettings = loaded;
             return loaded;
         }
 
@@ -125,15 +162,24 @@ namespace FilmrauschDITSuite.Core.Engine
             => SaveJson($"State_{SanitizeIdentifier(folderId)}.json", state);
 
         public Dictionary<string, FileStateEntity> LoadFolderState(string folderId)
-            => LoadJson<Dictionary<string, FileStateEntity>>($"State_{SanitizeIdentifier(folderId)}.json") ?? new Dictionary<string, FileStateEntity>();
+        {
+            var raw = LoadJson<Dictionary<string, FileStateEntity>>($"State_{SanitizeIdentifier(folderId)}.json");
+            return raw != null
+                ? new Dictionary<string, FileStateEntity>(raw, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, FileStateEntity>(StringComparer.OrdinalIgnoreCase);
+        }
 
         // --- PER-PROFILE DELETION TOMBSTONES (PREVENT OFFLINE SHUTTLE RESURRECTION) ---
         public void SaveDeletionTombstones(string profileId, Dictionary<string, DateTime> tombstones)
             => SaveJson($"Tombstones_{SanitizeIdentifier(profileId)}.json", tombstones);
 
         public Dictionary<string, DateTime> LoadDeletionTombstones(string profileId)
-            => LoadJson<Dictionary<string, DateTime>>($"Tombstones_{SanitizeIdentifier(profileId)}.json")
-               ?? new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        {
+            var raw = LoadJson<Dictionary<string, DateTime>>($"Tombstones_{SanitizeIdentifier(profileId)}.json");
+            return raw != null
+                ? new Dictionary<string, DateTime>(raw, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        }
 
         // --- SYNC PROFILES ---
         public void SaveSyncProfiles(List<SyncProfile> profiles) => SaveJson("SyncProfiles.json", profiles);
@@ -148,15 +194,61 @@ namespace FilmrauschDITSuite.Core.Engine
         public List<OffloadPreset> LoadOffloadPresets() => LoadJson<List<OffloadPreset>>("OffloadPresets.json") ?? new List<OffloadPreset>();
 
         // --- CLOUD DELIVERY TARGETS & PERSISTENT UPLOAD QUEUE ---
-        public void SaveCloudTargets(List<CloudDeliveryTarget> targets) => SaveJson("CloudTargets.json", targets);
-        public List<CloudDeliveryTarget> LoadCloudTargets() => LoadJson<List<CloudDeliveryTarget>>("CloudTargets.json") ?? new List<CloudDeliveryTarget>();
+        public void SaveCloudTargets(List<CloudDeliveryTarget> targets)
+        {
+            var plainSecrets = new string[targets.Count];
+            for (int i = 0; i < targets.Count; i++)
+            {
+                plainSecrets[i] = DpapiSecretProtector.Unprotect(targets[i].S3SecretAccessKey);
+            }
+
+            try
+            {
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(plainSecrets[i]))
+                        targets[i].S3SecretAccessKey = DpapiSecretProtector.Protect(plainSecrets[i]);
+                }
+                SaveJson("CloudTargets.json", targets);
+            }
+            finally
+            {
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    targets[i].S3SecretAccessKey = plainSecrets[i];
+                }
+            }
+        }
+
+        public List<CloudDeliveryTarget> LoadCloudTargets()
+        {
+            var targets = LoadJson<List<CloudDeliveryTarget>>("CloudTargets.json") ?? new List<CloudDeliveryTarget>();
+            bool migratedAny = false;
+            foreach (var t in targets)
+            {
+                if (!string.IsNullOrEmpty(t.S3SecretAccessKey))
+                {
+                    if (!DpapiSecretProtector.IsProtected(t.S3SecretAccessKey) && OperatingSystem.IsWindows())
+                        migratedAny = true;
+                    t.S3SecretAccessKey = DpapiSecretProtector.Unprotect(t.S3SecretAccessKey);
+                }
+            }
+            if (migratedAny)
+            {
+                try { SaveCloudTargets(targets); } catch { }
+            }
+            return targets;
+        }
 
         public void SaveCloudQueue(List<CloudUploadItem> items) => SaveJson("CloudQueue.json", items);
         public List<CloudUploadItem> LoadCloudQueue() => LoadJson<List<CloudUploadItem>>("CloudQueue.json") ?? new List<CloudUploadItem>();
 
-        // --- PROXY GENERATOR WATCH FOLDERS ---
+        // --- PROXY GENERATOR WATCH FOLDERS & PERSISTENT QUEUE ---
         public void SaveProxyWatchFolders(List<ProxyWatchFolder> folders) => SaveJson("ProxyWatchFolders.json", folders);
         public List<ProxyWatchFolder> LoadProxyWatchFolders() => LoadJson<List<ProxyWatchFolder>>("ProxyWatchFolders.json") ?? new List<ProxyWatchFolder>();
+
+        public void SaveProxyQueue(List<ProxyJobItem> jobs) => SaveJson("ProxyJobQueue.json", jobs);
+        public List<ProxyJobItem> LoadProxyQueue() => LoadJson<List<ProxyJobItem>>("ProxyJobQueue.json") ?? new List<ProxyJobItem>();
 
         // --- PERSISTENT TRANSFER HISTORY LEDGER (FOR REPORTS & DAILY PDF EXPORTS) ---
         private string GetHistoryDirectory()
@@ -173,15 +265,28 @@ namespace FilmrauschDITSuite.Core.Engine
             string stamp = record.StartedUtc.ToString("yyyyMMdd_HHmmss");
             string fileName = $"{stamp}_{SanitizeIdentifier(record.RecordId)}.json";
             string targetPath = Path.GetFullPath(Path.Combine(dir, fileName));
-            string tempPath = targetPath + ".tmp";
+            string tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
 
-            var options = new JsonSerializerOptions { WriteIndented = true };
-            string json = JsonSerializer.Serialize(record, options);
+            byte[] utf8Bytes = JsonSerializer.SerializeToUtf8Bytes(record, WriteIndentedOptions);
 
-            lock (_ioLock)
+            lock (SharedIoLock)
             {
-                File.WriteAllText(tempPath, json);
-                File.Move(tempPath, targetPath, overwrite: true);
+                try
+                {
+                    using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        fs.Write(utf8Bytes, 0, utf8Bytes.Length);
+                        fs.Flush(flushToDisk: true);
+                    }
+                    File.Move(tempPath, targetPath, overwrite: true);
+                }
+                finally
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        try { File.Delete(tempPath); } catch { }
+                    }
+                }
             }
         }
 
@@ -190,7 +295,7 @@ namespace FilmrauschDITSuite.Core.Engine
             string dir = GetHistoryDirectory();
             var records = new List<TransferRecord>();
 
-            lock (_ioLock)
+            lock (SharedIoLock)
             {
                 if (!Directory.Exists(dir)) return records;
                 foreach (var file in Directory.GetFiles(dir, "*.json"))
@@ -217,7 +322,7 @@ namespace FilmrauschDITSuite.Core.Engine
             string dir = GetHistoryDirectory();
             string safeId = SanitizeIdentifier(recordId);
 
-            lock (_ioLock)
+            lock (SharedIoLock)
             {
                 foreach (var file in Directory.GetFiles(dir, $"*_{safeId}.json"))
                 {

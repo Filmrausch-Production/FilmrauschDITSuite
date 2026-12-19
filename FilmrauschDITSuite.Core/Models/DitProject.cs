@@ -119,9 +119,17 @@ namespace FilmrauschDITSuite.Core.Models
             }
         }
 
+        private Dictionary<string, string> _offloadDestinationVolumeSerials = new(StringComparer.OrdinalIgnoreCase);
+
         // --- PROJECT-STORED OFFLOAD BACKUP LOCATIONS, NAMING, AUTO-PROXY & CARD SAFETY ---
         public List<string> OffloadDestinationRoots { get; set; } = new();
-        public Dictionary<string, string> OffloadDestinationVolumeSerials { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> OffloadDestinationVolumeSerials
+        {
+            get => _offloadDestinationVolumeSerials;
+            set => _offloadDestinationVolumeSerials = value != null
+                ? new Dictionary<string, string>(value, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
         public string OffloadFolderTemplate { get; set; } = string.Empty;
         public List<RegexRenameRule> OffloadRenameRules { get; set; } = new();
         public string OffloadVerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";

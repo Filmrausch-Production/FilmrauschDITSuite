@@ -103,7 +103,8 @@ namespace FilmrauschDITSuite.IO
             VerificationMode mode,
             IProgress<TransferTelemetry>? progress = null,
             CancellationToken cancellationToken = default,
-            AsyncPauseGate? pauseGate = null)
+            AsyncPauseGate? pauseGate = null,
+            Action<int, string>? beforeFinalSwap = null)
         {
             string tempPath = destinationPath + ".pingpong-temp";
             bool transferFailed = false;
@@ -136,6 +137,7 @@ namespace FilmrauschDITSuite.IO
                     }
 
                     await destStream.FlushAsync(cancellationToken);
+                    await Task.Run(() => destStream.Flush(flushToDisk: true), cancellationToken);
                 }
 
                 var (sourceHex, mhlFormat) = sourceHasher.FinalizeHash();
@@ -167,7 +169,14 @@ namespace FilmrauschDITSuite.IO
                     }
                 }
 
-                // 3. Atomic finalize & timestamp preservation
+                // 3. Atomic finalize & timestamp preservation (stage existing file ONLY right before swap!)
+                beforeFinalSwap?.Invoke(0, destinationPath);
+                if (File.Exists(destinationPath))
+                {
+                    var attrs = File.GetAttributes(destinationPath);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(destinationPath, attrs & ~FileAttributes.ReadOnly);
+                }
                 File.Move(tempPath, destinationPath, overwrite: true);
 
                 File.SetLastWriteTimeUtc(destinationPath, File.GetLastWriteTimeUtc(sourcePath));
@@ -200,14 +209,15 @@ namespace FilmrauschDITSuite.IO
             VerificationMode mode,
             IProgress<TransferTelemetry>? progress = null,
             CancellationToken cancellationToken = default,
-            AsyncPauseGate? pauseGate = null)
+            AsyncPauseGate? pauseGate = null,
+            Action<int, string>? beforeFinalSwap = null)
         {
             if (destinationPaths == null || destinationPaths.Count == 0)
                 throw new ArgumentException("At least one destination path is required.", nameof(destinationPaths));
 
             if (destinationPaths.Count == 1)
             {
-                return await CopyAndVerifyAsync(sourcePath, destinationPaths[0], mode, progress, cancellationToken, pauseGate);
+                return await CopyAndVerifyAsync(sourcePath, destinationPaths[0], mode, progress, cancellationToken, pauseGate, beforeFinalSwap);
             }
 
             var tempPaths = destinationPaths.Select(d => d + ".pingpong-temp").ToList();
@@ -261,6 +271,7 @@ namespace FilmrauschDITSuite.IO
                     }
 
                     await Task.WhenAll(destStreams.Select(s => s.FlushAsync(cancellationToken)));
+                    await Task.WhenAll(destStreams.Select(s => Task.Run(() => s.Flush(flushToDisk: true), cancellationToken)));
                 }
                 finally
                 {
@@ -315,6 +326,7 @@ namespace FilmrauschDITSuite.IO
                 for (int i = 0; i < tempPaths.Count; i++)
                 {
                     string finalPath = destinationPaths[i];
+                    beforeFinalSwap?.Invoke(i, finalPath);
                     if (File.Exists(finalPath))
                     {
                         var attrs = File.GetAttributes(finalPath);

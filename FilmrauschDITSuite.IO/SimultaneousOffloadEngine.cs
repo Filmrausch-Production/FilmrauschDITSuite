@@ -74,31 +74,29 @@ namespace FilmrauschDITSuite.IO
                 };
             }
 
-            // Validate chained Regex file & folder rename rules + per-folder counters + context routing collisions!
-            bool hasRenameRules = request.RenameRules != null && request.RenameRules.Any(r => r.IsEnabled && !string.IsNullOrEmpty(r.Pattern));
-            bool hasContextRouting = request.PerFileContextFolders != null && request.PerFileContextFolders.Values.Any(v => !string.IsNullOrWhiteSpace(v));
-            if (hasRenameRules || hasContextRouting)
+            // Always validate batch target resolution (catches both regex collisions AND case-insensitive source collisions!)
+            var (preflightTargetMap, renameVal) = RegexRenameEngine.ResolveBatchTargets(
+                sourceFiles.Select(f => f.RelativePath),
+                request.RenameRules,
+                request.PerFileContextFolders,
+                maxPreviewItems: 1);
+            if (!renameVal.IsValid)
             {
-                var renameVal = RegexRenameEngine.ValidateAndPreview(
-                    sourceFiles.Select(f => f.RelativePath),
-                    request.RenameRules,
-                    maxPreviewItems: 1,
-                    request.PerFileContextFolders);
-                if (!renameVal.IsValid)
+                return new OffloadPreFlightResult
                 {
-                    return new OffloadPreFlightResult
-                    {
-                        CanProceed = false,
-                        SourceFileCount = sourceFiles.Count,
-                        SourceTotalBytes = totalBytes,
-                        ResolvedRelativeSubPath = relSub,
-                        ErrorMessage = renameVal.ErrorMessage
-                    };
-                }
+                    CanProceed = false,
+                    SourceFileCount = sourceFiles.Count,
+                    SourceTotalBytes = totalBytes,
+                    ResolvedRelativeSubPath = relSub,
+                    ErrorMessage = renameVal.ErrorMessage
+                };
             }
 
             var destChecks = new List<OffloadDestinationCheck>();
             string firstBlockingError = string.Empty;
+            var exactMatchedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var conflictSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sampleConflicts = new List<string>();
 
             foreach (var destRoot in cleanedDests)
             {
@@ -122,6 +120,35 @@ namespace FilmrauschDITSuite.IO
                 bool enoughSpace = online && freeBytes >= (totalBytes + SafetyFreeSpaceBufferBytes);
                 bool exists = online && Directory.Exists(resolvedTarget) && Directory.EnumerateFileSystemEntries(resolvedTarget).Any();
 
+                // Full duplicate & filename collision check inside the destination folder!
+                int targetConflictsHere = 0;
+                int targetExactHere = 0;
+                if (exists)
+                {
+                    foreach (var sf in sourceFiles)
+                    {
+                        string mappedRel = preflightTargetMap.TryGetValue(sf.RelativePath, out var mr) ? mr : sf.RelativePath;
+                        string candidateDest = Path.GetFullPath(Path.Combine(resolvedTarget, mappedRel));
+                        if (!File.Exists(candidateDest)) continue;
+                        try
+                        {
+                            var dfi = new FileInfo(candidateDest);
+                            if (dfi.Length == sf.Size && Math.Abs((dfi.LastWriteTimeUtc - sf.LastWriteUtc).TotalSeconds) <= 2.1)
+                            {
+                                targetExactHere++;
+                                exactMatchedSet.Add(mappedRel);
+                            }
+                            else
+                            {
+                                targetConflictsHere++;
+                                if (conflictSet.Add(mappedRel) && sampleConflicts.Count < 5)
+                                    sampleConflicts.Add(Path.GetFileName(mappedRel));
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
                 string warn = string.Empty;
                 if (!online)
                 {
@@ -133,9 +160,15 @@ namespace FilmrauschDITSuite.IO
                     warn = $"Insufficient space (need {TransferFileRecord.FormatBytes(totalBytes + SafetyFreeSpaceBufferBytes)}, only {TransferFileRecord.FormatBytes(freeBytes)} free).";
                     if (string.IsNullOrEmpty(firstBlockingError)) firstBlockingError = $"Insufficient free space on '{destRoot}'.";
                 }
+                else if (targetConflictsHere > 0)
+                {
+                    warn = $"⚠ {targetConflictsHere} conflicting file(s) with same name exist in destination — you will be prompted (never overwritten).";
+                }
                 else if (exists)
                 {
-                    warn = "Roll folder already exists — existing verified files will be skipped if enabled.";
+                    warn = targetExactHere > 0
+                        ? $"Folder exists ({targetExactHere} duplicate file(s) detected — you will be prompted)."
+                        : "Folder exists — existing verified files will be checked.";
                 }
 
                 destChecks.Add(new OffloadDestinationCheck
@@ -157,6 +190,9 @@ namespace FilmrauschDITSuite.IO
                 SourceTotalBytes = totalBytes,
                 ResolvedRelativeSubPath = relSub,
                 Destinations = destChecks,
+                ExactMatchingFilesOnTarget = exactMatchedSet.Count,
+                ConflictingFilesOnTarget = conflictSet.Count,
+                SampleConflictNames = sampleConflicts,
                 ErrorMessage = firstBlockingError
             };
         }
@@ -181,11 +217,15 @@ namespace FilmrauschDITSuite.IO
 
             string sourceFull = Path.GetFullPath(request.SourcePath.Trim());
             var sourceFiles = FilterSelectedFiles(EnumerateSourceFiles(sourceFull), request.SelectedRelativePaths);
-            var (targetPathBySource, _) = RegexRenameEngine.ResolveBatchTargets(
+            var (targetPathBySource, batchVal) = RegexRenameEngine.ResolveBatchTargets(
                 sourceFiles.Select(f => f.RelativePath),
                 request.RenameRules,
                 request.PerFileContextFolders,
                 maxPreviewItems: 0);
+            if (!batchVal.IsValid)
+            {
+                throw new InvalidOperationException(batchVal.ErrorMessage);
+            }
             var targetFolders = preflight.Destinations.Select(d => d.ResolvedTargetFolder).ToList();
 
             if (auditRecord != null)
@@ -312,6 +352,39 @@ namespace FilmrauschDITSuite.IO
                             RecordVerifiedEntry(src, targetRelPath, destFinalPaths, targetFolders, existingHash, existingMhlFmt, vMode, mhlByTarget, auditFiles, auditRecord, wasSkippedExisting: true);
                             Report(0, 0, "Verified existing:", targetFileName, force: true);
                             continue;
+                        }
+                    }
+
+                    // HARD ZERO-OVERWRITE GUARANTEE:
+                    // If ANY target already has a file at destFinalPaths[i] (which was NOT verified identical above),
+                    // NEVER overwrite it! Either suffix as Name_dup1.ext (KeepBothWithSuffix) or abort safely.
+                    if (destFinalPaths.Any(File.Exists))
+                    {
+                        if (request.CollisionPolicy == OffloadCollisionPolicy.KeepBothWithSuffix)
+                        {
+                            string dirPart = Path.GetDirectoryName(targetRelPath) ?? string.Empty;
+                            string stem = Path.GetFileNameWithoutExtension(targetRelPath);
+                            string ext = Path.GetExtension(targetRelPath);
+                            int dupIdx = 1;
+                            while (true)
+                            {
+                                string candidateName = $"{stem}_dup{dupIdx}{ext}";
+                                string candidateRel = string.IsNullOrEmpty(dirPart) ? candidateName : Path.Combine(dirPart, candidateName);
+                                var candidateDests = targetFolders.Select(t => Path.GetFullPath(Path.Combine(t, candidateRel))).ToList();
+                                if (!candidateDests.Any(File.Exists))
+                                {
+                                    targetRelPath = candidateRel;
+                                    targetFileName = candidateName;
+                                    destFinalPaths = candidateDests;
+                                    break;
+                                }
+                                dupIdx++;
+                            }
+                        }
+                        else
+                        {
+                            throw new InvalidOperationException(
+                                $"Blocked clip overwrite: '{targetRelPath}' already exists in destination with different content. Choose a new Roll (+1) or Keep Both.");
                         }
                     }
 
@@ -447,6 +520,7 @@ namespace FilmrauschDITSuite.IO
                     }
 
                     await Task.WhenAll(destStreams.Select(s => s.FlushAsync(ct)));
+                    await Task.WhenAll(destStreams.Select(s => Task.Run(() => s.Flush(flushToDisk: true), ct)));
                 }
                 finally
                 {
@@ -507,13 +581,7 @@ namespace FilmrauschDITSuite.IO
                 for (int i = 0; i < tempPaths.Count; i++)
                 {
                     string finalPath = destinationPaths[i];
-                    if (File.Exists(finalPath))
-                    {
-                        var attrs = File.GetAttributes(finalPath);
-                        if ((attrs & FileAttributes.ReadOnly) != 0)
-                            File.SetAttributes(finalPath, attrs & ~FileAttributes.ReadOnly);
-                    }
-                    File.Move(tempPaths[i], finalPath, overwrite: true);
+                    File.Move(tempPaths[i], finalPath, overwrite: false);
                     File.SetLastWriteTimeUtc(finalPath, srcWrite);
                     File.SetCreationTimeUtc(finalPath, srcCreate);
                 }

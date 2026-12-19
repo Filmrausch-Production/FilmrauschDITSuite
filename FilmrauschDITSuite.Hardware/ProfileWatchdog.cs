@@ -302,7 +302,10 @@ namespace FilmrauschDITSuite.Hardware
             try
             {
                 if (!File.Exists(fullPath)) return false;
-                using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.None);
+                // Open with FileAccess.Read + FileShare.Read:
+                // - Active writers (Explorer copy, NLE render, offload, ffmpeg) lack FileShare.Write here -> throws 0x80070020 (busy!)
+                // - Read-only viewers (DaVinci Resolve, Premiere, BRAW Player) share FileShare.Read -> succeeds without starving auto-syncs!
+                using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
                 return false;
             }
             catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020) || ex.HResult == unchecked((int)0x80070021))
@@ -418,6 +421,8 @@ namespace FilmrauschDITSuite.Hardware
             if (fileName.EndsWith(".pingpong-temp", StringComparison.OrdinalIgnoreCase) ||
                 fileName.EndsWith(".offload-temp", StringComparison.OrdinalIgnoreCase) ||
                 fileName.EndsWith(".cloud-temp", StringComparison.OrdinalIgnoreCase) ||
+                fileName.Contains(".fr_proxy_tmp", StringComparison.OrdinalIgnoreCase) ||
+                fileName.StartsWith(".fr_ro_probe_", StringComparison.OrdinalIgnoreCase) ||
                 fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ||
                 fileName.EndsWith(".partial", StringComparison.OrdinalIgnoreCase) ||
                 fileName.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
@@ -450,6 +455,7 @@ namespace FilmrauschDITSuite.Hardware
 
         private static List<string> NormalizePaths(IEnumerable<string> paths)
             => paths.Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(p => { try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)); } catch { return p.Trim(); } })
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 

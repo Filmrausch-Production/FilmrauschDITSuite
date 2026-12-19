@@ -107,6 +107,7 @@ namespace FilmrauschDITSuite.Core.Models
         public bool AutoEjectSource { get; set; } = false;
         public bool DoubleVerifySource { get; set; } = false;
         public bool SkipExistingVerified { get; set; } = true;
+        public OffloadCollisionPolicy CollisionPolicy { get; set; } = OffloadCollisionPolicy.AbortOnConflict;
         public int HashRetries { get; set; } = 3;
 
         [JsonIgnore]
@@ -134,6 +135,7 @@ namespace FilmrauschDITSuite.Core.Models
         public bool RequireTwoTargetsForFakeFormat { get; set; } = true;
         public bool DoubleVerifySource { get; set; } = false;
         public bool SkipExistingVerified { get; set; } = true;
+        public OffloadCollisionPolicy CollisionPolicy { get; set; } = OffloadCollisionPolicy.AbortOnConflict;
         public int HashRetries { get; set; } = 3;
         public List<RegexRenameRule> RenameRules { get; set; } = new();
 
@@ -173,6 +175,19 @@ namespace FilmrauschDITSuite.Core.Models
         public string EffectiveJobName => !string.IsNullOrWhiteSpace(CustomOffloadName)
             ? CustomOffloadName.Trim()
             : $"Offload {CameraLabel}_{RollLabel} (1→{DestinationRoots.Count})";
+    }
+
+    public enum OffloadCollisionPolicy
+    {
+        /// <summary>
+        /// Default safe mode: never overwrite any non-identical file on a backup target.
+        /// Identical files may be verified &amp; skipped; any differing file with the same name aborts safely.
+        /// </summary>
+        AbortOnConflict = 0,
+        /// <summary>
+        /// Never overwrite: keep existing file intact and save the incoming conflicting clip as Name_dup1.ext.
+        /// </summary>
+        KeepBothWithSuffix = 1
     }
 
     public enum OffloadProxyTargetMode
@@ -231,6 +246,10 @@ namespace FilmrauschDITSuite.Core.Models
         public long SourceTotalBytes { get; init; }
         public string ResolvedRelativeSubPath { get; init; } = string.Empty;
         public List<OffloadDestinationCheck> Destinations { get; init; } = new();
+        public int ExactMatchingFilesOnTarget { get; init; }
+        public int ConflictingFilesOnTarget { get; init; }
+        public List<string> SampleConflictNames { get; init; } = new();
+        public bool HasTargetDuplicatesOrCollisions => ExactMatchingFilesOnTarget > 0 || ConflictingFilesOnTarget > 0;
         public string ErrorMessage { get; init; } = string.Empty;
 
         public string SourceSummary => SourceFileCount > 0
@@ -283,7 +302,7 @@ namespace FilmrauschDITSuite.Core.Models
             string resolved = template;
             foreach (var kv in tokens)
             {
-                resolved = Regex.Replace(resolved, Regex.Escape(kv.Key), kv.Value, RegexOptions.IgnoreCase);
+                resolved = resolved.Replace(kv.Key, kv.Value, StringComparison.OrdinalIgnoreCase);
             }
 
             // Normalize separators & strip any path-traversal segments
@@ -307,7 +326,7 @@ namespace FilmrauschDITSuite.Core.Models
         {
             if (string.IsNullOrWhiteSpace(currentRoll)) return "A001";
             string trimmed = currentRoll.Trim();
-            var match = Regex.Match(trimmed, @"^(.*?)(\d+)$");
+            var match = Regex.Match(trimmed, @"^(.*?)(\d+)$", RegexOptions.None, TimeSpan.FromMilliseconds(200));
             if (!match.Success) return trimmed + "_02";
 
             string prefix = match.Groups[1].Value;

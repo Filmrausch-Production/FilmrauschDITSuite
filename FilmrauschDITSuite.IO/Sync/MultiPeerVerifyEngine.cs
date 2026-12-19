@@ -60,8 +60,46 @@ namespace FilmrauschDITSuite.IO.Sync
 
         private static readonly HashSet<string> AlwaysSkippedNames = new(StringComparer.OrdinalIgnoreCase)
         {
-            ".DS_Store", "Thumbs.db", "desktop.ini"
+            ".DS_Store", "Thumbs.db", "desktop.ini", ".pingpong-sync-id", ".filmrausch-sync-id"
         };
+
+        private static readonly EnumerationOptions SafeVerifyEnumOptions = new()
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.System | FileAttributes.ReparsePoint
+        };
+
+        private static IEnumerable<string> SafeEnumeratePeerFiles(string root)
+        {
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                string cur = stack.Pop();
+                IEnumerable<string> files;
+                try { files = Directory.EnumerateFiles(cur, "*", SafeVerifyEnumOptions); }
+                catch { continue; }
+                foreach (var f in files) yield return f;
+
+                IEnumerable<string> subDirs;
+                try { subDirs = Directory.EnumerateDirectories(cur, "*", SafeVerifyEnumOptions); }
+                catch { continue; }
+                foreach (var d in subDirs)
+                {
+                    string leaf = Path.GetFileName(d);
+                    if (string.Equals(leaf, "ascmhl", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".filmrausch-sync-undo", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, "$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, "System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".Spotlight-V100", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".fseventsd", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(leaf, ".Trashes", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    stack.Push(d);
+                }
+            }
+        }
 
         public async Task<PeerVerifyResult> VerifyAndSealPeersAsync(
             string profileName,
@@ -75,7 +113,7 @@ namespace FilmrauschDITSuite.IO.Sync
                 throw new InvalidOperationException("At least 2 online peer folders are required for Multi-Peer Verify & Seal.");
 
             var normalizedPeers = onlinePeers
-                .Select(p => Path.GetFullPath(p).TrimEnd('\\', '/'))
+                .Select(p => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p)))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -93,19 +131,20 @@ namespace FilmrauschDITSuite.IO.Sync
             {
                 ct.ThrowIfCancellationRequested();
                 string root = normalizedPeers[pIdx];
-                string mhlDirPrefix = Path.Combine(root, "ascmhl") + Path.DirectorySeparatorChar;
-                string undoDirPrefix = Path.Combine(root, ".filmrausch-sync-undo") + Path.DirectorySeparatorChar;
 
-                foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                foreach (var file in SafeEnumeratePeerFiles(root))
                 {
                     ct.ThrowIfCancellationRequested();
                     string full = Path.GetFullPath(file);
-                    if (full.StartsWith(mhlDirPrefix, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (full.StartsWith(undoDirPrefix, StringComparison.OrdinalIgnoreCase)) continue;
 
                     string fileName = Path.GetFileName(full);
                     if (AlwaysSkippedNames.Contains(fileName)) continue;
-                    if (fileName.Contains(".fr_proxy_tmp", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (fileName.Contains(".fr_proxy_tmp", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.EndsWith(".pingpong-temp", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.EndsWith(".offload-temp", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.EndsWith(".cloud-temp", StringComparison.OrdinalIgnoreCase) ||
+                        fileName.StartsWith(".fr_ro_probe_", StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     string rel = Path.GetRelativePath(root, full).Replace('\\', '/');
                     if (MatchesAnyIgnore(rel, fileName, ignores)) continue;
@@ -282,21 +321,25 @@ namespace FilmrauschDITSuite.IO.Sync
                 ReportProgress(progress, relPath, processedFiles, totalUniqueFiles, totalBytesHashed, totalBytesToHash, sw);
             }
 
-            // 3. Write fresh ASC-MHL v2.0 receipt to every online peer!
-            var mhlGen = new AscMhlGenerator();
+            // 3. ONLY write fresh ASC-MHL v2.0 seals when 100% of files across all peers matched with zero errors!
+            // Never stamp a corrupt or incomplete mirror with an authoritative ASC-MHL chain seal.
             var mhlPaths = new List<string>();
-            for (int pIdx = 0; pIdx < normalizedPeers.Count; pIdx++)
+            if (mismatchCount == 0 && missingCount == 0 && errorCount == 0)
             {
-                if (mhlEntriesPerPeer[pIdx].Count == 0) continue;
-                try
+                var mhlGen = new AscMhlGenerator();
+                for (int pIdx = 0; pIdx < normalizedPeers.Count; pIdx++)
                 {
-                    string receiptPath = mhlGen.GenerateReceipt(
-                        normalizedPeers[pIdx],
-                        mhlEntriesPerPeer[pIdx],
-                        $"PeerVerify_{profileName}");
-                    mhlPaths.Add(receiptPath);
+                    if (mhlEntriesPerPeer[pIdx].Count == 0) continue;
+                    try
+                    {
+                        string receiptPath = mhlGen.GenerateReceipt(
+                            normalizedPeers[pIdx],
+                            mhlEntriesPerPeer[pIdx],
+                            $"PeerVerify_{profileName}");
+                        mhlPaths.Add(receiptPath);
+                    }
+                    catch { }
                 }
-                catch { }
             }
 
             return new PeerVerifyResult
@@ -317,8 +360,8 @@ namespace FilmrauschDITSuite.IO.Sync
         public static string MapVerificationModeToMhlAlgo(string? verificationMode)
         {
             string s = (verificationMode ?? string.Empty).ToLowerInvariant();
+            if (s.Contains("xxhash3-128") || s.Contains("xxhash128") || s.Contains("xxh128")) return "xxh128";
             if (s.Contains("xxhash3") || s.Contains("xxh3")) return "xxh3";
-            if (s.Contains("xxhash128") || s.Contains("xxh128")) return "xxh128";
             if (s.Contains("xxhash64") || s.Contains("xxh64")) return "xxh64";
             if (s.Contains("sha-256") || s.Contains("sha256")) return "sha256";
             if (s.Contains("sha-1") || s.Contains("sha1")) return "sha1";

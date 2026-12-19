@@ -7,9 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Semantic version to build (e.g. 1.0.0)'
+        description: 'Semantic version to build (e.g. 1.1.2)'
         required: true
-        default: '1.0.0'
+        default: '1.1.2'
+
+permissions:
+  contents: read
 
 jobs:
   release-windows:
@@ -18,17 +21,24 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Resolve release version
+      - name: Resolve and validate release version
         id: ver
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
         shell: pwsh
         run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $v = "${{ github.event.inputs.version }}".TrimStart('v')
+          if ($env:EVENT_NAME -eq "workflow_dispatch") {
+            $v = "$env:INPUT_VERSION".Trim().TrimStart('v')
           } else {
-            $v = "${{ github.ref_name }}".TrimStart('v')
+            $v = "$env:REF_NAME".Trim().TrimStart('v')
           }
-          echo "version=$v" >> $env:GITHUB_OUTPUT
-          echo "tag=v$v" >> $env:GITHUB_OUTPUT
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid semantic version '$v'. Expected X.Y.Z (or X.Y.Z-prerelease)."
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "tag=v$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Building Filmrausch DIT Suite v$v"
 
       - name: Setup .NET 10
@@ -41,15 +51,18 @@ jobs:
         run: dotnet tool install -g vpk
 
       - name: Restore & Build Solution (Release)
+        env:
+          REL_VERSION: ${{ steps.ver.outputs.version }}
         shell: pwsh
-        run: dotnet build -c Release -p:Version=${{ steps.ver.outputs.version }}
+        run: dotnet build -c Release -p:Version="$env:REL_VERSION"
 
-      - name: Run Automated Verification Suite (22/22 Quality Gate)
+      - name: Run Automated Verification Suite (Quality Gate)
         shell: pwsh
         run: dotnet run --project FilmrauschDITSuite.TestRunner -c Release --no-build -- --ci
 
       - name: Publish Self-Contained win-x64 Binary (No Trimming)
         env:
+          REL_VERSION: ${{ steps.ver.outputs.version }}
           FILMRAUSCH_GDRIVE_CLIENT_ID: ${{ secrets.FILMRAUSCH_GDRIVE_CLIENT_ID }}
           FILMRAUSCH_GDRIVE_CLIENT_SECRET: ${{ secrets.FILMRAUSCH_GDRIVE_CLIENT_SECRET }}
           FILMRAUSCH_DROPBOX_CLIENT_ID: ${{ secrets.FILMRAUSCH_DROPBOX_CLIENT_ID }}
@@ -62,8 +75,9 @@ jobs:
             --self-contained true `
             -p:PublishTrimmed=false `
             -p:PublishReadyToRun=true `
-            -p:Version=${{ steps.ver.outputs.version }} `
+            -p:Version="$env:REL_VERSION" `
             -o ./publish/win-x64
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
       - name: Download Previous Releases for Delta Patches (best effort)
         shell: pwsh
@@ -73,11 +87,13 @@ jobs:
           vpk download github --repoUrl "https://github.com/Filmrausch-Production/FilmrauschDITSuite-Releases" -o ./Releases
 
       - name: Pack Velopack Windows Setup.exe & Delta Packages
+        env:
+          REL_VERSION: ${{ steps.ver.outputs.version }}
         shell: pwsh
         run: |
           vpk pack `
             -u FilmrauschDITSuiteApp `
-            -v ${{ steps.ver.outputs.version }} `
+            -v "$env:REL_VERSION" `
             --runtime win-x64 `
             -p ./publish/win-x64 `
             -e FilmrauschDITSuite.exe `
@@ -87,6 +103,7 @@ jobs:
             --packTitle "Filmrausch DIT Suite" `
             --packAuthors "Filmrausch Production" `
             -o ./Releases
+          if ($LASTEXITCODE -ne 0) { throw "vpk pack failed ($LASTEXITCODE)" }
 
       - name: Upload Installer Build Artifact
         uses: actions/upload-artifact@v4
@@ -96,27 +113,33 @@ jobs:
 
       - name: Publish to Public Releases Repo (FilmrauschDITSuite-Releases)
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          REL_TAG: ${{ steps.ver.outputs.tag }}
           RELEASES_REPO_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:RELEASES_REPO_TOKEN)) {
-            Write-Host "RELEASES_REPO_TOKEN secret is not set — skipping upload to FilmrauschDITSuite-Releases."
+            if ($env:EVENT_NAME -eq "push") {
+              throw "RELEASES_REPO_TOKEN secret is missing — cannot publish tagged release $env:REL_TAG."
+            }
+            Write-Warning "RELEASES_REPO_TOKEN secret is not set — skipping upload for manual workflow_dispatch."
             exit 0
           }
           vpk upload github `
             --repoUrl "https://github.com/Filmrausch-Production/FilmrauschDITSuite-Releases" `
             --token "$env:RELEASES_REPO_TOKEN" `
-            --tag "${{ steps.ver.outputs.tag }}" `
-            --releaseName "Filmrausch DIT Suite ${{ steps.ver.outputs.tag }}" `
+            --tag "$env:REL_TAG" `
+            --releaseName "Filmrausch DIT Suite $env:REL_TAG" `
             --merge `
             --publish `
             -o ./Releases
+          if ($LASTEXITCODE -ne 0) { throw "vpk upload github failed ($LASTEXITCODE)" }
 
-          # Populate GitHub Release body from CHANGELOG.md so the in-app Update Window shows exact changes before download/install
-          $tag = "${{ steps.ver.outputs.tag }}"
+          # Populate GitHub Release body from CHANGELOG.md with UTF-8 encoding so bullets/dashes render cleanly
+          $tag = "$env:REL_TAG"
           $notes = ""
           if (Test-Path "./CHANGELOG.md") {
-            $raw = Get-Content "./CHANGELOG.md" -Raw
+            $raw = Get-Content "./CHANGELOG.md" -Raw -Encoding UTF8
             $escapedTag = [regex]::Escape($tag)
             $m = [regex]::Match($raw, "(?ms)^## \[$escapedTag\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)")
             if (-not $m.Success) {
@@ -134,8 +157,9 @@ jobs:
             }
             try {
               $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Filmrausch-Production/FilmrauschDITSuite-Releases/releases/tags/$tag" -Headers $headers -Method Get
-              $patchBody = @{ body = $notes } | ConvertTo-Json -Depth 4
-              Invoke-RestMethod -Uri "https://api.github.com/repos/Filmrausch-Production/FilmrauschDITSuite-Releases/releases/$($rel.id)" -Headers $headers -Method Patch -Body $patchBody -ContentType "application/json" | Out-Null
+              $patchJson = @{ body = $notes } | ConvertTo-Json -Depth 4
+              $utf8Bytes = [System.Text.Encoding]::UTF8.GetBytes($patchJson)
+              Invoke-RestMethod -Uri "https://api.github.com/repos/Filmrausch-Production/FilmrauschDITSuite-Releases/releases/$($rel.id)" -Headers $headers -Method Patch -Body $utf8Bytes -ContentType "application/json; charset=utf-8" | Out-Null
               Write-Host "Updated GitHub Release notes for $tag from CHANGELOG.md."
             } catch {
               Write-Warning "Could not attach CHANGELOG.md release notes: $_"

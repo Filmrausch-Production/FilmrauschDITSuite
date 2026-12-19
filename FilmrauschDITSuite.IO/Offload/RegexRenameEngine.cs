@@ -131,49 +131,70 @@ namespace FilmrauschDITSuite.IO.Offload
             var seenTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var previews = new List<RenamePreviewItem>();
 
-            foreach (var srcRel in sourceRelativePaths)
+            try
             {
-                string? ctx = null;
-                if (perFileContextFolders != null && perFileContextFolders.TryGetValue(srcRel, out var mappedCtx))
+                foreach (var srcRel in sourceRelativePaths)
                 {
-                    ctx = mappedCtx;
-                }
-
-                // Determine the destination folder key first (without filename counter) so counter resets per folder!
-                string probePath = ApplyToRelativePath(srcRel, ruleList, folderCounter: 0, contextFolder: ctx);
-                string folderKey = Path.GetDirectoryName(probePath) ?? string.Empty;
-
-                if (!counterByFolder.TryGetValue(folderKey, out int folderIdx))
-                {
-                    folderIdx = 0;
-                }
-                counterByFolder[folderKey] = folderIdx + 1;
-
-                string renamed = folderIdx == 0
-                    ? probePath
-                    : ApplyToRelativePath(srcRel, ruleList, folderCounter: folderIdx, contextFolder: ctx);
-
-                if (seenTargets.TryGetValue(renamed, out string? otherSrc))
-                {
-                    return (targetBySource, new RenameValidationResult
+                    string? ctx = null;
+                    if (perFileContextFolders != null && perFileContextFolders.TryGetValue(srcRel, out var mappedCtx))
                     {
-                        IsValid = false,
-                        ErrorMessage = $"Rename collision: both '{otherSrc}' and '{srcRel}' rename to '{renamed}'. Adjust your regex rules or add a {{nnn}} counter!",
-                        Previews = previews
-                    });
-                }
+                        ctx = mappedCtx;
+                    }
 
-                seenTargets[renamed] = srcRel;
-                targetBySource[srcRel] = renamed;
+                    // Determine the destination folder key first (without filename counter) so counter resets per folder!
+                    string probePath = ApplyToRelativePath(srcRel, ruleList, folderCounter: 0, contextFolder: ctx);
+                    string folderKey = Path.GetDirectoryName(probePath) ?? string.Empty;
 
-                if (previews.Count < maxPreviewItems)
-                {
-                    previews.Add(new RenamePreviewItem
+                    if (!counterByFolder.TryGetValue(folderKey, out int folderIdx))
                     {
-                        OriginalRelativePath = srcRel,
-                        RenamedRelativePath = renamed
-                    });
+                        folderIdx = 0;
+                    }
+                    counterByFolder[folderKey] = folderIdx + 1;
+
+                    string renamed = folderIdx == 0
+                        ? probePath
+                        : ApplyToRelativePath(srcRel, ruleList, folderCounter: folderIdx, contextFolder: ctx);
+
+                    if (seenTargets.TryGetValue(renamed, out string? otherSrc))
+                    {
+                        return (targetBySource, new RenameValidationResult
+                        {
+                            IsValid = false,
+                            ErrorMessage = $"Rename collision: both '{otherSrc}' and '{srcRel}' rename to '{renamed}'. Adjust your regex rules or add a {{nnn}} counter!",
+                            Previews = previews
+                        });
+                    }
+
+                    seenTargets[renamed] = srcRel;
+                    targetBySource[srcRel] = renamed;
+
+                    if (previews.Count < maxPreviewItems)
+                    {
+                        previews.Add(new RenamePreviewItem
+                        {
+                            OriginalRelativePath = srcRel,
+                            RenamedRelativePath = renamed
+                        });
+                    }
                 }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return (targetBySource, new RenameValidationResult
+                {
+                    IsValid = false,
+                    ErrorMessage = "Regex pattern timed out (catastrophic backtracking) — simplify the pattern.",
+                    Previews = previews
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                return (targetBySource, new RenameValidationResult
+                {
+                    IsValid = false,
+                    ErrorMessage = $"Invalid Regex replacement or pattern: {ex.Message}",
+                    Previews = previews
+                });
             }
 
             return (targetBySource, new RenameValidationResult
@@ -216,16 +237,16 @@ namespace FilmrauschDITSuite.IO.Offload
                 return replacement;
 
             string r = replacement;
-            r = Regex.Replace(r, @"\{nnnn\}", folderCounter.ToString("D4"), RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{nnn\}", folderCounter.ToString("D3"), RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{nn\}", folderCounter.ToString("D2"), RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{n\}", folderCounter.ToString(), RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{nnnn1\}", (folderCounter + 1).ToString("D4"), RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{nnn1\}", (folderCounter + 1).ToString("D3"), RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{nn1\}", (folderCounter + 1).ToString("D2"), RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{n1\}", (folderCounter + 1).ToString(), RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{context\}", contextLeaf, RegexOptions.IgnoreCase);
-            r = Regex.Replace(r, @"\{folder\}", contextLeaf, RegexOptions.IgnoreCase);
+            r = r.Replace("{nnnn1}", (folderCounter + 1).ToString("D4"), StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{nnn1}", (folderCounter + 1).ToString("D3"), StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{nn1}", (folderCounter + 1).ToString("D2"), StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{n1}", (folderCounter + 1).ToString(), StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{nnnn}", folderCounter.ToString("D4"), StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{nnn}", folderCounter.ToString("D3"), StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{nn}", folderCounter.ToString("D2"), StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{n}", folderCounter.ToString(), StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{context}", contextLeaf, StringComparison.OrdinalIgnoreCase);
+            r = r.Replace("{folder}", contextLeaf, StringComparison.OrdinalIgnoreCase);
             return r;
         }
 

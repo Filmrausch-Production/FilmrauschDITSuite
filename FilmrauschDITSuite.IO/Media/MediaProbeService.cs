@@ -76,6 +76,7 @@ namespace FilmrauschDITSuite.IO.Media
 
                 using var proc = Process.Start(psi);
                 if (proc == null) return null;
+                ChildProcessJobTracker.Attach(proc);
 
                 // Drain stderr asynchronously so verbose QuickTime/ProRes metadata never deadlocks the pipe
                 proc.BeginErrorReadLine();
@@ -240,6 +241,7 @@ namespace FilmrauschDITSuite.IO.Media
 
                 using var proc = Process.Start(psi);
                 if (proc == null) return false;
+                ChildProcessJobTracker.Attach(proc);
                 proc.BeginErrorReadLine();
                 if (!proc.WaitForExit(20000))
                 {

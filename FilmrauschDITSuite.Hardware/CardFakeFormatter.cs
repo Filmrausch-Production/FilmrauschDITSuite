@@ -18,6 +18,7 @@ namespace FilmrauschDITSuite.Hardware
         public string RollLabel { get; set; } = string.Empty;
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
         public string VbrFilePath { get; set; } = string.Empty;
+        public long DiskSizeBytes { get; set; }
     }
 
     public sealed record FakeFormatResult(bool Success, string Message, bool RequiresAdmin = false, string? BackupFilePath = null);
@@ -39,8 +40,25 @@ namespace FilmrauschDITSuite.Hardware
         private const uint FSCTL_UNLOCK_VOLUME = 0x0009001C;
         private const uint FSCTL_DISMOUNT_VOLUME = 0x00090020;
         private const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140;
+        private const uint IOCTL_DISK_GET_LENGTH_INFO = 0x0007405C;
         private const int ERROR_ACCESS_DENIED = 5;
         private static readonly byte[] FakeFormatMarker = System.Text.Encoding.ASCII.GetBytes("FILMRAUSCH_FAKEFMT");
+
+        [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", SetLastError = true)]
+        private static extern bool DeviceIoControlLongOut(
+            SafeFileHandle hDevice, uint dwIoControlCode,
+            IntPtr lpInBuffer, uint nInBufferSize,
+            out long lpOutBuffer, uint nOutBufferSize,
+            out uint lpBytesReturned, IntPtr lpOverlapped);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern bool GetVolumeInformation(
+            string lpRootPathName,
+            System.Text.StringBuilder? lpVolumeNameBuffer, int nVolumeNameSize,
+            out uint lpVolumeSerialNumber,
+            out uint lpMaximumComponentLength,
+            out uint lpFileSystemFlags,
+            System.Text.StringBuilder? lpFileSystemNameBuffer, int nFileSystemNameSize);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
         private static extern SafeFileHandle CreateFile(
@@ -75,8 +93,22 @@ namespace FilmrauschDITSuite.Hardware
 
         private readonly string _recoveryDir;
 
-        public CardFakeFormatter()
+        public string RecoveryDirectory => _recoveryDir;
+
+        public CardFakeFormatter(string? explicitRecoveryDir = null)
         {
+            if (!string.IsNullOrWhiteSpace(explicitRecoveryDir))
+            {
+                string full = Path.GetFullPath(explicitRecoveryDir);
+                var di = new DirectoryInfo(full);
+                if (!di.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+                    full.EndsWith(Path.Combine("FilmrauschDITSuite", "CardRecovery"), StringComparison.OrdinalIgnoreCase))
+                {
+                    _recoveryDir = full;
+                    Directory.CreateDirectory(_recoveryDir);
+                    return;
+                }
+            }
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             _recoveryDir = Path.Combine(localAppData, "FilmrauschDITSuite", "CardRecovery");
             Directory.CreateDirectory(_recoveryDir);
@@ -100,9 +132,38 @@ namespace FilmrauschDITSuite.Hardware
             if (!string.IsNullOrEmpty(sysRoot) && char.ToUpperInvariant(sysRoot[0]) == letter)
                 return new FakeFormatResult(false, "BLOCKED: Refusing to fake-format the operating system boot drive.");
 
-            // HARD SAFETY GATE 2: Never touch internal NVMe/SATA or virtual/cloud drives
+            // HARD SAFETY GATE 2: Kernel-level removable/ejectable check (enforced EVEN when volumeInfo == null under UAC!)
             if (volumeInfo != null && (!volumeInfo.IsEjectable || volumeInfo.IsSystemDrive || volumeInfo.IsVirtualDrive))
                 return new FakeFormatResult(false, $"BLOCKED: '{letter}:\\' is not a removable/ejectable camera card.");
+            DriveType liveDriveType;
+            try { liveDriveType = new DriveInfo($"{letter}:\\").DriveType; }
+            catch { liveDriveType = DriveType.Unknown; }
+            if (!SafeEjector.CanVolumeBeEjected($"{letter}:\\", liveDriveType, isVirtualDrive: volumeInfo?.IsVirtualDrive == true))
+                return new FakeFormatResult(false, $"BLOCKED: '{letter}:\\' is an internal or virtual volume and cannot be Fake-Formatted.");
+
+            // HARD SAFETY GATE 3: Verify live filesystem (FAT32 / exFAT / FAT only — NEVER NTFS/BitLocker/ReFS shuttle drives!)
+            // and verify live volume serial matches caller's expected serial (prevents UAC drive-letter TOCTOU swap!).
+            var fsNameBuf = new System.Text.StringBuilder(64);
+            if (GetVolumeInformation($"{letter}:\\", null, 0, out uint liveSerialNum, out _, out _, fsNameBuf, fsNameBuf.Capacity))
+            {
+                string fsName = fsNameBuf.ToString().Trim();
+                if (!fsName.Equals("exFAT", StringComparison.OrdinalIgnoreCase) &&
+                    !fsName.Equals("FAT32", StringComparison.OrdinalIgnoreCase) &&
+                    !fsName.Equals("FAT", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new FakeFormatResult(false, $"BLOCKED: Fake-Format only allows camera card filesystems (exFAT/FAT32), refusing '{fsName}' on {letter}:\\.");
+                }
+
+                string liveHex = liveSerialNum.ToString("X8");
+                if (!string.IsNullOrWhiteSpace(volumeSerial) &&
+                    !volumeSerial.Equals("UNKNOWN", StringComparison.OrdinalIgnoreCase) &&
+                    !volumeSerial.Equals("00000000", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(volumeSerial.Trim(), liveHex, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new FakeFormatResult(false, $"BLOCKED: Volume serial on {letter}:\\ changed ({liveHex} != {volumeSerial}) — aborting Fake-Format for safety.");
+                }
+                volumeSerial = liveHex;
+            }
 
             string devicePath = $@"\\.\{letter}:";
             using var handle = CreateFile(devicePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
@@ -158,8 +219,13 @@ namespace FilmrauschDITSuite.Hardware
                 }
 
                 // 2. Atomically save recovery backup BEFORE modifying a single byte!
-                string safeSerial = string.IsNullOrWhiteSpace(volumeSerial) ? "UNKNOWN" : volumeSerial.Trim();
-                string stamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
+                string rawSerial = string.IsNullOrWhiteSpace(volumeSerial) ? "UNKNOWN" : volumeSerial.Trim();
+                string safeSerial = new string(rawSerial.Where(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-').ToArray());
+                if (string.IsNullOrWhiteSpace(safeSerial)) safeSerial = "UNKNOWN";
+
+                string backupId = Guid.NewGuid().ToString("N");
+                long diskSizeBytes = TryGetDiskLengthBytes(handle);
+                string stamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss_fff");
                 string baseName = $"VBR_{safeSerial}_{letter}_{stamp}";
                 string vbrPath = Path.Combine(_recoveryDir, baseName + ".vbr");
                 string metaPath = Path.Combine(_recoveryDir, baseName + ".json");
@@ -172,22 +238,28 @@ namespace FilmrauschDITSuite.Hardware
 
                 var entry = new FakeFormatBackupEntry
                 {
+                    BackupId = backupId,
                     DriveLetter = $"{letter}:\\",
                     VolumeSerial = safeSerial,
                     ProjectName = projectName ?? string.Empty,
                     RollLabel = rollLabel ?? string.Empty,
                     CreatedUtc = DateTime.UtcNow,
-                    VbrFilePath = vbrPath
+                    VbrFilePath = vbrPath,
+                    DiskSizeBytes = diskSizeBytes
                 };
                 File.WriteAllText(metaPath, JsonSerializer.Serialize(entry, new JsonSerializerOptions { WriteIndented = true }));
 
                 // 3. Fully invalidate ALL 512 bytes of Main VBR (Sector 0) AND FAT32 Backup VBR (Sector 6)
-                //    AND exFAT Backup VBR (Sector 12). On FAT32, Windows fastfat.sys ignores bytes 510-511
-                //    and mounts via BPB fields (bytes 11-13 & 82-89), so scrambling the ENTIRE sector is required!
+                //    AND exFAT Backup VBR (Sector 12), embedding the exact 32-char BackupId in Sector 0!
                 byte[] scrambled = (byte[])originalSectors.Clone();
-                ScrambleFullBootSector(scrambled, sectorIndex: 0, writeMarker: true);
-                if (HasBootSignature(scrambled, sectorIndex: 6)) ScrambleFullBootSector(scrambled, sectorIndex: 6, writeMarker: false);   // FAT32 backup VBR
-                if (HasBootSignature(scrambled, sectorIndex: 12)) ScrambleFullBootSector(scrambled, sectorIndex: 12, writeMarker: false); // exFAT backup VBR
+                bool isFat12Or16 = originalSectors.Length >= 62 &&
+                                   System.Text.Encoding.ASCII.GetString(originalSectors, 54, 5).StartsWith("FAT1", StringComparison.OrdinalIgnoreCase);
+                ScrambleFullBootSector(scrambled, sectorIndex: 0, writeMarker: true, backupIdAscii: backupId);
+                if (!isFat12Or16)
+                {
+                    if (HasBootSignature(scrambled, sectorIndex: 6)) ScrambleFullBootSector(scrambled, sectorIndex: 6, writeMarker: false);   // FAT32 backup VBR
+                    if (HasBootSignature(scrambled, sectorIndex: 12)) ScrambleFullBootSector(scrambled, sectorIndex: 12, writeMarker: false); // exFAT backup VBR
+                }
 
                 SetFilePointerEx(handle, 0, out _, 0);
                 if (!WriteFile(handle, scrambled, (uint)scrambled.Length, out uint written, IntPtr.Zero) || written != scrambled.Length)
@@ -223,27 +295,10 @@ namespace FilmrauschDITSuite.Hardware
             if (!TryNormalizeDriveLetter(driveLetter, out char letter))
                 return new FakeFormatResult(false, $"Invalid drive letter '{driveLetter}'.");
 
-            string? targetVbr = vbrFilePath;
-            if (string.IsNullOrWhiteSpace(targetVbr))
-            {
-                // Prefer the most recent GENUINE (valid 0x55 0xAA, non-scrambled) backup for this drive letter!
-                var allBackups = ListRecoverableCards();
-                var matchingDrive = allBackups
-                    .Where(e => e.DriveLetter.StartsWith($"{letter}:", StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-
-                targetVbr = matchingDrive.FirstOrDefault(e => IsGenuineBootBackupFile(e.VbrFilePath))?.VbrFilePath
-                            ?? allBackups.FirstOrDefault(e => IsGenuineBootBackupFile(e.VbrFilePath))?.VbrFilePath
-                            ?? matchingDrive.FirstOrDefault()?.VbrFilePath
-                            ?? allBackups.FirstOrDefault()?.VbrFilePath;
-            }
-
-            if (string.IsNullOrWhiteSpace(targetVbr) || !File.Exists(targetVbr))
-                return new FakeFormatResult(false, "No saved 512-byte Fake-Format recovery backup found for this card.");
-
-            byte[] originalVbr = File.ReadAllBytes(targetVbr);
-            if (originalVbr.Length < 512 || (originalVbr.Length % 512) != 0)
-                return new FakeFormatResult(false, "Recovery VBR file is corrupted (must be a multiple of 512 bytes).");
+            // HARD SAFETY GATE 1: Never touch OS boot drive
+            string? sysRoot = Path.GetPathRoot(Environment.SystemDirectory);
+            if (!string.IsNullOrEmpty(sysRoot) && char.ToUpperInvariant(sysRoot[0]) == letter)
+                return new FakeFormatResult(false, "BLOCKED: Refusing to modify the operating system boot drive.");
 
             string devicePath = $@"\\.\{letter}:";
             using var handle = CreateFile(devicePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
@@ -256,6 +311,54 @@ namespace FilmrauschDITSuite.Hardware
                         : $"Could not open {letter}:\\ for recovery (Win32 error {err}).",
                     RequiresAdmin: err == ERROR_ACCESS_DENIED);
             }
+
+            // HARD SAFETY GATE 2: Read Sector 0 FIRST and REQUIRE the exact FILMRAUSCH_FAKEFMT marker!
+            // Never overwrite BitLocker, macOS APFS/HFS+, or unrelated drives!
+            SetFilePointerEx(handle, 0, out _, 0);
+            byte[] currentSector0 = new byte[512];
+            if (!ReadFile(handle, currentSector0, 512, out uint readBytes, IntPtr.Zero) || readBytes < 512)
+                return new FakeFormatResult(false, $"Could not read Sector 0 from {letter}:\\ (Win32 error {Marshal.GetLastWin32Error()}).");
+
+            if (!IsAlreadyFakeFormatted(currentSector0))
+                return new FakeFormatResult(false, $"BLOCKED: {letter}:\\ does NOT contain a Filmrausch Fake-Format signature (refusing to overwrite non-fake-formatted volume).");
+
+            string? embeddedBackupId = TryExtractEmbeddedBackupId(currentSector0);
+            long liveDiskSize = TryGetDiskLengthBytes(handle);
+
+            string? targetVbr = vbrFilePath;
+            if (string.IsNullOrWhiteSpace(targetVbr))
+            {
+                var allBackups = ListRecoverableCards();
+                FakeFormatBackupEntry? matchedEntry = null;
+
+                if (!string.IsNullOrEmpty(embeddedBackupId))
+                {
+                    matchedEntry = allBackups.FirstOrDefault(e =>
+                        string.Equals(e.BackupId, embeddedBackupId, StringComparison.OrdinalIgnoreCase) &&
+                        IsGenuineBootBackupFile(e.VbrFilePath));
+                }
+
+                // Legacy fallback: ONLY match backups recorded for THIS exact drive letter (never cross-drive!)
+                matchedEntry ??= allBackups
+                    .Where(e => e.DriveLetter.StartsWith($"{letter}:", StringComparison.OrdinalIgnoreCase) &&
+                                IsGenuineBootBackupFile(e.VbrFilePath) &&
+                                (e.DiskSizeBytes <= 0 || liveDiskSize <= 0 || e.DiskSizeBytes == liveDiskSize))
+                    .FirstOrDefault();
+
+                if (matchedEntry != null && matchedEntry.DiskSizeBytes > 0 && liveDiskSize > 0 && matchedEntry.DiskSizeBytes != liveDiskSize)
+                {
+                    return new FakeFormatResult(false, $"BLOCKED: Backup capacity ({matchedEntry.DiskSizeBytes} bytes) does not match live card ({liveDiskSize} bytes).");
+                }
+
+                targetVbr = matchedEntry?.VbrFilePath;
+            }
+
+            if (string.IsNullOrWhiteSpace(targetVbr) || !File.Exists(targetVbr) || !IsGenuineBootBackupFile(targetVbr))
+                return new FakeFormatResult(false, $"No matching genuine Fake-Format recovery backup found for {letter}:\\.");
+
+            byte[] originalVbr = File.ReadAllBytes(targetVbr);
+            if (originalVbr.Length < 512 || (originalVbr.Length % 512) != 0)
+                return new FakeFormatResult(false, "Recovery VBR file is corrupted (must be a multiple of 512 bytes).");
 
             bool locked = DeviceIoControl(handle, FSCTL_LOCK_VOLUME, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
             try
@@ -340,7 +443,27 @@ namespace FilmrauschDITSuite.Hardware
             }
         }
 
-        private static void ScrambleFullBootSector(byte[] buffer, int sectorIndex, bool writeMarker)
+        private static long TryGetDiskLengthBytes(SafeFileHandle handle)
+        {
+            try
+            {
+                if (DeviceIoControlLongOut(handle, IOCTL_DISK_GET_LENGTH_INFO, IntPtr.Zero, 0, out long length, sizeof(long), out _, IntPtr.Zero) && length > 0)
+                    return length;
+            }
+            catch { }
+            return 0;
+        }
+
+        private static string? TryExtractEmbeddedBackupId(byte[] sector0)
+        {
+            int idOffset = FakeFormatMarker.Length + 1; // "FILMRAUSCH_FAKEFMT:" + 32 hex chars
+            if (sector0.Length < idOffset + 32 || sector0[FakeFormatMarker.Length] != (byte)':')
+                return null;
+            string candidate = System.Text.Encoding.ASCII.GetString(sector0, idOffset, 32);
+            return candidate.All(Uri.IsHexDigit) ? candidate : null;
+        }
+
+        private static void ScrambleFullBootSector(byte[] buffer, int sectorIndex, bool writeMarker, string? backupIdAscii = null)
         {
             int offset = sectorIndex * 512;
             if (buffer.Length < offset + 512) return;
@@ -351,6 +474,12 @@ namespace FilmrauschDITSuite.Hardware
             if (writeMarker)
             {
                 Buffer.BlockCopy(FakeFormatMarker, 0, buffer, offset, FakeFormatMarker.Length);
+                if (!string.IsNullOrEmpty(backupIdAscii) && backupIdAscii.Length == 32)
+                {
+                    buffer[offset + FakeFormatMarker.Length] = (byte)':';
+                    byte[] idBytes = System.Text.Encoding.ASCII.GetBytes(backupIdAscii);
+                    Buffer.BlockCopy(idBytes, 0, buffer, offset + FakeFormatMarker.Length + 1, 32);
+                }
             }
         }
 

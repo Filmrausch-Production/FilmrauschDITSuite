@@ -308,21 +308,35 @@ namespace FilmrauschDITSuite.IO.Cloud
                 baseEndpoint = "https://" + baseEndpoint;
             }
 
-            string prefix = string.IsNullOrWhiteSpace(target.S3KeyPrefix) ? string.Empty : target.S3KeyPrefix.Trim('/') + "/";
-            string objectKey = (prefix + item.RelativeTargetKey.TrimStart('/')).Replace('\\', '/');
-            string encodedKey = string.Join("/", objectKey.Split('/').Select(Uri.EscapeDataString));
-            var requestUri = new Uri($"{baseEndpoint}/{Uri.EscapeDataString(target.S3BucketName.Trim())}/{encodedKey}");
+            if (!Uri.TryCreate(baseEndpoint, UriKind.Absolute, out var endpointUri))
+                throw new InvalidOperationException($"Invalid S3 Endpoint URL: '{target.S3EndpointUrl}'.");
+
+            bool isLoopback = endpointUri.IsLoopback ||
+                              string.Equals(endpointUri.Host, "localhost", StringComparison.OrdinalIgnoreCase);
+            if (!string.Equals(endpointUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) && !isLoopback)
+                throw new InvalidOperationException("S3 Endpoint URL must use HTTPS (plaintext HTTP is only permitted for localhost/127.0.0.1 testing).");
+
+            string prefix = string.IsNullOrWhiteSpace(target.S3KeyPrefix) ? string.Empty : RcloneService.SanitizeRelativeRemoteKey(target.S3KeyPrefix) + "/";
+            string safeItemKey = RcloneService.SanitizeRelativeRemoteKey(item.RelativeTargetKey);
+            if (string.IsNullOrWhiteSpace(safeItemKey))
+                throw new InvalidOperationException($"Invalid S3 object key: '{item.RelativeTargetKey}'.");
+            string objectKey = (prefix + safeItemKey).Replace('\\', '/');
+            string encodedBucket = AwsUriEncodeSegment(target.S3BucketName.Trim());
+            string encodedKey = string.Join("/", objectKey.Split('/').Select(AwsUriEncodeSegment));
+            var requestUri = new Uri($"{baseEndpoint}/{encodedBucket}/{encodedKey}", UriKind.Absolute);
 
             var fi = new FileInfo(item.SourceFilePath);
             DateTime utcNow = DateTime.UtcNow;
 
+            string canonicalPath = $"/{encodedBucket}/{encodedKey}";
             var sigHeaders = BuildAwsSigV4Headers(
                 "PUT",
                 requestUri,
                 target.S3Region,
                 target.S3AccessKeyId.Trim(),
-                target.S3SecretAccessKey.Trim(),
-                utcNow);
+                FilmrauschDITSuite.Core.Security.DpapiSecretProtector.Unprotect(target.S3SecretAccessKey).Trim(),
+                utcNow,
+                canonicalPathOverride: canonicalPath);
 
             using var fileStream = new FileStream(item.SourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
             using var content = new ThrottledStreamContent(fileStream, fi.Length, getMaxSpeedMBps, progress, pauseGate);
@@ -353,7 +367,8 @@ namespace FilmrauschDITSuite.IO.Cloud
             string region,
             string accessKeyId,
             string secretAccessKey,
-            DateTime utcNow)
+            DateTime utcNow,
+            string? canonicalPathOverride = null)
         {
             string normRegion = string.IsNullOrWhiteSpace(region) ? "auto" : region.Trim();
             string amzDate = utcNow.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture);
@@ -361,7 +376,10 @@ namespace FilmrauschDITSuite.IO.Cloud
             string payloadHash = "UNSIGNED-PAYLOAD";
             string host = requestUri.IsDefaultPort ? requestUri.Host : $"{requestUri.Host}:{requestUri.Port}";
 
-            string canonicalUri = requestUri.AbsolutePath;
+            // Strict RFC 3986 encoding for every path segment so parentheses, '!', '*', and spaces sign identically to AWS S3 / R2!
+            string canonicalUri = !string.IsNullOrEmpty(canonicalPathOverride)
+                ? canonicalPathOverride
+                : "/" + string.Join("/", requestUri.AbsolutePath.TrimStart('/').Split('/').Select(s => AwsUriEncodeSegment(Uri.UnescapeDataString(s))));
             string canonicalHeaders = $"host:{host}\nx-amz-content-sha256:{payloadHash}\nx-amz-date:{amzDate}\n";
             string signedHeaders = "host;x-amz-content-sha256;x-amz-date";
 
@@ -400,6 +418,25 @@ namespace FilmrauschDITSuite.IO.Cloud
             }
         }
 
+        private static string AwsUriEncodeSegment(string segment)
+        {
+            if (string.IsNullOrEmpty(segment)) return string.Empty;
+            var sb = new StringBuilder(segment.Length * 2);
+            foreach (byte b in Encoding.UTF8.GetBytes(segment))
+            {
+                char ch = (char)b;
+                bool unreserved = (ch >= 'A' && ch <= 'Z') ||
+                                  (ch >= 'a' && ch <= 'z') ||
+                                  (ch >= '0' && ch <= '9') ||
+                                  ch == '-' || ch == '_' || ch == '.' || ch == '~';
+                if (unreserved)
+                    sb.Append(ch);
+                else
+                    sb.Append('%').Append(b.ToString("X2", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
         private static byte[] HmacSha256(byte[] key, string data)
         {
             using var hmac = new HMACSHA256(key);
@@ -436,18 +473,24 @@ namespace FilmrauschDITSuite.IO.Cloud
                 _pauseGate = pauseGate;
             }
 
-            protected override async Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context)
+            protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context)
+                => SerializeToStreamCoreAsync(stream, CancellationToken.None);
+
+            protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context, CancellationToken cancellationToken)
+                => SerializeToStreamCoreAsync(stream, cancellationToken);
+
+            private async Task SerializeToStreamCoreAsync(Stream stream, CancellationToken ct)
             {
                 byte[] buffer = new byte[ChunkSize];
                 long uploaded = 0;
                 var sw = Stopwatch.StartNew();
                 int read;
-                while ((read = await _source.ReadAsync(buffer.AsMemory(0, buffer.Length))) > 0)
+                while ((read = await _source.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
                 {
-                    if (_pauseGate != null) await _pauseGate.WaitWhilePausedAsync(CancellationToken.None);
-                    await stream.WriteAsync(buffer.AsMemory(0, read));
+                    if (_pauseGate != null) await _pauseGate.WaitWhilePausedAsync(ct);
+                    await stream.WriteAsync(buffer.AsMemory(0, read), ct);
                     uploaded += read;
-                    await ApplyBandwidthThrottleAsync(uploaded, sw, _getMaxSpeedMBps, CancellationToken.None);
+                    await ApplyBandwidthThrottleAsync(uploaded, sw, _getMaxSpeedMBps, ct);
 
                     double elapsed = Math.Max(0.05, sw.Elapsed.TotalSeconds);
                     double speed = (uploaded / 1048576.0) / elapsed;

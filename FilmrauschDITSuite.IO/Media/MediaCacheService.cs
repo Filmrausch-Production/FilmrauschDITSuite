@@ -27,14 +27,12 @@ namespace FilmrauschDITSuite.IO.Media
 
         public string ComputeCacheKey(string filePath, string? knownContentHash = null)
         {
-            if (!string.IsNullOrWhiteSpace(knownContentHash) && knownContentHash.Length >= 8)
+            if (!string.IsNullOrWhiteSpace(knownContentHash) && knownContentHash.Length >= 8 && knownContentHash.Length <= 256)
             {
-                var sb = new StringBuilder(knownContentHash.Length);
-                foreach (char c in knownContentHash)
-                {
-                    if (char.IsLetterOrDigit(c)) sb.Append(char.ToLowerInvariant(c));
-                }
-                if (sb.Length >= 8) return "h_" + sb.ToString();
+                // Always hash arbitrary caller/MHL hash strings with SHA-256 so fixed-length 24-hex-char keys
+                // never exceed MAX_PATH or collide when truncated!
+                byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(knownContentHash.Trim().ToLowerInvariant()));
+                return "h_" + Convert.ToHexString(digest.AsSpan(0, 16)).ToLowerInvariant();
             }
 
             try

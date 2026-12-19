@@ -151,11 +151,24 @@ namespace FilmrauschDITSuite.Core.Models
                 string relDir = string.Empty;
                 try
                 {
-                    if (!string.IsNullOrWhiteSpace(root) &&
-                        clipDir.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrWhiteSpace(root))
                     {
-                        relDir = Path.GetRelativePath(root, clipDir);
-                        if (relDir == ".") relDir = string.Empty;
+                        string normRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+                        string rootWithSep = normRoot.EndsWith(Path.DirectorySeparatorChar)
+                            ? normRoot
+                            : normRoot + Path.DirectorySeparatorChar;
+                        string normClipDir = Path.TrimEndingDirectorySeparator(clipDir);
+
+                        if (string.Equals(normClipDir, normRoot, StringComparison.OrdinalIgnoreCase))
+                        {
+                            relDir = string.Empty;
+                        }
+                        else if (clipDir.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+                        {
+                            relDir = Path.GetRelativePath(normRoot, clipDir);
+                            if (relDir == "." || relDir.StartsWith("..", StringComparison.Ordinal))
+                                relDir = string.Empty;
+                        }
                     }
                 }
                 catch
@@ -163,16 +176,33 @@ namespace FilmrauschDITSuite.Core.Models
                     relDir = string.Empty;
                 }
 
+                string normOutRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(CustomOutputRoot));
+                string outRootWithSep = normOutRoot.EndsWith(Path.DirectorySeparatorChar)
+                    ? normOutRoot
+                    : normOutRoot + Path.DirectorySeparatorChar;
+
                 string destDir = string.IsNullOrEmpty(relDir)
-                    ? Path.GetFullPath(CustomOutputRoot)
-                    : Path.Combine(Path.GetFullPath(CustomOutputRoot), relDir);
+                    ? normOutRoot
+                    : Path.GetFullPath(Path.Combine(normOutRoot, relDir));
+
+                if (!string.Equals(destDir, normOutRoot, StringComparison.OrdinalIgnoreCase) &&
+                    !destDir.StartsWith(outRootWithSep, StringComparison.OrdinalIgnoreCase))
+                {
+                    destDir = normOutRoot;
+                }
 
                 if (IncludeProxySubfolderInMirror)
                 {
                     destDir = Path.Combine(destDir, "Proxy");
                 }
 
-                return Path.Combine(destDir, fileName);
+                string candidateOut = Path.Combine(destDir, fileName);
+                // Hard safety guarantee: NEVER allow resolved proxy path to equal the camera original path!
+                if (string.Equals(candidateOut, fullClip, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Path.Combine(clipDir, "Proxy", fileName);
+                }
+                return candidateOut;
             }
 
             // Default: Beside Originals in <ClipFolder>\Proxy\<ClipName>.<ext>

@@ -160,7 +160,12 @@ namespace FilmrauschDITSuite.IO
                 foreach (var info in children)
                 {
                     if (BuiltInIgnoredNames.Contains(info.Name)) continue;
-                    if (info.Name.EndsWith(".pingpong-temp", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (info.Name.EndsWith(".pingpong-temp", StringComparison.OrdinalIgnoreCase) ||
+                        info.Name.EndsWith(".offload-temp", StringComparison.OrdinalIgnoreCase) ||
+                        info.Name.EndsWith(".cloud-temp", StringComparison.OrdinalIgnoreCase) ||
+                        info.Name.Contains(".fr_proxy_tmp", StringComparison.OrdinalIgnoreCase) ||
+                        info.Name.StartsWith(".fr_ro_probe_", StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     string relativePath = Path.GetRelativePath(rootDir.FullName, info.FullName);
                     if (ShouldIgnore(info.Name, relativePath, options.IgnorePatterns)) continue;
@@ -255,11 +260,13 @@ namespace FilmrauschDITSuite.IO
                 }
                 else if (inA && inB && !fileA!.IsDirectory && !fileB!.IsDirectory)
                 {
-                    if (fileA.Fingerprint != fileB.Fingerprint)
-                    {
-                        var timeA = DateTime.Parse(fileA.LastModifiedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-                        var timeB = DateTime.Parse(fileB.LastModifiedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+                    var timeA = DateTime.Parse(fileA.LastModifiedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime();
+                    var timeB = DateTime.Parse(fileB.LastModifiedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime();
+                    bool sizeDiffers = fileA.Size != fileB.Size;
+                    bool timeDiffers = Math.Abs((timeA - timeB).TotalSeconds) > 2.1;
 
+                    if (sizeDiffers || timeDiffers)
+                    {
                         queue.Add(new PendingSyncTask
                         {
                             Action = timeA >= timeB ? SyncActionType.CopyAToB : SyncActionType.CopyBToA,

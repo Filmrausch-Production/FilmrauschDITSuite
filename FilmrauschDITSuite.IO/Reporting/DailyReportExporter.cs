@@ -153,12 +153,20 @@ namespace FilmrauschDITSuite.IO.Reporting
                             {
                                 if (hasLogo)
                                 {
-                                    bool isSvg = resolvedLogoPath!.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
-                                    var logoSlot = row.ConstantItem(isSvg ? 132 : 64).MaxHeight(46).PaddingRight(12).AlignMiddle();
-                                    if (isSvg)
-                                        logoSlot.Svg(File.ReadAllText(resolvedLogoPath!)).FitArea();
-                                    else
-                                        logoSlot.Image(resolvedLogoPath!).FitArea();
+                                    try
+                                    {
+                                        bool isSvg = resolvedLogoPath!.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
+                                        byte[] logoBytes = File.ReadAllBytes(resolvedLogoPath!);
+                                        if (logoBytes.Length > 0)
+                                        {
+                                            var logoSlot = row.ConstantItem(isSvg ? 132 : 64).MaxHeight(46).PaddingRight(12).AlignMiddle();
+                                            if (isSvg)
+                                                logoSlot.Svg(Encoding.UTF8.GetString(logoBytes)).FitArea();
+                                            else
+                                                logoSlot.Image(logoBytes).FitArea();
+                                        }
+                                    }
+                                    catch { }
                                 }
 
                                 row.RelativeItem().Column(col =>
@@ -373,7 +381,17 @@ namespace FilmrauschDITSuite.IO.Reporting
                                             // Edge-to-Edge 4-Frame Filmstrip for Video Clips (natural aspect height, zero wasted whitespace)
                                             if (!string.IsNullOrEmpty(stripPath) && File.Exists(stripPath))
                                             {
-                                                clipCol.Item().Border(0.6f).BorderColor(borderLight).Image(stripPath).FitWidth();
+                                                try
+                                                {
+                                                    byte[] stripBytes = File.ReadAllBytes(stripPath);
+                                                    // Verify valid PNG signature (89 50 4E 47) so a truncated/corrupt cached PNG never crashes PDF generation
+                                                    if (stripBytes.Length > 24 &&
+                                                        stripBytes[0] == 0x89 && stripBytes[1] == 0x50 && stripBytes[2] == 0x4E && stripBytes[3] == 0x47)
+                                                    {
+                                                        clipCol.Item().Border(0.6f).BorderColor(borderLight).Image(stripBytes).FitWidth();
+                                                    }
+                                                }
+                                                catch { }
                                             }
 
                                             // 2-Column Metadata & Verification Details
@@ -567,10 +585,18 @@ namespace FilmrauschDITSuite.IO.Reporting
             _ => string.IsNullOrWhiteSpace(algo) ? "Checksum" : algo.ToUpperInvariant()
         };
 
+        public static string SanitizeCsvCell(string? value) => Csv(value);
+
         private static string Csv(string? value)
         {
             if (string.IsNullOrEmpty(value)) return "\"\"";
-            return "\"" + value.Replace("\"", "\"\"") + "\"";
+            string safe = value;
+            // Neutralize spreadsheet formula injection (=, +, -, @, Tab, CR) when opened in Excel / Google Sheets
+            if (safe[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+            {
+                safe = "'" + safe;
+            }
+            return "\"" + safe.Replace("\"", "\"\"") + "\"";
         }
     }
 }

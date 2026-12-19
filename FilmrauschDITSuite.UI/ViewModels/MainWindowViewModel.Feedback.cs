@@ -182,9 +182,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (!TryBuildFeedbackPayload(out string subject, out string body, out string label))
                 return;
 
+            string safeBody = body.Length > 3500
+                ? body.Substring(0, 3500) + "\n\n[Truncated to fit URL limit — full report saved in AppData\\Feedback]"
+                : body;
+
             string url = $"{UpdateService.ReleasesRepoUrl}/issues/new" +
                          $"?title={Uri.EscapeDataString(subject)}" +
-                         $"&body={Uri.EscapeDataString(body)}" +
+                         $"&body={Uri.EscapeDataString(safeBody)}" +
                          $"&labels={Uri.EscapeDataString(label)}";
 
             OpenExternalUrl(url);
@@ -199,9 +203,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
             if (!TryBuildFeedbackPayload(out string subject, out string body, out _))
                 return;
 
+            string safeBody = body.Length > 1500
+                ? body.Substring(0, 1500) + "\n\n[Truncated to fit mailto limit — full report saved in AppData\\Feedback]"
+                : body;
+
             string mailto = $"mailto:{FeedbackEmailAddress}" +
                             $"?subject={Uri.EscapeDataString($"Filmrausch DIT Suite {subject}")}" +
-                            $"&body={Uri.EscapeDataString(body)}";
+                            $"&body={Uri.EscapeDataString(safeBody)}";
 
             OpenExternalUrl(mailto);
             FeedbackStatusBanner = $"Opened your email client addressed to {FeedbackEmailAddress} (and saved a local backup).";
@@ -234,7 +242,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "FilmrauschDITSuite", "Feedback");
                 Directory.CreateDirectory(dir);
-                string file = Path.Combine(dir, $"feedback_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
+                string file = Path.Combine(dir, $"feedback_{DateTime.Now:yyyyMMdd_HHmmss_fff}.txt");
                 File.WriteAllText(file, $"{subject}{Environment.NewLine}{new string('=', 60)}{Environment.NewLine}{body}");
             }
             catch { }
@@ -242,11 +250,21 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         private static void OpenExternalUrl(string url)
         {
+            if (string.IsNullOrWhiteSpace(url)) return;
             try
             {
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed))
+                    return;
+
+                // Strictly allow ONLY https:// web links and mailto: feedback emails — block file://, cmd, ms-*, etc.
+                bool allowedScheme = string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(parsed.Scheme, Uri.UriSchemeMailto, StringComparison.OrdinalIgnoreCase);
+                if (!allowedScheme)
+                    return;
+
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName = url,
+                    FileName = parsed.AbsoluteUri,
                     UseShellExecute = true
                 });
             }
@@ -263,7 +281,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
             try
             {
                 var svc = new FilmrauschDITSuite.IO.HousekeepingService();
-                var report = svc.RunCleanup(_allSyncProfiles.ToList(), _allProxyWatchFolders.ToList(), _stateManager, aggressiveManualClean: false);
+                var report = svc.RunCleanup(
+                    _allSyncProfiles.ToList(),
+                    _allProxyWatchFolders.ToList(),
+                    _stateManager,
+                    aggressiveManualClean: false,
+                    hasActiveOperations: HasAnyRunningOrQueuedWork);
                 if (report.TotalItemsRemoved > 0 || report.TombstonesCompacted > 0)
                 {
                     Dispatcher.UIThread.Post(() => HousekeepingStatusText = $"Startup cleanup: {report.Summary}");
@@ -287,10 +310,13 @@ namespace FilmrauschDITSuite.UI.ViewModels
             HousekeepingStatusText = "Cleaning MediaCache, orphaned state files, and temp leftovers...";
             try
             {
+                bool activeWork = HasAnyRunningOrQueuedWork;
+                var syncSnap = _allSyncProfiles.ToList();
+                var proxySnap = _allProxyWatchFolders.ToList();
                 var report = await Task.Run(() =>
                 {
                     var svc = new FilmrauschDITSuite.IO.HousekeepingService();
-                    return svc.RunCleanup(_allSyncProfiles.ToList(), _allProxyWatchFolders.ToList(), _stateManager, aggressiveManualClean: true);
+                    return svc.RunCleanup(syncSnap, proxySnap, _stateManager, aggressiveManualClean: true, hasActiveOperations: activeWork);
                 });
                 HousekeepingStatusText = report.Summary;
                 ShowGlobalStatus($"Housekeeping: {report.Summary}");

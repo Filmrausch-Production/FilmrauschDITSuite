@@ -316,6 +316,7 @@ namespace FilmrauschDITSuite.IO.Media
             IBlackmagicRawFactory? factory = null;
             IBlackmagicRaw? codec = null;
             IBlackmagicRawClip? clip = null;
+            PipelinedDecodeCallback? callback = null;
 
             try
             {
@@ -333,7 +334,7 @@ namespace FilmrauschDITSuite.IO.Media
 
                 // Eighth scale on 4K/6K/8K is already >=480px wide (more than enough for 320x180 contact strip!)
                 var scale = clipW >= 3000 ? BlackmagicRawResolutionScale.Eighth : BlackmagicRawResolutionScale.Quarter;
-                var callback = new PipelinedDecodeCallback(scale, maxInFlight: 4);
+                callback = new PipelinedDecodeCallback(scale, maxInFlight: 4);
                 if (codec.SetCallback(callback) < 0) return false;
 
                 double[] fractions = { 0.10, 0.35, 0.65, 0.90 };
@@ -406,6 +407,7 @@ namespace FilmrauschDITSuite.IO.Media
 
                     using var proc = Process.Start(psi);
                     if (proc == null) return false;
+                    ChildProcessJobTracker.Attach(proc);
                     proc.BeginErrorReadLine();
 
                     try
@@ -438,6 +440,11 @@ namespace FilmrauschDITSuite.IO.Media
             }
             finally
             {
+                // Drain in-flight worker jobs and detach COM callback BEFORE disposing ManualResetEventSlim / Pooled buffers!
+                if (callback != null) callback.IsShuttingDown = true;
+                try { codec?.FlushJobs(); } catch { }
+                try { codec?.SetCallback(null!); } catch { }
+                callback?.DisposeAllPending();
                 SafeReleaseCom(clip);
                 SafeReleaseCom(codec);
                 SafeReleaseCom(factory);
@@ -671,7 +678,6 @@ namespace FilmrauschDITSuite.IO.Media
             }
             catch (OperationCanceledException)
             {
-                try { codec?.FlushJobs(); } catch { }
                 errorMessage = "Cancelled";
                 throw;
             }
@@ -682,6 +688,10 @@ namespace FilmrauschDITSuite.IO.Media
             }
             finally
             {
+                // Drain in-flight native worker threads and detach callback BEFORE disposing ManualResetEventSlim / buffers!
+                if (callback != null) callback.IsShuttingDown = true;
+                try { codec?.FlushJobs(); } catch { }
+                try { codec?.SetCallback(null!); } catch { }
                 callback?.DisposeAllPending();
                 SafeReleaseCom(clip);
                 SafeReleaseCom(codec);
@@ -822,6 +832,7 @@ namespace FilmrauschDITSuite.IO.Media
             private readonly BlackmagicRawResolutionScale _scale;
             public ConcurrentDictionary<ulong, PipelinedFrame> CompletedFrames { get; } = new();
             public ManualResetEventSlim FrameArrivedEvent { get; } = new(false);
+            public volatile bool IsShuttingDown;
             public volatile bool HasFatalError;
             public string FatalErrorMessage { get; private set; } = string.Empty;
 
@@ -831,17 +842,26 @@ namespace FilmrauschDITSuite.IO.Media
                 _ = maxInFlight;
             }
 
+            private void SafeSignalFrameEvent()
+            {
+                try { FrameArrivedEvent.Set(); }
+                catch (ObjectDisposedException) { }
+            }
+
             public void ReadComplete(IBlackmagicRawJob job, int result, IBlackmagicRawFrame frame)
             {
-                if (result < 0 || frame == null)
-                {
-                    FatalErrorMessage = $"BRAW ReadComplete failed (0x{result:X8}).";
-                    HasFatalError = true;
-                    FrameArrivedEvent.Set();
-                    return;
-                }
                 try
                 {
+                    if (IsShuttingDown) return;
+
+                    if (result < 0 || frame == null)
+                    {
+                        FatalErrorMessage = $"BRAW ReadComplete failed (0x{result:X8}).";
+                        HasFatalError = true;
+                        SafeSignalFrameEvent();
+                        return;
+                    }
+
                     IntPtr slotKey = IntPtr.Zero;
                     job?.GetUserData(out slotKey);
 
@@ -852,7 +872,12 @@ namespace FilmrauschDITSuite.IO.Media
                         try
                         {
                             procJob.SetUserData(slotKey);
-                            procJob.Submit();
+                            if (IsShuttingDown || procJob.Submit() < 0)
+                            {
+                                FatalErrorMessage = "Submit decode/process job failed.";
+                                HasFatalError = true;
+                                SafeSignalFrameEvent();
+                            }
                         }
                         finally { SafeReleaseCom(procJob); }
                     }
@@ -860,28 +885,36 @@ namespace FilmrauschDITSuite.IO.Media
                     {
                         FatalErrorMessage = "CreateJobDecodeAndProcessFrame failed.";
                         HasFatalError = true;
-                        FrameArrivedEvent.Set();
+                        SafeSignalFrameEvent();
                     }
                 }
                 catch (Exception ex)
                 {
                     FatalErrorMessage = ex.Message;
                     HasFatalError = true;
-                    FrameArrivedEvent.Set();
+                    SafeSignalFrameEvent();
+                }
+                finally
+                {
+                    SafeReleaseCom(frame);
+                    SafeReleaseCom(job);
                 }
             }
 
             public void ProcessComplete(IBlackmagicRawJob job, int result, IBlackmagicRawProcessedImage processedImage)
             {
-                if (result < 0 || processedImage == null)
-                {
-                    FatalErrorMessage = $"BRAW ProcessComplete failed (0x{result:X8}).";
-                    HasFatalError = true;
-                    FrameArrivedEvent.Set();
-                    return;
-                }
                 try
                 {
+                    if (IsShuttingDown) return;
+
+                    if (result < 0 || processedImage == null)
+                    {
+                        FatalErrorMessage = $"BRAW ProcessComplete failed (0x{result:X8}).";
+                        HasFatalError = true;
+                        SafeSignalFrameEvent();
+                        return;
+                    }
+
                     IntPtr slotKey = IntPtr.Zero;
                     job?.GetUserData(out slotKey);
                     ulong key = (ulong)(long)slotKey;
@@ -891,11 +924,19 @@ namespace FilmrauschDITSuite.IO.Media
                     processedImage.GetResourceSizeBytes(out uint sizeBytes);
                     processedImage.GetResource(out IntPtr resPtr);
 
-                    if (resPtr != IntPtr.Zero && sizeBytes > 0 && w > 0 && h > 0)
+                    long expectedRgbaBytes = (long)w * h * 4L;
+                    long clampedLen = Math.Min((long)sizeBytes, expectedRgbaBytes);
+
+                    if (resPtr != IntPtr.Zero && clampedLen > 0 && clampedLen <= int.MaxValue && w > 0 && h > 0)
                     {
-                        int copyLen = (int)Math.Min(sizeBytes, w * h * 4);
+                        int copyLen = (int)clampedLen;
                         byte[] pooled = ArrayPool<byte>.Shared.Rent(copyLen);
                         Marshal.Copy(resPtr, pooled, 0, copyLen);
+                        if (IsShuttingDown)
+                        {
+                            ArrayPool<byte>.Shared.Return(pooled);
+                            return;
+                        }
                         CompletedFrames[key] = new PipelinedFrame
                         {
                             Buffer = pooled,
@@ -903,34 +944,40 @@ namespace FilmrauschDITSuite.IO.Media
                             Width = w,
                             Height = h
                         };
-                        FrameArrivedEvent.Set();
+                        SafeSignalFrameEvent();
                     }
                     else
                     {
-                        FatalErrorMessage = $"BRAW ProcessComplete returned empty image buffer for frame {key}.";
+                        FatalErrorMessage = $"BRAW ProcessComplete returned empty/oversized image buffer for frame {key}.";
                         HasFatalError = true;
-                        FrameArrivedEvent.Set();
+                        SafeSignalFrameEvent();
                     }
                 }
                 catch (Exception ex)
                 {
                     FatalErrorMessage = ex.Message;
                     HasFatalError = true;
-                    FrameArrivedEvent.Set();
+                    SafeSignalFrameEvent();
+                }
+                finally
+                {
+                    SafeReleaseCom(processedImage);
+                    SafeReleaseCom(job);
                 }
             }
 
             public void DisposeAllPending()
             {
+                IsShuttingDown = true;
                 foreach (var kv in CompletedFrames) kv.Value.ReturnBuffer();
                 CompletedFrames.Clear();
-                FrameArrivedEvent.Dispose();
+                try { FrameArrivedEvent.Dispose(); } catch { }
             }
 
-            public void ReadAudioComplete(IBlackmagicRawJob job, int result, IntPtr audioBuffer) { }
-            public void DecodeComplete(IBlackmagicRawJob job, int result) { }
+            public void ReadAudioComplete(IBlackmagicRawJob job, int result, IntPtr audioBuffer) => SafeReleaseCom(job);
+            public void DecodeComplete(IBlackmagicRawJob job, int result) => SafeReleaseCom(job);
             public void TrimProgress(IBlackmagicRawJob job, float progress) { }
-            public void TrimComplete(IBlackmagicRawJob job, int result) { }
+            public void TrimComplete(IBlackmagicRawJob job, int result) => SafeReleaseCom(job);
             public void SidecarMetadataParseWarning(IBlackmagicRawClip clip, string fileName, uint lineNumber, string info) { }
             public void SidecarMetadataParseError(IBlackmagicRawClip clip, string fileName, uint lineNumber, string info) { }
             public void PreparePipelineComplete(IntPtr userData, int result) { }

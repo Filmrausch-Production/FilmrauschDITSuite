@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -30,6 +32,8 @@ namespace FilmrauschDITSuite.IO.Media
         {
             ".braw", ".r3d", ".ari", ".arx"
         };
+
+        private static readonly Regex StrictSmpteTimecodeRegex = new(@"^\d{2}[:;]\d{2}[:;]\d{2}[:;]\d{2}$", RegexOptions.Compiled);
 
         private readonly MediaProbeService _probeService;
         private readonly Channel<ProxyJobItem> _queue = Channel.CreateUnbounded<ProxyJobItem>();
@@ -80,6 +84,55 @@ namespace FilmrauschDITSuite.IO.Media
         {
             _probeService = probeService ?? new MediaProbeService();
             _workerTask = Task.Run(() => WorkerLoopAsync(_engineCts.Token));
+        }
+
+        /// <summary>
+        /// Restores previously persisted Queued jobs into the proxy engine on app startup (remains paused until user resumes).
+        /// </summary>
+        public List<ProxyJobItem> RestorePersistedJobs(IEnumerable<ProxyJobItem> savedJobs)
+        {
+            var restored = new List<ProxyJobItem>();
+            if (savedJobs == null) return restored;
+
+            foreach (var job in savedJobs)
+            {
+                if (job == null || string.IsNullOrWhiteSpace(job.SourcePath) || !File.Exists(job.SourcePath))
+                    continue;
+                if (job.Status is not (ProxyJobStatus.Queued or ProxyJobStatus.Transcoding))
+                    continue;
+                if (IsProxyUpToDate(job.SourcePath, job.OutputPath) &&
+                    job.AdditionalMirrorOutputPaths.All(m => IsProxyUpToDate(job.SourcePath, m)))
+                    continue;
+
+                job.Status = ProxyJobStatus.Queued;
+                job.ProgressPercent = 0;
+                job.StatusDetail = _isPaused ? "Queued (Paused)" : "Queued";
+                if (_activeJobs.TryAdd(job.SourcePath, job))
+                {
+                    _queue.Writer.TryWrite(job);
+                    restored.Add(job);
+                }
+            }
+            return restored;
+        }
+
+        public static bool ArePathsOverlapping(string? pathA, string? pathB)
+        {
+            if (string.IsNullOrWhiteSpace(pathA) || string.IsNullOrWhiteSpace(pathB)) return false;
+            try
+            {
+                string a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pathA));
+                string b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pathB));
+                if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+                string aSep = a.EndsWith(Path.DirectorySeparatorChar) ? a : a + Path.DirectorySeparatorChar;
+                string bSep = b.EndsWith(Path.DirectorySeparatorChar) ? b : b + Path.DirectorySeparatorChar;
+                return a.StartsWith(bSep, StringComparison.OrdinalIgnoreCase) ||
+                       b.StartsWith(aSep, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static bool IsSupportedVideoFile(string filePath)
@@ -412,12 +465,39 @@ namespace FilmrauschDITSuite.IO.Media
                 if (string.IsNullOrWhiteSpace(folder.CustomOutputRoot) || !Directory.Exists(folder.CustomOutputRoot))
                     return results;
 
-                foreach (var file in SafeEnumerateFiles(Path.GetFullPath(folder.CustomOutputRoot)))
+                string outRoot = Path.GetFullPath(folder.CustomOutputRoot);
+                bool overlapsSource = !string.IsNullOrWhiteSpace(folder.SourceFolderPath) &&
+                                      ArePathsOverlapping(folder.SourceFolderPath, outRoot);
+
+                // Safety Rule: NEVER return arbitrary .mp4/.mov/.mxf camera originals!
+                // If IncludeProxySubfolderInMirror is true OR CustomOutputRoot overlaps SourceFolderPath,
+                // ONLY match files strictly inside a "Proxy" subfolder OR exact resolved outputs of known source clips!
+                var exactExpectedOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (!string.IsNullOrWhiteSpace(folder.SourceFolderPath) && Directory.Exists(folder.SourceFolderPath))
+                {
+                    string srcRoot = Path.GetFullPath(folder.SourceFolderPath);
+                    foreach (var srcClip in EnumerateSourceVideoFiles(srcRoot, overlapsSource ? null : outRoot))
+                    {
+                        string resolved = folder.ResolveProxyOutputPath(srcClip, srcRoot);
+                        if (!string.Equals(resolved, srcClip, StringComparison.OrdinalIgnoreCase))
+                        {
+                            exactExpectedOutputs.Add(resolved);
+                        }
+                    }
+                }
+
+                foreach (var file in SafeEnumerateFiles(outRoot))
                 {
                     string ext = Path.GetExtension(file);
-                    if (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
-                        ext.Equals(".mov", StringComparison.OrdinalIgnoreCase) ||
-                        ext.Equals(".mxf", StringComparison.OrdinalIgnoreCase))
+                    if (!ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) &&
+                        !ext.Equals(".mov", StringComparison.OrdinalIgnoreCase) &&
+                        !ext.Equals(".mxf", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string? parentName = Path.GetFileName(Path.GetDirectoryName(file));
+                    bool insideProxySubfolder = string.Equals(parentName, "Proxy", StringComparison.OrdinalIgnoreCase);
+
+                    if (insideProxySubfolder || (!overlapsSource && exactExpectedOutputs.Contains(file)))
                     {
                         results.Add(file);
                     }
@@ -568,8 +648,11 @@ namespace FilmrauschDITSuite.IO.Media
 
             var meta = _probeService.ProbeVideoMetadata(job.SourcePath);
             double durationSec = meta?.DurationSeconds ?? 0;
-            string startTimecode = !string.IsNullOrWhiteSpace(meta?.TimeCode) && meta.TimeCode != "00:00:00:00"
-                ? meta.TimeCode
+            double clipFps = ParseFpsOrDefault(meta?.Framerate, 25.0);
+            string startTimecode = !string.IsNullOrWhiteSpace(meta?.TimeCode) &&
+                                   meta.TimeCode != "00:00:00:00" &&
+                                   StrictSmpteTimecodeRegex.IsMatch(meta.TimeCode.Trim())
+                ? meta.TimeCode.Trim()
                 : string.Empty;
 
             Directory.CreateDirectory(Path.GetDirectoryName(job.OutputPath)!);
@@ -586,17 +669,17 @@ namespace FilmrauschDITSuite.IO.Media
                 (bool ok, string err, string encoderUsed) result;
                 if (useGpu)
                 {
-                    result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: true, ct);
+                    result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, clipFps, startTimecode, allowGpu: true, ct);
                     if (!result.ok && !ct.IsCancellationRequested)
                     {
                         LogMessage?.Invoke($"[Proxy] GPU encode ({result.encoderUsed}) failed on '{job.SourceFileName}', retrying on CPU...");
                         CleanupTempFileWithRetry(tempOut);
-                        result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: false, ct);
+                        result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, clipFps, startTimecode, allowGpu: false, ct);
                     }
                 }
                 else
                 {
-                    result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, startTimecode, allowGpu: false, ct);
+                    result = await RunFfmpegTranscodeAsync(caps, job, tempOut, durationSec, clipFps, startTimecode, allowGpu: false, ct);
                 }
 
                 if (ct.IsCancellationRequested)
@@ -641,6 +724,7 @@ namespace FilmrauschDITSuite.IO.Media
             ProxyJobItem job,
             string tempOutputPath,
             double durationSec,
+            double clipFps,
             string startTimecode,
             bool allowGpu,
             CancellationToken ct)
@@ -650,162 +734,90 @@ namespace FilmrauschDITSuite.IO.Media
             job.EncoderUsed = encoder;
             job.StatusDetail = $"Encoding ({encoder})...";
 
-            var psi = new ProcessStartInfo
+            var tempFilterArtifacts = new List<string>();
+            try
             {
-                FileName = caps.FfmpegPath,
-                WorkingDirectory = Path.GetTempPath(), // Velopack safety: never lock app current\ folder
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            psi.ArgumentList.Add("-y");
-            psi.ArgumentList.Add("-nostdin");
-            psi.ArgumentList.Add("-v");
-            psi.ArgumentList.Add("error");
-            psi.ArgumentList.Add("-progress");
-            psi.ArgumentList.Add("pipe:1");
-            psi.ArgumentList.Add("-i");
-            psi.ArgumentList.Add(job.SourcePath);
-
-            // Map primary video + all audio streams (skip data/subtitle streams that break MP4 muxing)
-            psi.ArgumentList.Add("-map");
-            psi.ArgumentList.Add("0:v:0");
-            psi.ArgumentList.Add("-map");
-            psi.ArgumentList.Add("0:a?");
-
-            // Build video filter chain: scale -> optional .cube LUT -> optional burn-ins -> pixel format
-            string vf = BuildVideoFilterChain(settings, job.SourceFileName, startTimecode);
-            if (!string.IsNullOrWhiteSpace(vf))
-            {
-                psi.ArgumentList.Add("-vf");
-                psi.ArgumentList.Add(vf);
-            }
-
-            // Video codec & bitrate parameters
-            int bitrate = Math.Clamp(settings.BitrateMbps, 1, 100);
-            psi.ArgumentList.Add("-c:v");
-            psi.ArgumentList.Add(encoder);
-
-            switch (settings.CodecPreset)
-            {
-                case ProxyCodecPreset.H264Editorial:
-                    psi.ArgumentList.Add("-b:v");
-                    psi.ArgumentList.Add($"{bitrate}M");
-                    psi.ArgumentList.Add("-maxrate");
-                    psi.ArgumentList.Add($"{bitrate * 2}M");
-                    psi.ArgumentList.Add("-bufsize");
-                    psi.ArgumentList.Add($"{bitrate * 2}M");
-                    psi.ArgumentList.Add("-pix_fmt");
-                    psi.ArgumentList.Add("yuv420p");
-                    if (encoder == "libx264")
-                    {
-                        psi.ArgumentList.Add("-preset");
-                        psi.ArgumentList.Add("veryfast");
-                    }
-                    else if (encoder == "h264_nvenc")
-                    {
-                        psi.ArgumentList.Add("-preset");
-                        psi.ArgumentList.Add("p4");
-                    }
-                    psi.ArgumentList.Add("-c:a");
-                    psi.ArgumentList.Add("aac");
-                    psi.ArgumentList.Add("-b:a");
-                    psi.ArgumentList.Add("192k");
-                    psi.ArgumentList.Add("-movflags");
-                    psi.ArgumentList.Add("+faststart");
-                    break;
-
-                case ProxyCodecPreset.H265Compact:
-                    psi.ArgumentList.Add("-b:v");
-                    psi.ArgumentList.Add($"{bitrate}M");
-                    psi.ArgumentList.Add("-pix_fmt");
-                    psi.ArgumentList.Add("yuv420p");
-                    psi.ArgumentList.Add("-tag:v");
-                    psi.ArgumentList.Add("hvc1");
-                    if (encoder == "libx265")
-                    {
-                        psi.ArgumentList.Add("-preset");
-                        psi.ArgumentList.Add("veryfast");
-                    }
-                    psi.ArgumentList.Add("-c:a");
-                    psi.ArgumentList.Add("aac");
-                    psi.ArgumentList.Add("-b:a");
-                    psi.ArgumentList.Add("160k");
-                    psi.ArgumentList.Add("-movflags");
-                    psi.ArgumentList.Add("+faststart");
-                    break;
-
-                case ProxyCodecPreset.ProRes422Proxy:
-                    psi.ArgumentList.Add("-profile:v");
-                    psi.ArgumentList.Add("0"); // ProRes 422 Proxy
-                    psi.ArgumentList.Add("-vendor");
-                    psi.ArgumentList.Add("apl0");
-                    psi.ArgumentList.Add("-pix_fmt");
-                    psi.ArgumentList.Add("yuv422p10le");
-                    psi.ArgumentList.Add("-c:a");
-                    psi.ArgumentList.Add("pcm_s16le");
-                    break;
-
-                case ProxyCodecPreset.DnxhrLb:
-                    psi.ArgumentList.Add("-profile:v");
-                    psi.ArgumentList.Add("dnxhr_lb");
-                    psi.ArgumentList.Add("-pix_fmt");
-                    psi.ArgumentList.Add("yuv422p");
-                    psi.ArgumentList.Add("-c:a");
-                    psi.ArgumentList.Add("pcm_s16le");
-                    break;
-            }
-
-            if (!string.IsNullOrWhiteSpace(startTimecode))
-            {
-                psi.ArgumentList.Add("-timecode");
-                psi.ArgumentList.Add(startTimecode);
-            }
-
-            psi.ArgumentList.Add(tempOutputPath);
-
-            using var proc = Process.Start(psi);
-            if (proc == null)
-                return (false, "Could not launch ffmpeg process", encoder);
-
-            var stderrBuffer = new List<string>();
-            proc.ErrorDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrWhiteSpace(e.Data) && stderrBuffer.Count < 12)
-                    stderrBuffer.Add(e.Data.Trim());
-            };
-            proc.BeginErrorReadLine();
-
-            using var reg = ct.Register(() =>
-            {
-                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
-            });
-
-            // Parse -progress pipe:1 key=value lines
-            while (await proc.StandardOutput.ReadLineAsync(ct) is { } line)
-            {
-
-                if (line.StartsWith("fps=", StringComparison.OrdinalIgnoreCase) &&
-                    double.TryParse(line.AsSpan(4), NumberStyles.Float, CultureInfo.InvariantCulture, out double fps))
+                var psi = new ProcessStartInfo
                 {
-                    job.CurrentFps = fps;
-                }
-                else if (durationSec > 0.05 &&
-                         line.StartsWith("out_time_us=", StringComparison.OrdinalIgnoreCase) &&
-                         long.TryParse(line.AsSpan(12), NumberStyles.Integer, CultureInfo.InvariantCulture, out long us) &&
-                         us >= 0)
-                {
-                    double pct = (us / 1_000_000.0) / durationSec * 100.0;
-                    job.ProgressPercent = Math.Min(99.5, pct);
-                }
-            }
+                    FileName = caps.FfmpegPath,
+                    WorkingDirectory = Path.GetTempPath(), // Velopack safety: never lock app current\ folder
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
 
-            await proc.WaitForExitAsync(ct);
-            bool ok = proc.ExitCode == 0;
-            string err = stderrBuffer.Count > 0 ? string.Join(" | ", stderrBuffer) : string.Empty;
-            return (ok, err, encoder);
+                psi.ArgumentList.Add("-y");
+                psi.ArgumentList.Add("-nostdin");
+                psi.ArgumentList.Add("-v");
+                psi.ArgumentList.Add("error");
+                psi.ArgumentList.Add("-progress");
+                psi.ArgumentList.Add("pipe:1");
+                psi.ArgumentList.Add("-i");
+                psi.ArgumentList.Add(job.SourcePath);
+
+                // Map primary video + all audio streams (skip data/subtitle streams that break MP4 muxing)
+                psi.ArgumentList.Add("-map");
+                psi.ArgumentList.Add("0:v:0");
+                psi.ArgumentList.Add("-map");
+                psi.ArgumentList.Add("0:a?");
+
+                // Build video filter chain: scale -> optional .cube LUT -> optional burn-ins -> pixel format
+                string vf = BuildVideoFilterChain(settings, job.SourceFileName, startTimecode, clipFps, tempFilterArtifacts);
+                if (!string.IsNullOrWhiteSpace(vf))
+                {
+                    psi.ArgumentList.Add("-vf");
+                    psi.ArgumentList.Add(vf);
+                }
+
+                AppendEncoderArguments(psi, settings, encoder, startTimecode);
+                psi.ArgumentList.Add(tempOutputPath);
+
+                using var proc = Process.Start(psi);
+                if (proc == null)
+                    return (false, "Could not launch ffmpeg process", encoder);
+                ChildProcessJobTracker.Attach(proc);
+
+                var stderrBuffer = new List<string>();
+                proc.ErrorDataReceived += (_, e) =>
+                {
+                    if (!string.IsNullOrWhiteSpace(e.Data) && stderrBuffer.Count < 12)
+                        stderrBuffer.Add(e.Data.Trim());
+                };
+                proc.BeginErrorReadLine();
+
+                using var reg = ct.Register(() =>
+                {
+                    try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+                });
+
+                // Parse -progress pipe:1 key=value lines
+                while (await proc.StandardOutput.ReadLineAsync(ct) is { } line)
+                {
+                    if (line.StartsWith("fps=", StringComparison.OrdinalIgnoreCase) &&
+                        double.TryParse(line.AsSpan(4), NumberStyles.Float, CultureInfo.InvariantCulture, out double fps))
+                    {
+                        job.CurrentFps = fps;
+                    }
+                    else if (durationSec > 0.05 &&
+                             line.StartsWith("out_time_us=", StringComparison.OrdinalIgnoreCase) &&
+                             long.TryParse(line.AsSpan(12), NumberStyles.Integer, CultureInfo.InvariantCulture, out long us) &&
+                             us >= 0)
+                    {
+                        double pct = (us / 1_000_000.0) / durationSec * 100.0;
+                        job.ProgressPercent = Math.Min(99.5, pct);
+                    }
+                }
+
+                await proc.WaitForExitAsync(ct);
+                bool ok = proc.ExitCode == 0;
+                string err = stderrBuffer.Count > 0 ? string.Join(" | ", stderrBuffer) : string.Empty;
+                return (ok, err, encoder);
+            }
+            finally
+            {
+                foreach (var tf in tempFilterArtifacts) CleanupTempFileWithRetry(tf);
+            }
         }
 
         private static string ResolveVideoEncoder(ProxyDecoderCapabilities caps, ProxyCodecPreset preset, bool allowGpu) => preset switch
@@ -821,7 +833,12 @@ namespace FilmrauschDITSuite.IO.Media
             _ => "libx264"
         };
 
-        private static string BuildVideoFilterChain(ProxyWatchFolder settings, string clipName, string startTimecode)
+        private static string BuildVideoFilterChain(
+            ProxyWatchFolder settings,
+            string clipName,
+            string startTimecode,
+            double clipFps,
+            List<string> tempArtifacts)
         {
             var filters = new List<string>();
 
@@ -836,32 +853,55 @@ namespace FilmrauschDITSuite.IO.Media
             };
             filters.Add(scaleFilter);
 
-            // 2. Optional .cube 3D LUT
+            // 2. Optional .cube 3D LUT — stage into clean ASCII %TEMP%\fr_lut_<guid>.cube when path contains
+            // apostrophes, semicolons, or filter metacharacters so libavfilter never breaks!
             if (!string.IsNullOrWhiteSpace(settings.LutCubePath) && File.Exists(settings.LutCubePath))
             {
-                string escapedLut = EscapeFfmpegFilterPath(settings.LutCubePath);
+                string lutPathToUse = settings.LutCubePath;
+                if (lutPathToUse.IndexOfAny(new[] { '\'', ';', ',', '[', ']' }) >= 0)
+                {
+                    string safeLutCopy = Path.Combine(Path.GetTempPath(), $"fr_lut_{Guid.NewGuid():N}.cube");
+                    File.Copy(lutPathToUse, safeLutCopy, overwrite: true);
+                    tempArtifacts.Add(safeLutCopy);
+                    lutPathToUse = safeLutCopy;
+                }
+                string escapedLut = EscapeFfmpegFilterPath(lutPathToUse);
                 filters.Add($"lut3d=file='{escapedLut}'");
             }
 
-            // 3. Optional Clip Name / Timecode Burn-In
+            // 3. Optional Clip Name / Timecode Burn-In (uses UTF-8 textfile + expansion=none so %, ', ;, [] in clip names are 100% immune to injection!)
             string fontPath = FindSystemMonospaceFont();
             if (!string.IsNullOrEmpty(fontPath))
             {
                 string escapedFont = EscapeFfmpegFilterPath(fontPath);
                 if (settings.BurnInClipName)
                 {
-                    string safeClip = EscapeFfmpegDrawtext(clipName);
-                    filters.Add($"drawtext=fontfile='{escapedFont}':text='{safeClip}':x=24:y=20:fontsize=22:fontcolor=white@0.85:box=1:boxcolor=black@0.45:boxborderw=6");
+                    string txtPath = Path.Combine(Path.GetTempPath(), $"fr_drawtext_{Guid.NewGuid():N}.txt");
+                    File.WriteAllText(txtPath, clipName ?? string.Empty, new UTF8Encoding(false));
+                    tempArtifacts.Add(txtPath);
+                    string escapedTxt = EscapeFfmpegFilterPath(txtPath);
+                    filters.Add($"drawtext=fontfile='{escapedFont}':textfile='{escapedTxt}':expansion=none:x=24:y=20:fontsize=22:fontcolor=white@0.85:box=1:boxcolor=black@0.45:boxborderw=6");
                 }
                 if (settings.BurnInTimecode)
                 {
-                    string tc = !string.IsNullOrWhiteSpace(startTimecode) ? startTimecode : "00:00:00:00";
+                    string tc = !string.IsNullOrWhiteSpace(startTimecode) && StrictSmpteTimecodeRegex.IsMatch(startTimecode.Trim())
+                        ? startTimecode.Trim()
+                        : "00:00:00:00";
                     string escapedTc = tc.Replace(":", "\\:");
-                    filters.Add($"drawtext=fontfile='{escapedFont}':timecode='{escapedTc}':rate=25:x=(w-tw)/2:y=h-th-24:fontsize=26:fontcolor=white@0.9:box=1:boxcolor=black@0.5:boxborderw=6");
+                    string rateStr = (clipFps > 1.0 && clipFps <= 240.0 ? clipFps : 25.0).ToString("0.###", CultureInfo.InvariantCulture);
+                    filters.Add($"drawtext=fontfile='{escapedFont}':timecode='{escapedTc}':rate={rateStr}:x=(w-tw)/2:y=h-th-24:fontsize=26:fontcolor=white@0.9:box=1:boxcolor=black@0.5:boxborderw=6");
                 }
             }
 
             return string.Join(",", filters);
+        }
+
+        private static double ParseFpsOrDefault(string? fpsText, double fallback)
+        {
+            if (string.IsNullOrWhiteSpace(fpsText)) return fallback;
+            if (double.TryParse(fpsText, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && d > 1.0 && d <= 240.0)
+                return d;
+            return fallback;
         }
 
         private static string EscapeFfmpegFilterPath(string path)
@@ -885,12 +925,21 @@ namespace FilmrauschDITSuite.IO.Media
         {
             var stack = new Stack<string>();
             stack.Push(rootDir);
+            string? normExcluded = !string.IsNullOrWhiteSpace(excludedOutputRoot)
+                ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(excludedOutputRoot))
+                : null;
+            string? excludedWithSep = normExcluded != null
+                ? (normExcluded.EndsWith(Path.DirectorySeparatorChar) ? normExcluded : normExcluded + Path.DirectorySeparatorChar)
+                : null;
 
             while (stack.Count > 0)
             {
                 string current = stack.Pop();
-                if (!string.IsNullOrEmpty(excludedOutputRoot) &&
-                    current.StartsWith(excludedOutputRoot, StringComparison.OrdinalIgnoreCase))
+                string normCur = Path.TrimEndingDirectorySeparator(Path.GetFullPath(current));
+                if (normExcluded != null &&
+                    !string.Equals(normExcluded, Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir)), StringComparison.OrdinalIgnoreCase) &&
+                    (string.Equals(normCur, normExcluded, StringComparison.OrdinalIgnoreCase) ||
+                     current.StartsWith(excludedWithSep!, StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }
@@ -1098,10 +1147,25 @@ namespace FilmrauschDITSuite.IO.Media
 
             Process? ffmpegProc = null;
             var stderrBuffer = new List<string>();
+            var tempFilterArtifacts = new List<string>();
             var sw = Stopwatch.StartNew();
+
+            using var cancelKillReg = ct.Register(() =>
+            {
+                try
+                {
+                    var p = ffmpegProc;
+                    if (p != null && !p.HasExited) p.Kill(entireProcessTree: true);
+                }
+                catch { }
+            });
 
             try
             {
+                string safeBrawTc = !string.IsNullOrWhiteSpace(info.StartTimecode) && StrictSmpteTimecodeRegex.IsMatch(info.StartTimecode.Trim())
+                    ? info.StartTimecode.Trim()
+                    : string.Empty;
+                double brawFps = info.FrameRate > 0.01f ? info.FrameRate : 25.0;
                 string decodeErr = string.Empty;
                 bool decodeOk = await Task.Run(() =>
                 {
@@ -1132,7 +1196,7 @@ namespace FilmrauschDITSuite.IO.Media
                                 psi.ArgumentList.Add("-s");
                                 psi.ArgumentList.Add($"{frameW}x{frameH}");
                                 psi.ArgumentList.Add("-r");
-                                psi.ArgumentList.Add((info.FrameRate > 0.01f ? info.FrameRate : 25f).ToString("0.###", CultureInfo.InvariantCulture));
+                                psi.ArgumentList.Add(brawFps.ToString("0.###", CultureInfo.InvariantCulture));
                                 psi.ArgumentList.Add("-i");
                                 psi.ArgumentList.Add("-");
 
@@ -1147,18 +1211,19 @@ namespace FilmrauschDITSuite.IO.Media
                                     psi.ArgumentList.Add("-shortest");
                                 }
 
-                                string vf = BuildVideoFilterChain(settings, job.SourceFileName, info.StartTimecode);
+                                string vf = BuildVideoFilterChain(settings, job.SourceFileName, safeBrawTc, brawFps, tempFilterArtifacts);
                                 if (!string.IsNullOrWhiteSpace(vf))
                                 {
                                     psi.ArgumentList.Add("-vf");
                                     psi.ArgumentList.Add(vf);
                                 }
 
-                                AppendEncoderArguments(psi, settings, encoder, info.StartTimecode);
+                                AppendEncoderArguments(psi, settings, encoder, safeBrawTc);
                                 psi.ArgumentList.Add(tempOutputPath);
 
                                 ffmpegProc = Process.Start(psi);
                                 if (ffmpegProc == null) return false;
+                                ChildProcessJobTracker.Attach(ffmpegProc);
 
                                 ffmpegProc.ErrorDataReceived += (_, e) =>
                                 {
@@ -1220,6 +1285,7 @@ namespace FilmrauschDITSuite.IO.Media
             finally
             {
                 ffmpegProc?.Dispose();
+                foreach (var tf in tempFilterArtifacts) CleanupTempFileWithRetry(tf);
             }
         }
 

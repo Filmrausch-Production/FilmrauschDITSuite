@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
+using FilmrauschDITSuite.Core.Security;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
 using FilmrauschDITSuite.IO.Cloud;
@@ -1390,14 +1391,15 @@ namespace FilmrauschDITSuite.TestRunner
                     var diffResult = await peerVerifier.VerifyAndSealPeersAsync("Docu Mirror", new[] { p22PeerA, p22PeerB }, "xxHash3-64 (Next-Gen Ultra-Fast)");
                     Assert(!diffResult.IsPerfectMatch && diffResult.MismatchCount == 1 && diffResult.MissingCount == 1 && diffResult.VerifiedCount == 1,
                         $"Expected 1 verified / 1 mismatch / 1 missing, got: {diffResult.SummaryLine}");
+                    Assert(diffResult.MhlPaths.Count == 0, "MultiPeerVerifyEngine must NEVER stamp fresh ASC-MHL seals when discrepancies exist!");
 
-                    Console.WriteLine("      -> PASS: Multi-Peer Verify & Seal matched all peers, wrote ASC-MHL v2.0 seals, exported PDF/CSV & caught bit-flip + missing file!");
+                    Console.WriteLine("      -> PASS: Multi-Peer Verify & Seal matched all peers, wrote ASC-MHL v2.0 seals, exported PDF/CSV & blocked seal on bit-flip + missing file!");
                 }
 
                 // =====================================================================
                 // TEST 23: SMOOTHED ETA ESTIMATOR (TRANSFER, PROXY RENDER, CLOUD & MHL VERIFY)
                 // =====================================================================
-                Console.WriteLine("[23/23] Testing Smoothed ETA Estimator (EWMA accuracy, ProxyJobItem & CloudUploadItem ETA)...");
+                Console.WriteLine("[23/24] Testing Smoothed ETA Estimator (EWMA accuracy, ProxyJobItem & CloudUploadItem ETA)...");
                 {
                     var est = new EtaEstimator(0.25);
                     // 25% done in 10s => ~30s remaining
@@ -1421,6 +1423,146 @@ namespace FilmrauschDITSuite.TestRunner
                     Assert(cloudItem.SpeedText.Contains("ETA 6s"), $"Unexpected CloudUploadItem SpeedText: {cloudItem.SpeedText}");
 
                     Console.WriteLine("      -> PASS: Smoothed EtaEstimator, formatting & live Cloud/Proxy ETA calculations verified!");
+                }
+
+                // =====================================================================
+                // TEST 24: SECURITY & ZERO-OVERWRITE AUDIT REMEDIATION SUITE
+                // =====================================================================
+                Console.WriteLine("[24/24] Testing Zero-Overwrite Offload Collision Policy, DPAPI Secret Encryption, Proxy Guards & CSV Formula Sanitization...");
+                {
+                    // 1. Zero-Overwrite Offload Collision Policy:
+                    //    - AbortOnConflict refuses to overwrite an existing different clip at the same target path
+                    //    - KeepBothWithSuffix preserves the existing clip untouched AND writes the new clip as *_dup1!
+                    string p24Card = Path.Combine(testRoot, "P24_Card");
+                    string p24Backup = Path.Combine(testRoot, "P24_Backup");
+                    Directory.CreateDirectory(p24Card);
+                    Directory.CreateDirectory(Path.Combine(p24Backup, "TestProj", "Day01", "CamA_A001"));
+
+                    string existingClip = Path.Combine(p24Backup, "TestProj", "Day01", "CamA_A001", "C001.mov");
+                    byte[] originalDestBytes = System.Text.Encoding.UTF8.GetBytes("ORIGINAL_EXISTING_CLIP_MUST_NEVER_BE_OVERWRITTEN");
+                    File.WriteAllBytes(existingClip, originalDestBytes);
+
+                    string newCardClip = Path.Combine(p24Card, "C001.mov");
+                    byte[] incomingCardBytes = System.Text.Encoding.UTF8.GetBytes("DIFFERENT_NEW_CARD_CLIP_WITH_SAME_FILENAME_1234567890");
+                    File.WriteAllBytes(newCardClip, incomingCardBytes);
+
+                    var offloadEng = new SimultaneousOffloadEngine();
+                    var baseReq = new OffloadRequest
+                    {
+                        SourcePath = p24Card,
+                        DestinationRoots = new List<string> { p24Backup },
+                        FolderTokenTemplate = "{Project}/Day{ShootDay}/{Cam}_{Roll}",
+                        ProjectName = "TestProj",
+                        ShootDayNumber = 1,
+                        CameraLabel = "CamA",
+                        RollLabel = "A001",
+                        VerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)",
+                        SkipExistingVerified = true,
+                        CollisionPolicy = OffloadCollisionPolicy.AbortOnConflict
+                    };
+
+                    var pf24 = offloadEng.RunPreFlight(baseReq);
+                    Assert(pf24.CanProceed && pf24.ConflictingFilesOnTarget == 1 && pf24.HasTargetDuplicatesOrCollisions,
+                        $"PreFlight should detect 1 filename conflict, got Conflicting={pf24.ConflictingFilesOnTarget}");
+
+                    var abortAudit = new TransferRecord();
+                    bool abortBlocked = false;
+                    try
+                    {
+                        await offloadEng.ExecuteOffloadAsync(baseReq, auditRecord: abortAudit);
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message.Contains("Blocked clip overwrite", StringComparison.OrdinalIgnoreCase))
+                    {
+                        abortBlocked = true;
+                    }
+                    Assert(abortBlocked, "AbortOnConflict must throw and refuse to overwrite colliding destination clip!");
+                    Assert(File.ReadAllBytes(existingClip).SequenceEqual(originalDestBytes), "Original destination clip was modified during AbortOnConflict!");
+
+                    // Now user chooses KeepBothWithSuffix (_dup1) -> both clips exist intact!
+                    baseReq.CollisionPolicy = OffloadCollisionPolicy.KeepBothWithSuffix;
+                    var keepBothAudit = new TransferRecord();
+                    bool keepBothOk = await offloadEng.ExecuteOffloadAsync(baseReq, auditRecord: keepBothAudit);
+                    string dupClip = Path.Combine(p24Backup, "TestProj", "Day01", "CamA_A001", "C001_dup1.mov");
+                    Assert(keepBothOk && File.Exists(dupClip), "KeepBothWithSuffix did not create C001_dup1.mov!");
+                    Assert(File.ReadAllBytes(existingClip).SequenceEqual(originalDestBytes), "Original C001.mov was altered!");
+                    Assert(File.ReadAllBytes(dupClip).SequenceEqual(incomingCardBytes), "C001_dup1.mov content mismatch!");
+
+                    // 2. Literal $ token safety in OffloadTokenResolver & RegexRenameEngine
+                    var dollarReq = new OffloadRequest
+                    {
+                        ProjectName = "Budget$100$0",
+                        ShootDayNumber = 2,
+                        CameraLabel = "Cam$1",
+                        RollLabel = "R01",
+                        FolderTokenTemplate = "{Project}/{Cam}_{Roll}"
+                    };
+                    string resolvedDollar = OffloadTokenResolver.ResolveRelativePath(dollarReq);
+                    Assert(resolvedDollar.Contains("Budget$100$0") && resolvedDollar.Contains("Cam$1_R01"),
+                        $"Dollar sign corrupted during token expansion: {resolvedDollar}");
+
+                    // 3. Windows DPAPI Secret Encryption round-trip & legacy plaintext migration
+                    string rawSecret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+                    Assert(DpapiSecretProtector.Unprotect(rawSecret) == rawSecret, "Legacy plaintext pass-through failed");
+                    if (OperatingSystem.IsWindows())
+                    {
+                        string protectedSecret = DpapiSecretProtector.Protect(rawSecret);
+                        Assert(DpapiSecretProtector.IsProtected(protectedSecret) && !protectedSecret.Contains("EXAMPLEKEY"),
+                            "DPAPI Protect did not encrypt secret!");
+                        Assert(DpapiSecretProtector.Unprotect(protectedSecret) == rawSecret,
+                            "DPAPI Unprotect round-trip mismatch!");
+                    }
+
+                    // 4. ProxyModels sibling-prefix traversal guard + DeleteProxies camera-original protection
+                    string p24SrcSibling = Path.Combine(testRoot, "P24_Raw_Extra");
+                    string p24SrcRoot = Path.Combine(testRoot, "P24_Raw");
+                    string p24ProxyOut = Path.Combine(testRoot, "P24_Proxies");
+                    Directory.CreateDirectory(p24SrcSibling);
+                    Directory.CreateDirectory(p24SrcRoot);
+                    Directory.CreateDirectory(p24ProxyOut);
+
+                    var wf24 = new ProxyWatchFolder
+                    {
+                        SourceFolderPath = p24SrcRoot,
+                        OutputMode = ProxyOutputLocationMode.DedicatedProxyRootMirrored,
+                        CustomOutputRoot = p24ProxyOut,
+                        IncludeProxySubfolderInMirror = false
+                    };
+                    string siblingClip = Path.Combine(p24SrcSibling, "Clip01.mov");
+                    string resolvedSiblingOut = wf24.ResolveProxyOutputPath(siblingClip, p24SrcRoot);
+                    Assert(resolvedSiblingOut.StartsWith(p24ProxyOut + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                           !resolvedSiblingOut.Contains("..", StringComparison.Ordinal),
+                        $"Sibling-prefix escape in ResolveProxyOutputPath: {resolvedSiblingOut}");
+
+                    // Place an unrelated camera original inside p24SrcRoot and misconfigure CustomOutputRoot = SourceFolderPath
+                    string camOrig = Path.Combine(p24SrcRoot, "A001_Master.mov");
+                    File.WriteAllText(camOrig, "CAMERA_MASTER_DO_NOT_DELETE");
+                    var overlappingWf = new ProxyWatchFolder
+                    {
+                        SourceFolderPath = p24SrcRoot,
+                        OutputMode = ProxyOutputLocationMode.DedicatedProxyRootMirrored,
+                        CustomOutputRoot = p24SrcRoot,
+                        IncludeProxySubfolderInMirror = false
+                    };
+                    using (var pEng = new ProxyTranscodeEngine())
+                    {
+                        int deleted = pEng.DeleteProxies(overlappingWf);
+                        Assert(deleted == 0 && File.Exists(camOrig), "DeleteProxies touched a camera original when CustomOutputRoot overlapped SourceFolderPath!");
+                    }
+
+                    // 5. CSV Formula Injection sanitization & RFC 3986 S3 URI signing
+                    string sanitizedFormula = DailyReportExporter.SanitizeCsvCell("=CMD|' /C calc'!A0");
+                    Assert(sanitizedFormula.StartsWith("\"'=", StringComparison.Ordinal), $"CSV formula injection not neutralized: {sanitizedFormula}");
+
+                    var s3Headers = CloudDeliveryEngine.BuildAwsSigV4Headers(
+                        "PUT",
+                        new Uri("https://s3.eu-central-1.amazonaws.com/my-bucket/Day01/Scene(1)!_Proxy.mp4"),
+                        "eu-central-1",
+                        "AKIAIOSFODNN7EXAMPLE",
+                        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                        new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc));
+                    Assert(s3Headers.ContainsKey("Authorization") && s3Headers["Authorization"].Contains("Signature="), "SigV4 header missing signature");
+
+                    Console.WriteLine("      -> PASS: Zero-overwrite Offload (_dup1), DPAPI secret vault, Proxy safety guards, SigV4 & CSV formula protection verified!");
                 }
 
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");

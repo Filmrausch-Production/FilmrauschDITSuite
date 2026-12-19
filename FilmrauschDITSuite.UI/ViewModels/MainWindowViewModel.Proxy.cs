@@ -383,9 +383,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    ProxyJobQueue.Insert(0, job);
+                    if (!ProxyJobQueue.Contains(job))
+                        ProxyJobQueue.Insert(0, job);
                     OnPropertyChanged(nameof(HasNoProxyJobs));
                     UpdateProxyQueueSummary();
+                    PersistProxyQueue();
                     UpdateVolumeBusyLocks();
                 });
             };
@@ -395,6 +397,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 Dispatcher.UIThread.Post(() =>
                 {
                     UpdateProxyQueueSummary();
+                    PersistProxyQueue();
                     UpdateVolumeBusyLocks();
                 });
             };
@@ -404,6 +407,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 Dispatcher.UIThread.Post(() =>
                 {
                     UpdateProxyQueueSummary();
+                    PersistProxyQueue();
                     UpdateVolumeBusyLocks();
                     if (job.Status == ProxyJobStatus.Completed && job.SettingsSnapshot.AutoQueueToCloudDelivery)
                     {
@@ -420,6 +424,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _allProxyWatchFolders.Clear();
             _allProxyWatchFolders.AddRange(_stateManager.LoadProxyWatchFolders());
             RefreshVisibleProxyWatchFolders();
+
+            // Restore any persisted Queued proxy jobs across app restarts / updates!
+            var savedProxyJobs = _stateManager.LoadProxyQueue();
+            var restoredJobs = _proxyEngine.RestorePersistedJobs(savedProxyJobs);
+            foreach (var rj in restoredJobs)
+            {
+                ProxyJobQueue.Add(rj);
+            }
+            OnPropertyChanged(nameof(HasNoProxyJobs));
+            UpdateProxyQueueSummary();
+            PersistProxyQueue();
             OffloadDestinationRoots.CollectionChanged += (_, _) => SyncOffloadProxyTargetChoices();
             SyncOffloadProxyTargetChoices();
             EditorPeerPaths.CollectionChanged += (_, _) => SyncProfileProxyTargetChoices();
@@ -625,6 +640,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
             ProxyQueueSummary = $"{prefix}{encoding} encoding • {queued} queued • {done} completed" +
                                 (failed > 0 ? $" • {failed} failed" : string.Empty) +
                                 etaSegment;
+            NotifyWorkLockStateChanged();
+        }
+
+        private void PersistProxyQueue()
+        {
+            try
+            {
+                var pending = ProxyJobQueue
+                    .Where(j => j.Status is ProxyJobStatus.Queued or ProxyJobStatus.Transcoding)
+                    .ToList();
+                _stateManager.SaveProxyQueue(pending);
+            }
+            catch { }
         }
 
         [RelayCommand]
@@ -712,12 +740,21 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ? ProxyOutputLocationMode.DedicatedProxyRootMirrored
                 : ProxyOutputLocationMode.BesideOriginalsProxySubfolder;
 
-            if (outputMode == ProxyOutputLocationMode.DedicatedProxyRootMirrored &&
-                string.IsNullOrWhiteSpace(EditProxyCustomOutputRoot))
+            if (outputMode == ProxyOutputLocationMode.DedicatedProxyRootMirrored)
             {
-                ProxyValidationError = "Please choose a Dedicated Proxy Location folder so proxies never live beside originals.";
-                HasProxyValidationError = true;
-                return;
+                if (string.IsNullOrWhiteSpace(EditProxyCustomOutputRoot))
+                {
+                    ProxyValidationError = "Please choose a Dedicated Proxy Location folder so proxies never live beside originals.";
+                    HasProxyValidationError = true;
+                    return;
+                }
+
+                if (ProxyTranscodeEngine.ArePathsOverlapping(EditProxySourceFolder, EditProxyCustomOutputRoot))
+                {
+                    ProxyValidationError = "Dedicated Proxy Location cannot be the same as or inside the Source Media Folder (use 'Beside Originals' mode instead).";
+                    HasProxyValidationError = true;
+                    return;
+                }
             }
 
             string? projectId = SelectedProxyScopeOption.StartsWith("Link", StringComparison.OrdinalIgnoreCase) && HasRealActiveProject
@@ -941,6 +978,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 count++;
             }
             UpdateProxyQueueSummary();
+            PersistProxyQueue();
             UpdateVolumeBusyLocks();
             ShowGlobalStatus(count > 0
                 ? $"Cancelled entire Proxy Generator queue ({count} job(s) aborted & temp files cleaned)."
@@ -957,6 +995,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
             OnPropertyChanged(nameof(HasNoProxyJobs));
             UpdateProxyQueueSummary();
+            PersistProxyQueue();
         }
 
         private static ProxyCodecPreset OptionToCodec(string? option) => option switch
@@ -1206,6 +1245,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 if (enabledTargets.Count > 0)
                 {
                     int cloudQueued = 0;
+                    var pendingCloudItems = new List<CloudUploadItem>();
                     var settings = _stateManager.LoadSettings();
                     double maxProxyMbps = double.TryParse(settings.BitrateThreshold, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsedMbps) && parsedMbps > 0 ? parsedMbps : 12.0;
                     foreach (var f in changedFiles)
@@ -1227,7 +1267,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                             string relKey = !string.IsNullOrEmpty(customSub)
                                 ? $"{customSub}/{baseRel}"
                                 : baseRel;
-                            var item = new CloudUploadItem
+                            pendingCloudItems.Add(new CloudUploadItem
                             {
                                 TargetId = target.TargetId,
                                 TargetName = target.Name,
@@ -1237,8 +1277,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                 FileName = fi.Name,
                                 SizeBytes = fi.Length,
                                 Status = CloudUploadStatus.Queued
-                            };
-                            lock (_cloudQueueLock) { CloudUploadQueue.Insert(0, item); }
+                            });
                             cloudQueued++;
                         }
                     }
@@ -1247,6 +1286,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     {
                         Dispatcher.UIThread.Post(() =>
                         {
+                            lock (_cloudQueueLock)
+                            {
+                                foreach (var item in pendingCloudItems)
+                                    CloudUploadQueue.Insert(0, item);
+                            }
                             PersistCloudQueue();
                             UpdateCloudQueueStats();
                             ShowGlobalStatus($"Sync Cloud Delivery: queued {cloudQueued} file(s) from '{profile.Name}'.");

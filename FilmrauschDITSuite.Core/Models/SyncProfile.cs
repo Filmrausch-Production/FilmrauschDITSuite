@@ -93,7 +93,11 @@ namespace FilmrauschDITSuite.Core.Models
         public Dictionary<string, string> PeerVolumeSerials
         {
             get => _peerVolumeSerials;
-            set => SetField(ref _peerVolumeSerials, value ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+            set => SetField(
+                ref _peerVolumeSerials,
+                value != null
+                    ? new Dictionary<string, string>(value, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
         }
 
         // Legacy fields preserved for JSON migration compatibility
@@ -118,7 +122,11 @@ namespace FilmrauschDITSuite.Core.Models
         public Dictionary<string, string> DestinationVolumeSerials
         {
             get => _destinationVolumeSerials;
-            set => SetField(ref _destinationVolumeSerials, value ?? new Dictionary<string, string>());
+            set => SetField(
+                ref _destinationVolumeSerials,
+                value != null
+                    ? new Dictionary<string, string>(value, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
         }
 
         public string Ignore

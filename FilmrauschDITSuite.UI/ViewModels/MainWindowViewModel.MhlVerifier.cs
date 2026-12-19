@@ -31,6 +31,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public ObservableCollection<MhlFileVerificationItem> MhlVerifyItems { get; } = new();
 
+        partial void OnIsMhlVerifyingChanged(bool value)
+        {
+            NotifyWorkLockStateChanged();
+            UpdateVolumeBusyLocks();
+        }
+
         [RelayCommand]
         private void OpenMhlVerifierModal(string? initialFolderPath = null)
         {
