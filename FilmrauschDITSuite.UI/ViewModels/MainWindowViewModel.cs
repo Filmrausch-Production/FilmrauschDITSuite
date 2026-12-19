@@ -602,6 +602,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
             "No-Change Checks Only"
         };
         [ObservableProperty] private string _selectedReportChangeFilter = "All Transfers";
+        [ObservableProperty] private bool _reportFilterCopied = true;
+        [ObservableProperty] private bool _reportFilterUpdated = true;
+        [ObservableProperty] private bool _reportFilterMoved = true;
+        [ObservableProperty] private bool _reportFilterDeleted = true;
+        [ObservableProperty] private bool _reportFilterVerified = true;
+        [ObservableProperty] private bool _reportFilterSkippedLocked = true;
+        [ObservableProperty] private bool _reportFilterErrors = true;
+        [ObservableProperty] private bool _reportFilterNoChanges = true;
+        private bool _suppressReportActionFilterRefresh = false;
         [ObservableProperty] private bool _reportIncludeGlobalRuns = true;
         [ObservableProperty] private bool _reportIncludeFileDetails = true;
         [ObservableProperty] private bool _reportIncludeFourFrameStrips = true;
@@ -807,8 +816,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         }
                         else
                         {
-                            ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
-                            SyncNow(profile);
+                            // Run a fast read-only diff first so late OS flush echoes right after a sync
+                            // never enqueue empty "no-change" sync runs or spam the Reports logbook.
+                            var plan = await Task.Run(() => _multiSyncEngine.BuildSyncPlan(profile));
+                            profile.RefreshComputedStatuses();
+                            if (plan.CanExecute)
+                            {
+                                ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
+                                EnqueueMultiFolderSync(profile, plan);
+                            }
                         }
                     }
                 });
@@ -2886,8 +2902,108 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         partial void OnSelectedReportDayFilterChanged(string value) => ApplyTransferHistoryFilter();
         partial void OnSelectedReportChangeFilterChanged(string value) => ApplyTransferHistoryFilter();
+        partial void OnReportFilterCopiedChanged(bool value) { if (!_suppressReportActionFilterRefresh) ApplyTransferHistoryFilter(); }
+        partial void OnReportFilterUpdatedChanged(bool value) { if (!_suppressReportActionFilterRefresh) ApplyTransferHistoryFilter(); }
+        partial void OnReportFilterMovedChanged(bool value) { if (!_suppressReportActionFilterRefresh) ApplyTransferHistoryFilter(); }
+        partial void OnReportFilterDeletedChanged(bool value) { if (!_suppressReportActionFilterRefresh) ApplyTransferHistoryFilter(); }
+        partial void OnReportFilterVerifiedChanged(bool value) { if (!_suppressReportActionFilterRefresh) ApplyTransferHistoryFilter(); }
+        partial void OnReportFilterSkippedLockedChanged(bool value) { if (!_suppressReportActionFilterRefresh) ApplyTransferHistoryFilter(); }
+        partial void OnReportFilterErrorsChanged(bool value) { if (!_suppressReportActionFilterRefresh) ApplyTransferHistoryFilter(); }
+        partial void OnReportFilterNoChangesChanged(bool value) { if (!_suppressReportActionFilterRefresh) ApplyTransferHistoryFilter(); }
         partial void OnReportIncludeGlobalRunsChanged(bool value) => ReloadTransferHistory();
         partial void OnSelectedHistoryRecordChanged(TransferRecord? value) => HasSelectedHistoryRecord = value != null;
+
+        [RelayCommand]
+        private void SelectAllReportActionFilters()
+        {
+            _suppressReportActionFilterRefresh = true;
+            try
+            {
+                ReportFilterCopied = true;
+                ReportFilterUpdated = true;
+                ReportFilterMoved = true;
+                ReportFilterDeleted = true;
+                ReportFilterVerified = true;
+                ReportFilterSkippedLocked = true;
+                ReportFilterErrors = true;
+                ReportFilterNoChanges = true;
+            }
+            finally
+            {
+                _suppressReportActionFilterRefresh = false;
+            }
+            ApplyTransferHistoryFilter();
+        }
+
+        [RelayCommand]
+        private void ClearReportActionFilters()
+        {
+            _suppressReportActionFilterRefresh = true;
+            try
+            {
+                ReportFilterCopied = false;
+                ReportFilterUpdated = false;
+                ReportFilterMoved = false;
+                ReportFilterDeleted = false;
+                ReportFilterVerified = false;
+                ReportFilterSkippedLocked = false;
+                ReportFilterErrors = false;
+                ReportFilterNoChanges = false;
+            }
+            finally
+            {
+                _suppressReportActionFilterRefresh = false;
+            }
+            ApplyTransferHistoryFilter();
+        }
+
+        private bool MatchesSelectedActionFilters(TransferRecord rec)
+        {
+            if (ReportFilterCopied && ReportFilterUpdated && ReportFilterMoved && ReportFilterDeleted &&
+                ReportFilterVerified && ReportFilterSkippedLocked && ReportFilterErrors && ReportFilterNoChanges)
+            {
+                return true;
+            }
+
+            if (!ReportFilterCopied && !ReportFilterUpdated && !ReportFilterMoved && !ReportFilterDeleted &&
+                !ReportFilterVerified && !ReportFilterSkippedLocked && !ReportFilterErrors && !ReportFilterNoChanges)
+            {
+                return false;
+            }
+
+            bool hasCopied = rec.FilesCopied > 0 ||
+                rec.Files.Any(f => string.Equals(f.ActionKind, "Copied", StringComparison.OrdinalIgnoreCase));
+            bool hasUpdated = rec.FilesUpdated > 0 ||
+                rec.Files.Any(f => string.Equals(f.ActionKind, "Updated", StringComparison.OrdinalIgnoreCase));
+            bool hasMoved = rec.FilesMoved > 0 ||
+                rec.Files.Any(f => string.Equals(f.ActionKind, "Moved", StringComparison.OrdinalIgnoreCase));
+            bool hasDeleted = rec.FilesDeleted > 0 ||
+                rec.Files.Any(f => string.Equals(f.ActionKind, "Deleted", StringComparison.OrdinalIgnoreCase));
+            bool hasVerified =
+                string.Equals(rec.JobType, "ASC-MHL Verify", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(rec.JobType, "Peer Verify & Seal", StringComparison.OrdinalIgnoreCase) ||
+                rec.Files.Any(f => string.Equals(f.ActionKind, "Verified", StringComparison.OrdinalIgnoreCase));
+            bool hasSkippedLocked = rec.FilesSkippedLocked > 0 ||
+                rec.Files.Any(f => string.Equals(f.ActionKind, "SkippedLocked", StringComparison.OrdinalIgnoreCase));
+            bool hasErrors = rec.FilesFailed > 0 ||
+                string.Equals(rec.Status, "Failed", StringComparison.OrdinalIgnoreCase) ||
+                rec.Files.Any(f =>
+                    string.Equals(f.ActionKind, "Failed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(f.ActionKind, "Mismatch", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(f.ActionKind, "Missing", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(f.ActionKind, "Error", StringComparison.OrdinalIgnoreCase));
+            bool isNoChanges = !hasCopied && !hasUpdated && !hasMoved && !hasDeleted &&
+                               !hasVerified && !hasSkippedLocked && !hasErrors;
+
+            return (ReportFilterCopied && hasCopied) ||
+                   (ReportFilterUpdated && hasUpdated) ||
+                   (ReportFilterMoved && hasMoved) ||
+                   (ReportFilterDeleted && hasDeleted) ||
+                   (ReportFilterVerified && hasVerified) ||
+                   (ReportFilterSkippedLocked && hasSkippedLocked) ||
+                   (ReportFilterErrors && hasErrors) ||
+                   (ReportFilterNoChanges && isNoChanges);
+        }
 
         [RelayCommand]
         private void SetReportsTabMode(string mode)
@@ -3010,6 +3126,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             {
                 query = query.Where(r => !r.HasFileChanges);
             }
+
+            query = query.Where(MatchesSelectedActionFilters);
 
             foreach (var rec in query)
             {

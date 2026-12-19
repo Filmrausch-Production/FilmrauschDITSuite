@@ -1119,7 +1119,7 @@
 					<Grid IsVisible="{Binding IsReportsViewVisible}" RowDefinitions="Auto, *">
 						<!-- Top Control & Export Bar -->
 						<Border Grid.Row="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,14">
-							<Grid RowDefinitions="Auto, Auto" ColumnDefinitions="*, Auto">
+							<Grid RowDefinitions="Auto, Auto, Auto" ColumnDefinitions="*, Auto">
 								<StackPanel Grid.Row="0" Grid.Column="0" Spacing="5" Margin="0,0,18,0">
 									<TextBlock Text="TRANSFER LOGBOOK &amp; DAILY PDF REPORTS" FontSize="15" FontWeight="Bold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
 									<WrapPanel Orientation="Horizontal">
@@ -1175,12 +1175,6 @@
                                                   MinWidth="155" FontSize="12" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
 									</StackPanel>
 
-									<StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,16,4" VerticalAlignment="Center">
-										<TextBlock Text="Changes:" FontSize="11" Foreground="#71717A" VerticalAlignment="Center"/>
-										<ComboBox ItemsSource="{Binding ReportChangeFilterOptions}" SelectedItem="{Binding SelectedReportChangeFilter}"
-                                                  MinWidth="165" FontSize="12" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
-									</StackPanel>
-
 									<CheckBox IsChecked="{Binding ReportIncludeGlobalRuns}" Content="Include Global Syncs" Foreground="#A1A1AA" FontSize="12" Margin="0,0,16,4"/>
 									<CheckBox IsChecked="{Binding ReportIncludeFileDetails}" Content="Include Per-File Ledger" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,4"/>
 									<CheckBox IsChecked="{Binding ReportIncludeFourFrameStrips}" IsEnabled="{Binding ReportIncludeFileDetails}" Content="4-Frame Video Contact Strips (ffmpeg)" Foreground="#9EC3E8" FontSize="12" Margin="0,0,16,4"/>
@@ -1192,6 +1186,25 @@
                                                 Background="#0A1118" Foreground="#93C5FD" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="9,3" CornerRadius="4" Margin="4,0,0,0"/>
 									</StackPanel>
 								</WrapPanel>
+
+								<!-- Performed Actions Filter Strip (Multi-Select Checkboxes) -->
+								<Border Grid.Row="2" Grid.ColumnSpan="2" Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,8,0,0">
+									<WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+										<StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,12,2">
+											<TextBlock Text="FILTER ACTIONS:" FontSize="10" FontWeight="Bold" Foreground="#71717A" VerticalAlignment="Center"/>
+											<Button Content="All" Command="{Binding SelectAllReportActionFiltersCommand}" Background="Transparent" Foreground="#DFCA9B" FontSize="10" Padding="5,1"/>
+											<Button Content="None" Command="{Binding ClearReportActionFiltersCommand}" Background="Transparent" Foreground="#71717A" FontSize="10" Padding="5,1"/>
+										</StackPanel>
+										<CheckBox IsChecked="{Binding ReportFilterCopied}" Content="Copied" Foreground="#10B981" FontSize="11" Margin="0,0,14,2"/>
+										<CheckBox IsChecked="{Binding ReportFilterUpdated}" Content="Updated" Foreground="#38BDF8" FontSize="11" Margin="0,0,14,2"/>
+										<CheckBox IsChecked="{Binding ReportFilterMoved}" Content="Moved / Renamed" Foreground="#C084FC" FontSize="11" Margin="0,0,14,2"/>
+										<CheckBox IsChecked="{Binding ReportFilterDeleted}" Content="Deleted" Foreground="#F87171" FontSize="11" Margin="0,0,14,2"/>
+										<CheckBox IsChecked="{Binding ReportFilterVerified}" Content="Verified / Seal" Foreground="#34D399" FontSize="11" Margin="0,0,14,2"/>
+										<CheckBox IsChecked="{Binding ReportFilterSkippedLocked}" Content="Skipped / Locked" Foreground="#F59E0B" FontSize="11" Margin="0,0,14,2"/>
+										<CheckBox IsChecked="{Binding ReportFilterErrors}" Content="Errors / Mismatch" Foreground="#EF4444" FontSize="11" Margin="0,0,14,2"/>
+										<CheckBox IsChecked="{Binding ReportFilterNoChanges}" Content="No Changes" Foreground="#A1A1AA" FontSize="11" Margin="0,0,4,2"/>
+									</WrapPanel>
+								</Border>
 							</Grid>
 						</Border>
 

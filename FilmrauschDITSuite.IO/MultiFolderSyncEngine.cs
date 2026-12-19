@@ -1003,37 +1003,108 @@ namespace FilmrauschDITSuite.IO
 
         private void SaveUpdatedBaselines(SyncProfile profile, List<string> onlinePeers, HashSet<string> lockedSkipKeys)
         {
-            foreach (var peer in onlinePeers)
+            var existingPeers = onlinePeers.Where(Directory.Exists).ToList();
+            if (existingPeers.Count == 0) return;
+
+            var prevBaselinesByPeer = new Dictionary<string, Dictionary<string, FileStateEntity>>(StringComparer.OrdinalIgnoreCase);
+            var liveByPeer = new Dictionary<string, Dictionary<string, FileState>>(StringComparer.OrdinalIgnoreCase);
+            var allRelPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var peer in existingPeers)
             {
-                if (!Directory.Exists(peer)) continue;
                 var prevBaseline = _stateManager.LoadFolderState(BuildPeerBaselineId(profile, peer));
                 var options = BuildScannerOptionsForProfile(profile, prevBaseline);
                 var live = _scanner.ScanDirectory(peer, options);
+
+                prevBaselinesByPeer[peer] = prevBaseline;
+                liveByPeer[peer] = live;
+
+                foreach (var k in live.Keys) allRelPaths.Add(k);
+                foreach (var k in prevBaseline.Keys) allRelPaths.Add(k);
+            }
+
+            // Detect any path whose live state currently differs across online peers (e.g., a user moved,
+            // renamed, created, modified, or deleted a file on one peer while this sync was in flight).
+            // For those inconsistent paths we MUST preserve each peer's previous baseline entry instead of
+            // overwriting it with the divergent live state — otherwise the follow-up pass / Watchdog cannot
+            // see the vanished+added pair needed to detect MoveLocal / MoveDirectory / DeleteFile!
+            var inconsistentPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (existingPeers.Count >= 2)
+            {
+                foreach (var relPath in allRelPaths)
+                {
+                    if (!IsPathConsistentAcrossPeers(relPath, existingPeers, liveByPeer))
+                    {
+                        inconsistentPaths.Add(relPath);
+                    }
+                }
+            }
+
+            foreach (var peer in existingPeers)
+            {
+                var prevBaseline = prevBaselinesByPeer[peer];
+                var live = liveByPeer[peer];
                 var snapshot = new Dictionary<string, FileStateEntity>(StringComparer.OrdinalIgnoreCase);
 
-                foreach (var kv in live)
+                foreach (var relPath in allRelPaths)
                 {
-                    if (lockedSkipKeys.Contains($"{peer}|{kv.Key}"))
+                    if (lockedSkipKeys.Contains($"{peer}|{relPath}") || inconsistentPaths.Contains(relPath))
                     {
-                        // Keep previous baseline entry for locked files so they automatically retry next run!
-                        if (prevBaseline.TryGetValue(kv.Key, out var oldEntry))
-                            snapshot[kv.Key] = oldEntry;
+                        // Preserve previous baseline entry so locked or concurrently modified/moved/deleted
+                        // paths are accurately detected and synced on the follow-up pass!
+                        if (prevBaseline.TryGetValue(relPath, out var oldEntry))
+                            snapshot[relPath] = oldEntry;
                         continue;
                     }
 
-                    snapshot[kv.Key] = new FileStateEntity
+                    if (live.TryGetValue(relPath, out var liveState))
                     {
-                        Type = kv.Value.IsDirectory ? "Dir" : "File",
-                        Size = kv.Value.Size,
-                        LastModified = ParseUtc(kv.Value.LastModifiedUtc),
-                        Fingerprint = kv.Value.Fingerprint,
-                        Classification = kv.Value.Classification.ToString(),
-                        CachedBitrateMbps = kv.Value.BitrateMbps ?? (prevBaseline.TryGetValue(kv.Key, out var prev) ? prev.CachedBitrateMbps : null)
-                    };
+                        snapshot[relPath] = new FileStateEntity
+                        {
+                            Type = liveState.IsDirectory ? "Dir" : "File",
+                            Size = liveState.Size,
+                            LastModified = ParseUtc(liveState.LastModifiedUtc),
+                            Fingerprint = liveState.Fingerprint,
+                            Classification = liveState.Classification.ToString(),
+                            CachedBitrateMbps = liveState.BitrateMbps ?? (prevBaseline.TryGetValue(relPath, out var prev) ? prev.CachedBitrateMbps : null)
+                        };
+                    }
                 }
 
                 _stateManager.SaveFolderState(BuildPeerBaselineId(profile, peer), snapshot);
             }
+        }
+
+        private static bool IsPathConsistentAcrossPeers(
+            string relPath,
+            List<string> peers,
+            Dictionary<string, Dictionary<string, FileState>> liveByPeer)
+        {
+            bool firstHas = liveByPeer[peers[0]].TryGetValue(relPath, out var firstState);
+            for (int i = 1; i < peers.Count; i++)
+            {
+                bool has = liveByPeer[peers[i]].TryGetValue(relPath, out var state);
+                if (has != firstHas) return false;
+                if (!has) continue;
+
+                if (state!.IsDirectory != firstState!.IsDirectory) return false;
+                if (!state.IsDirectory)
+                {
+                    if (state.Size != firstState.Size) return false;
+                    if (!string.IsNullOrEmpty(state.Fingerprint) && !string.IsNullOrEmpty(firstState.Fingerprint))
+                    {
+                        if (!string.Equals(state.Fingerprint, firstState.Fingerprint, StringComparison.OrdinalIgnoreCase))
+                            return false;
+                    }
+                    else
+                    {
+                        if (Math.Abs((ParseUtc(state.LastModifiedUtc) - ParseUtc(firstState.LastModifiedUtc)).TotalSeconds) > 2.0)
+                            return false;
+                    }
+                }
+            }
+
+            return true;
         }
 
         private sealed record DetectedDirMove(string OriginPeer, string OldDirRel, string NewDirRel);

@@ -1565,6 +1565,96 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine("      -> PASS: Zero-overwrite Offload (_dup1), DPAPI secret vault, Proxy safety guards, SigV4 & CSV formula protection verified!");
                 }
 
+                // =========================================================================
+                // TEST 25: Sync-End Concurrent File Move Baseline Preservation & Watchdog Cooldown Detection
+                // =========================================================================
+                Console.WriteLine("\n[TEST 25] Sync-End File Move Race Condition (Baseline Preservation + Watchdog Cooldown)...");
+                {
+                    string p25A = Path.Combine(testRoot, "P25_PeerA");
+                    string p25B = Path.Combine(testRoot, "P25_PeerB");
+                    Directory.CreateDirectory(Path.Combine(p25A, "Folder1"));
+                    Directory.CreateDirectory(Path.Combine(p25B, "Folder1"));
+
+                    string heroA = Path.Combine(p25A, "Folder1", "Hero.mov");
+                    WriteRandomFile(heroA, 64 * 1024);
+
+                    var prof25 = new SyncProfile
+                    {
+                        SyncID = "test25_race_" + Guid.NewGuid().ToString("N")[..8],
+                        Name = "Test25 Race Profile",
+                        PeerFolders = new List<string> { p25A, p25B },
+                        VerificationMode = "xxHash3-64 (Next-Gen Ultra-Fast)"
+                    };
+
+                    var multiEng25 = new MultiFolderSyncEngine();
+
+                    // Initial sync to establish clean baselines on both peers
+                    var initPlan = multiEng25.BuildSyncPlan(prof25);
+                    Assert(initPlan.CanExecute, "Initial plan should copy Hero.mov to PeerB");
+                    bool initOk = await multiEng25.ExecuteSyncPlanAsync(prof25, initPlan);
+                    Assert(initOk && File.Exists(Path.Combine(p25B, "Folder1", "Hero.mov")), "Initial sync failed");
+
+                    // Add a new file to PeerA to trigger a real sync transfer
+                    WriteRandomFile(Path.Combine(p25A, "Incoming.mov"), 128 * 1024);
+                    var transferPlan = multiEng25.BuildSyncPlan(prof25);
+                    Assert(transferPlan.CanExecute, "Transfer plan should copy Incoming.mov");
+
+                    // Simulate the user moving Folder1\Hero.mov -> Folder2\Hero.mov on PeerA WHILE Incoming.mov is syncing!
+                    bool movedMidSync = false;
+                    var midSyncProgress = new Progress<JobProgress>(_ =>
+                    {
+                        if (!movedMidSync && File.Exists(heroA))
+                        {
+                            movedMidSync = true;
+                            Directory.CreateDirectory(Path.Combine(p25A, "Folder2"));
+                            File.Move(heroA, Path.Combine(p25A, "Folder2", "Hero.mov"));
+                        }
+                    });
+
+                    bool transferOk = await multiEng25.ExecuteSyncPlanAsync(prof25, transferPlan, progress: midSyncProgress);
+                    Assert(transferOk && movedMidSync, "Mid-sync move simulation did not run cleanly");
+
+                    // Immediate follow-up BuildSyncPlan MUST detect MoveLocal on PeerB (and NOT resurrect Folder1\Hero.mov on PeerA!)
+                    var followUpPlan = multiEng25.BuildSyncPlan(prof25);
+                    Assert(followUpPlan.CanExecute, "Follow-up plan failed to detect file moved during sync!");
+                    bool hasMoveOnB = followUpPlan.Actions.Any(a =>
+                        a.Kind == MultiSyncActionKind.MoveLocal &&
+                        string.Equals(a.TargetPeerPath, p25B, StringComparison.OrdinalIgnoreCase) &&
+                        a.RelativePath.EndsWith("Hero.mov", StringComparison.OrdinalIgnoreCase));
+                    bool resurrectedOnA = followUpPlan.Actions.Any(a =>
+                        a.Kind == MultiSyncActionKind.CopyNew &&
+                        string.Equals(a.TargetPeerPath, p25A, StringComparison.OrdinalIgnoreCase) &&
+                        a.RelativePath.Contains("Folder1", StringComparison.OrdinalIgnoreCase));
+                    Assert(hasMoveOnB && !resurrectedOnA,
+                        $"Expected MoveLocal on PeerB without resurrecting Folder1\\Hero.mov on PeerA (hasMoveOnB={hasMoveOnB}, resurrectedOnA={resurrectedOnA})");
+
+                    bool followUpOk = await multiEng25.ExecuteSyncPlanAsync(prof25, followUpPlan);
+                    Assert(followUpOk &&
+                           File.Exists(Path.Combine(p25B, "Folder2", "Hero.mov")) &&
+                           !File.Exists(Path.Combine(p25B, "Folder1", "Hero.mov")) &&
+                           !File.Exists(Path.Combine(p25A, "Folder1", "Hero.mov")),
+                        "Follow-up sync did not cleanly mirror the moved file!");
+
+                    // Part B: Watchdog catches a file move occurring RIGHT AFTER SetSuppressed(false) (inside cooldown window!)
+                    var wdTriggered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    using (var wd = new ProfileWatchdog(prof25.SyncID, new[] { p25A, p25B }, debounceMs: 300, settlePollMs: 200))
+                    {
+                        wd.SyncTriggered += _ => wdTriggered.TrySetResult(true);
+                        wd.SetSuppressed(true);
+                        wd.SetSuppressed(false); // Starts 1500ms post-sync cooldown window
+
+                        await Task.Delay(120); // Move happens right as sync finishes (inside cooldown window!)
+                        Directory.CreateDirectory(Path.Combine(p25A, "Folder3"));
+                        File.Move(Path.Combine(p25A, "Folder2", "Hero.mov"), Path.Combine(p25A, "Folder3", "Hero.mov"));
+
+                        var completed = await Task.WhenAny(wdTriggered.Task, Task.Delay(5000));
+                        Assert(completed == wdTriggered.Task && wdTriggered.Task.Result,
+                            "ProfileWatchdog dropped a file move that happened right after SetSuppressed(false)!");
+                    }
+
+                    Console.WriteLine("      -> PASS: Mid-sync baseline preservation & post-sync Watchdog cooldown move detection verified!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

@@ -175,7 +175,7 @@ namespace FilmrauschDITSuite.Hardware
                 }
                 else
                 {
-                    _suppressedUntilTick = Environment.TickCount64 + 2500;
+                    _suppressedUntilTick = Environment.TickCount64 + 1500;
                 }
             }
         }
@@ -212,8 +212,19 @@ namespace FilmrauschDITSuite.Hardware
 
             lock (_lock)
             {
-                if (_disposed || _isSuppressed || Environment.TickCount64 < _suppressedUntilTick)
+                if (_disposed || _isSuppressed)
                     return;
+
+                long now = Environment.TickCount64;
+                if (now < _suppressedUntilTick)
+                {
+                    // Timer fired slightly before post-sync echo cooldown ended — re-arm right after cooldown
+                    // so user changes made at the exact moment a sync finishes are never dropped!
+                    _debounceTimer.Stop();
+                    _debounceTimer.Interval = Math.Max(150, (int)(_suppressedUntilTick - now) + 150);
+                    _debounceTimer.Start();
+                    return;
+                }
 
                 snapshot = _pendingFiles.ToList();
                 reason = _pendingTriggerReason;
@@ -265,8 +276,17 @@ namespace FilmrauschDITSuite.Hardware
 
             lock (_lock)
             {
-                if (_disposed || _isSuppressed || Environment.TickCount64 < _suppressedUntilTick)
+                if (_disposed || _isSuppressed)
                     return;
+
+                long nowAfter = Environment.TickCount64;
+                if (nowAfter < _suppressedUntilTick)
+                {
+                    _debounceTimer.Stop();
+                    _debounceTimer.Interval = Math.Max(150, (int)(_suppressedUntilTick - nowAfter) + 150);
+                    _debounceTimer.Start();
+                    return;
+                }
 
                 foreach (var v in vanishedPaths)
                     _pendingFiles.Remove(v);
@@ -373,7 +393,7 @@ namespace FilmrauschDITSuite.Hardware
 
         private void OnFileSystemEvent(object sender, FileSystemEventArgs e)
         {
-            if (_disposed || _isSuppressed || Environment.TickCount64 < _suppressedUntilTick)
+            if (_disposed || _isSuppressed)
                 return;
 
             if (ShouldIgnoreEvent(e.FullPath, e.Name))
@@ -382,6 +402,11 @@ namespace FilmrauschDITSuite.Hardware
             lock (_lock)
             {
                 if (_disposed || _isSuppressed) return;
+
+                if (e is RenamedEventArgs renamed && !string.IsNullOrWhiteSpace(renamed.OldFullPath))
+                {
+                    _pendingFiles.Remove(renamed.OldFullPath);
+                }
 
                 // Track touched file path so OnDebounceElapsed can verify exclusive write completion & size stability
                 if (e.ChangeType != WatcherChangeTypes.Deleted && !string.IsNullOrWhiteSpace(e.FullPath))
@@ -409,8 +434,16 @@ namespace FilmrauschDITSuite.Hardware
                     _pendingFiles.Remove(e.FullPath);
                 }
 
+                // If we are inside the short post-sync cooldown window, do NOT drop the event —
+                // schedule the debounce check to fire right after cooldown expires so a file moved
+                // at the exact moment a sync finishes is always caught!
+                long now = Environment.TickCount64;
+                int nextDelayMs = now < _suppressedUntilTick
+                    ? Math.Max(_debounceMs, (int)(_suppressedUntilTick - now) + 250)
+                    : _debounceMs;
+
                 _debounceTimer.Stop();
-                _debounceTimer.Interval = _debounceMs;
+                _debounceTimer.Interval = nextDelayMs;
                 _debounceTimer.Start();
             }
         }
