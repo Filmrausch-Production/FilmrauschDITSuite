@@ -196,7 +196,11 @@
 										<CheckBox IsChecked="{Binding EditProjectOffloadDoubleVerify}" Content="Double-verify source card" Foreground="#A1A1AA" FontSize="11.5" Margin="0,0,16,4"/>
 										<CheckBox IsChecked="{Binding EditProjectOffloadAutoEject}" Content="Auto-eject card after offload" Foreground="#9EC3E8" FontSize="11.5" Margin="0,0,16,4"/>
 										<CheckBox IsChecked="{Binding EditProjectOffloadFakeFormat}" Content="Parashoot Fake-Format before eject" Foreground="#DFCA9B" FontSize="11.5" Margin="0,0,16,4"/>
-										<CheckBox IsChecked="{Binding EditProjectOffloadRequireTwoTargets}" IsEnabled="{Binding EditProjectOffloadFakeFormat}" Content="Require ≥ 2 verified backups for Fake-Format" Foreground="#10B981" FontSize="11.5" Margin="0,0,0,4"/>
+										<CheckBox IsChecked="{Binding EditProjectOffloadRequireTwoTargets}" IsEnabled="{Binding EditProjectOffloadFakeFormat}" Content="Require ≥ 2 verified backups for Fake-Format" Foreground="#10B981" FontSize="11.5" Margin="0,0,16,4"/>
+										<CheckBox IsChecked="{Binding EditProjectOffloadAllowSubfolderFakeFormat}"
+                                                  Content="Allow Fake-Format / Auto-Eject on subfolder offloads (e.g., PRIVATE\M4ROOT\CLIP)"
+                                                  ToolTip.Tip="When enabled, offloading a specific camera subfolder (instead of the drive root) will still Fake-Format and/or Auto-Eject the underlying camera card once verified."
+                                                  Foreground="#FBBF24" FontSize="11.5" Margin="0,0,0,4"/>
 									</WrapPanel>
 								</StackPanel>
 							</Border>

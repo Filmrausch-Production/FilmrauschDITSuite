@@ -435,6 +435,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _editProjectOffloadAutoEject = false;
         [ObservableProperty] private bool _editProjectOffloadFakeFormat = false;
         [ObservableProperty] private bool _editProjectOffloadRequireTwoTargets = true;
+        [ObservableProperty] private bool _editProjectOffloadAllowSubfolderFakeFormat = false;
         [ObservableProperty] private string _editProjectCustomIgnores = string.Empty;
         [ObservableProperty]
         private List<string> _projectExcludeModeOptions = new()
@@ -641,6 +642,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _offloadAutoEjectSource = false;
         [ObservableProperty] private bool _offloadFakeFormatBeforeEject = false;
         [ObservableProperty] private bool _offloadRequireTwoTargetsForFakeFormat = true;
+        [ObservableProperty] private bool _offloadAllowSubfolderFakeFormat = false;
         [ObservableProperty] private bool _offloadDoubleVerifySource = false;
         [ObservableProperty] private bool _offloadSkipExistingVerified = true;
         [ObservableProperty] private ObservableCollection<RegexRenameRule> _offloadRenameRules = new();
@@ -1271,6 +1273,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectOffloadAutoEject = false;
             EditProjectOffloadFakeFormat = false;
             EditProjectOffloadRequireTwoTargets = true;
+            EditProjectOffloadAllowSubfolderFakeFormat = false;
             EditProjectCustomIgnores = string.Empty;
             EditProjectExcludeModeOption = ProjectExcludeModeOptions[0];
             EditProjectWatchdogPolicyOption = ProjectWatchdogPolicyOptions[0];
@@ -1369,6 +1372,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectOffloadAutoEject = ActiveProject.OffloadAutoEjectSource;
             EditProjectOffloadFakeFormat = ActiveProject.OffloadFakeFormatBeforeEject;
             EditProjectOffloadRequireTwoTargets = ActiveProject.OffloadRequireTwoTargetsForFakeFormat;
+            EditProjectOffloadAllowSubfolderFakeFormat = ActiveProject.OffloadAllowSubfolderFakeFormat;
             EditProjectCustomIgnores = ActiveProject.CustomIgnores;
             EditProjectExcludeModeOption = ActiveProject.ExcludeMode == ExcludeRuleMode.Override
                 ? ProjectExcludeModeOptions[1]
@@ -1439,6 +1443,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.OffloadAutoEjectSource = EditProjectOffloadAutoEject;
                     existing.OffloadFakeFormatBeforeEject = EditProjectOffloadFakeFormat;
                     existing.OffloadRequireTwoTargetsForFakeFormat = EditProjectOffloadRequireTwoTargets;
+                    existing.OffloadAllowSubfolderFakeFormat = EditProjectOffloadAllowSubfolderFakeFormat;
                     SaveOffloadAutoProxyToProject(existing);
                     existing.ExcludeMode = excludeMode;
                     existing.CustomIgnores = EditProjectCustomIgnores?.Trim() ?? string.Empty;
@@ -1480,6 +1485,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 OffloadAutoEjectSource = EditProjectOffloadAutoEject,
                 OffloadFakeFormatBeforeEject = EditProjectOffloadFakeFormat,
                 OffloadRequireTwoTargetsForFakeFormat = EditProjectOffloadRequireTwoTargets,
+                OffloadAllowSubfolderFakeFormat = EditProjectOffloadAllowSubfolderFakeFormat,
                 ExcludeMode = excludeMode,
                 CustomIgnores = EditProjectCustomIgnores?.Trim() ?? string.Empty,
                 WatchdogPolicy = policy
@@ -2593,17 +2599,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                                                      Path.TrimEndingDirectorySeparator(Path.GetFullPath(req.SourcePath)),
                                                                      Path.TrimEndingDirectorySeparator(Path.GetFullPath(srcRoot)),
                                                                      StringComparison.OrdinalIgnoreCase);
+                                    bool canActOnCardVolume = !string.IsNullOrEmpty(srcRoot) &&
+                                                              (sourceIsWholeCardRoot || req.AllowSubfolderFakeFormat);
                                     bool verifiedForInvalidation =
-                                        sourceIsWholeCardRoot &&
+                                        canActOnCardVolume &&
                                         MasterSyncController.ParseVerificationMode(req.VerificationMode) != VerificationMode.None &&
                                         auditRecord.FilesFailed == 0 &&
                                         auditRecord.MhlPaths.Count >= req.DestinationRoots.Count;
 
                                     var postOffloadNotes = new List<string>();
 
-                                    if ((req.FakeFormatBeforeEject || req.AutoEjectSource) && !sourceIsWholeCardRoot)
+                                    if ((req.FakeFormatBeforeEject || req.AutoEjectSource) && !canActOnCardVolume)
                                     {
-                                        postOffloadNotes.Add("Auto Fake-Format/Eject skipped (source was a subfolder rather than a full camera card root)");
+                                        postOffloadNotes.Add("Auto Fake-Format/Eject skipped (source was a subfolder — enable 'Allow on subfolder offloads' in Project Settings -> Offload & Naming to allow)");
                                     }
 
                                     if (req.FakeFormatBeforeEject && verifiedForInvalidation)
@@ -3336,6 +3344,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OffloadAutoEjectSource = project.OffloadAutoEjectSource;
             OffloadFakeFormatBeforeEject = project.OffloadFakeFormatBeforeEject;
             OffloadRequireTwoTargetsForFakeFormat = project.OffloadRequireTwoTargetsForFakeFormat;
+            OffloadAllowSubfolderFakeFormat = project.OffloadAllowSubfolderFakeFormat;
 
             // Load project-level Auto-Proxy defaults
             LoadOffloadAutoProxyFromProject(project);
@@ -3854,6 +3863,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 // Safety gate: never Parashoot Fake-Format a camera card if only a subset of files was selected!
                 FakeFormatBeforeEject = OffloadFakeFormatBeforeEject && !isPartialSelection,
                 RequireTwoTargetsForFakeFormat = OffloadRequireTwoTargetsForFakeFormat,
+                AllowSubfolderFakeFormat = OffloadAllowSubfolderFakeFormat,
                 DoubleVerifySource = OffloadDoubleVerifySource,
                 SkipExistingVerified = OffloadSkipExistingVerified,
                 HashRetries = retries,
