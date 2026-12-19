@@ -643,16 +643,20 @@ namespace FilmrauschDITSuite.UI.ViewModels
             NotifyWorkLockStateChanged();
         }
 
-        private void PersistProxyQueue()
+        private void PersistProxyQueue(bool synchronous = false)
         {
-            try
+            var pending = ProxyJobQueue
+                .Where(j => j.Status is ProxyJobStatus.Queued or ProxyJobStatus.Transcoding)
+                .ToList();
+
+            if (synchronous)
             {
-                var pending = ProxyJobQueue
-                    .Where(j => j.Status is ProxyJobStatus.Queued or ProxyJobStatus.Transcoding)
-                    .ToList();
-                _stateManager.SaveProxyQueue(pending);
+                try { _stateManager.SaveProxyQueue(pending); } catch { }
             }
-            catch { }
+            else
+            {
+                _ = Task.Run(() => { try { _stateManager.SaveProxyQueue(pending); } catch { } });
+            }
         }
 
         [RelayCommand]

@@ -396,8 +396,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private async Task ConfirmAbortAndExitAsync()
         {
             HasExitConfirmOverlay = false;
-            PersistProxyQueue();
-            PersistCloudQueue();
+            PersistProxyQueue(synchronous: true);
+            PersistCloudQueue(synchronous: true);
             try { _activeTransferCts?.Cancel(); } catch { }
             try { _mhlVerifyCts?.Cancel(); } catch { }
             try { _cloudActiveCts?.Cancel(); } catch { }
@@ -1036,6 +1036,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
             bool isReal = !IsNoProject(value);
             HasRealActiveProject = isReal;
 
+            // Block Offload tab whenever "No Project" is selected!
+            if (!isReal && IsOffloadViewVisible)
+            {
+                NavigateTo("Profiles");
+            }
+
             var settings = _stateManager.LoadSettings();
             if (isReal)
             {
@@ -1050,7 +1056,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 settings.ActiveProjectName = "No Project";
                 settings.ActiveShootDay = string.Empty;
             }
-            _stateManager.SaveSettings(settings);
+            _ = Task.Run(() => _stateManager.SaveSettings(settings));
 
             _suppressShootDaySave = true;
             try
@@ -1092,7 +1098,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                 var settings = _stateManager.LoadSettings();
                 settings.ActiveShootDay = ActiveProject.ShootDayWithDateDisplay;
-                _stateManager.SaveSettings(settings);
+                _ = Task.Run(() => _stateManager.SaveSettings(settings));
                 ReloadTransferHistory();
                 UpdateOffloadPreview();
             }
@@ -1133,7 +1139,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                 var settings = _stateManager.LoadSettings();
                 settings.ActiveShootDay = ActiveProject.ShootDayWithDateDisplay;
-                _stateManager.SaveSettings(settings);
+                _ = Task.Run(() => _stateManager.SaveSettings(settings));
                 DismissShootDayRollover();
             }
         }
@@ -1540,6 +1546,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private void NavigateTo(string page)
         {
+            if (page == "Offload" && !HasRealActiveProject)
+            {
+                ShowGlobalStatus("Offload Media requires an active project — select a project at the top or click '+' to create one.");
+                return;
+            }
+
             IsOffloadViewVisible = (page == "Offload");
             IsProfilesViewVisible = (page == "Profiles");
             IsReportsViewVisible = (page == "Reports");
@@ -3690,6 +3702,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public void SetOffloadSourcePath(string? rawPath)
         {
+            if (!HasRealActiveProject)
+            {
+                ShowGlobalStatus("Select or create a project first before setting an Offload source.");
+                return;
+            }
             if (string.IsNullOrWhiteSpace(rawPath)) return;
             try
             {
@@ -4289,8 +4306,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (System.Threading.Interlocked.Exchange(ref _isDisposed, 1) != 0) return;
 
-            PersistProxyQueue();
-            PersistCloudQueue();
+            PersistProxyQueue(synchronous: true);
+            PersistCloudQueue(synchronous: true);
             try { _lifetimeCts.Cancel(); } catch { }
             try { _dateRolloverTimer.Stop(); _dateRolloverTimer.Dispose(); } catch { }
             try { _activeTransferCts?.Cancel(); } catch { }
@@ -4335,15 +4352,32 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
-        private void RefreshRcloneStatus()
+        private int _rcloneRefreshGen;
+
+        private void RefreshRcloneStatus() => _ = RefreshRcloneStatusAsync();
+
+        private async Task RefreshRcloneStatusAsync()
         {
-            _rcloneService.RefreshAvailability();
-            IsRcloneInstalled = _rcloneService.IsAvailable;
-            ConnectedRcloneRemotes.Clear();
-            foreach (var r in _rcloneService.ListConnectedRemotes())
-                ConnectedRcloneRemotes.Add(r);
-            if (string.IsNullOrWhiteSpace(EditCloudRcloneRemote) && ConnectedRcloneRemotes.Count > 0)
-                EditCloudRcloneRemote = ConnectedRcloneRemotes[0];
+            int gen = System.Threading.Interlocked.Increment(ref _rcloneRefreshGen);
+            var (installed, remotes) = await Task.Run(() =>
+            {
+                _rcloneService.RefreshAvailability();
+                bool ok = _rcloneService.IsAvailable;
+                var list = ok ? _rcloneService.ListConnectedRemotes() : new List<string>();
+                return (ok, list);
+            });
+
+            if (gen != _rcloneRefreshGen) return;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsRcloneInstalled = installed;
+                ConnectedRcloneRemotes.Clear();
+                foreach (var r in remotes)
+                    ConnectedRcloneRemotes.Add(r);
+                if (string.IsNullOrWhiteSpace(EditCloudRcloneRemote) && ConnectedRcloneRemotes.Count > 0)
+                    EditCloudRcloneRemote = ConnectedRcloneRemotes[0];
+            });
         }
 
         [RelayCommand]
@@ -4355,7 +4389,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             try
             {
                 var (ok, msg) = await _rcloneService.InstallRcloneViaWingetAsync();
-                RefreshRcloneStatus();
+                await RefreshRcloneStatusAsync();
                 ShowGlobalStatus(msg);
             }
             finally
@@ -4368,7 +4402,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private async Task ConnectRcloneAccountAsync()
         {
             if (IsConnectingRclone) return;
-            RefreshRcloneStatus();
+            await RefreshRcloneStatusAsync();
             if (!IsRcloneInstalled)
             {
                 ShowGlobalStatus("Install rclone first (click 'Install rclone' button).");
@@ -4396,7 +4430,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             try
             {
                 var (ok, msg) = await _rcloneService.ConnectAccountInteractiveAsync(remoteName, kind, clientId, clientSecret);
-                RefreshRcloneStatus();
+                await RefreshRcloneStatusAsync();
                 if (ok && ConnectedRcloneRemotes.Contains(remoteName))
                     EditCloudRcloneRemote = remoteName;
                 ShowGlobalStatus(msg);
@@ -4412,7 +4446,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             _cloudMaxSpeedMBps = ParseBandwidthOptionMBps(value);
             var settings = _stateManager.LoadSettings();
             settings.CloudBandwidthLimitMBps = _cloudMaxSpeedMBps;
-            _stateManager.SaveSettings(settings);
+            _ = Task.Run(() => _stateManager.SaveSettings(settings));
         }
 
         private static double ParseBandwidthOptionMBps(string? opt)
@@ -4428,7 +4462,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (string.IsNullOrWhiteSpace(remoteName)) return;
             var (ok, msg) = await _rcloneService.RemoveRemoteAsync(remoteName);
-            RefreshRcloneStatus();
+            await RefreshRcloneStatusAsync();
             if (string.Equals(EditCloudRcloneRemote, remoteName, StringComparison.OrdinalIgnoreCase))
                 EditCloudRcloneRemote = ConnectedRcloneRemotes.FirstOrDefault() ?? string.Empty;
             ShowGlobalStatus(msg);
@@ -4490,7 +4524,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             CloudEditorTitle = "NEW CLOUD DELIVERY TARGET";
             EditCloudTargetName = "Google Drive — Editorial Proxies";
             SelectedCloudProviderOption = CloudProviderOptions[0];
-            SelectedCloudScopeOption = EditorScopeOptions[0];
+            SelectedCloudScopeOption = HasRealActiveProject ? EditorScopeOptions[0] : EditorScopeOptions[1];
             RefreshRcloneStatus();
             EditCloudRcloneFolderLink = string.Empty;
             EditCloudRcloneSubPath = string.Empty;
@@ -4876,11 +4910,18 @@ namespace FilmrauschDITSuite.UI.ViewModels
             UpdateCloudQueueStats();
         }
 
-        private void PersistCloudQueue()
+        private void PersistCloudQueue(bool synchronous = false)
         {
             List<CloudUploadItem> snapshot;
             lock (_cloudQueueLock) { snapshot = CloudUploadQueue.ToList(); }
-            try { _stateManager.SaveCloudQueue(snapshot); } catch { }
+            if (synchronous)
+            {
+                try { _stateManager.SaveCloudQueue(snapshot); } catch { }
+            }
+            else
+            {
+                _ = Task.Run(() => { try { _stateManager.SaveCloudQueue(snapshot); } catch { } });
+            }
         }
 
         private void UpdateCloudQueueStats()

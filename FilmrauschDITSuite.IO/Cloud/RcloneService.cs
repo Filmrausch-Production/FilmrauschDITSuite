@@ -90,8 +90,9 @@ namespace FilmrauschDITSuite.IO.Cloud
 
             try
             {
-                string head = File.ReadLines(ConfigPath).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? string.Empty;
-                if (head.Contains("RCLONE_ENCRYPT_V0", StringComparison.Ordinal))
+                bool alreadyEncrypted = File.ReadLines(ConfigPath).Take(10)
+                    .Any(l => l.Contains("RCLONE_ENCRYPT_V0", StringComparison.Ordinal));
+                if (alreadyEncrypted)
                     return; // Already encrypted!
 
                 string configPass = DpapiSecretProtector.GetOrCreateRcloneConfigPassphrase(_dataDir);
@@ -99,6 +100,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                 {
                     FileName = _rclonePath!,
                     WorkingDirectory = Path.GetTempPath(),
+                    RedirectStandardInput = true,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -110,13 +112,16 @@ namespace FilmrauschDITSuite.IO.Cloud
                 psi.ArgumentList.Add("config");
                 psi.ArgumentList.Add("encryption");
                 psi.ArgumentList.Add("set");
+                psi.ArgumentList.Add("--password-command");
+                psi.ArgumentList.Add("cmd /c echo %RCLONE_CONFIG_PASS%");
 
                 using var proc = Process.Start(psi);
                 if (proc == null) return;
                 ChildProcessJobTracker.Attach(proc);
+                try { proc.StandardInput.Close(); } catch { }
                 var outTask = proc.StandardOutput.ReadToEndAsync();
                 var errTask = proc.StandardError.ReadToEndAsync();
-                if (!proc.WaitForExit(5000))
+                if (!proc.WaitForExit(3000))
                 {
                     try { proc.Kill(entireProcessTree: true); } catch { }
                 }
@@ -170,6 +175,9 @@ namespace FilmrauschDITSuite.IO.Cloud
             return new ParsedCloudFolderLink(string.Empty, null, trimmed.Trim('/', '\\'));
         }
 
+        public async Task<List<string>> ListConnectedRemotesAsync(CancellationToken ct = default)
+            => await Task.Run(ListConnectedRemotes, ct);
+
         public List<string> ListConnectedRemotes()
         {
             var remotes = new List<string>();
@@ -178,6 +186,7 @@ namespace FilmrauschDITSuite.IO.Cloud
             try
             {
                 var psi = CreateRclonePsi();
+                psi.RedirectStandardInput = true;
                 psi.ArgumentList.Add("--config");
                 psi.ArgumentList.Add(ConfigPath);
                 psi.ArgumentList.Add("listremotes");
@@ -185,6 +194,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                 using var proc = Process.Start(psi);
                 if (proc == null) return remotes;
                 ChildProcessJobTracker.Attach(proc);
+                try { proc.StandardInput.Close(); } catch { }
 
                 var stdoutTask = proc.StandardOutput.ReadToEndAsync();
                 var stderrTask = proc.StandardError.ReadToEndAsync();

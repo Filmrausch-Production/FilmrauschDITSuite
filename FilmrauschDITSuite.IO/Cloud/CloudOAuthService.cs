@@ -305,8 +305,9 @@ namespace FilmrauschDITSuite.IO.Cloud
             {
                 try
                 {
-                    string head = System.Linq.Enumerable.FirstOrDefault(File.ReadLines(configPath), l => !string.IsNullOrWhiteSpace(l)) ?? string.Empty;
-                    wasEncrypted = head.Contains("RCLONE_ENCRYPT_V0", StringComparison.Ordinal);
+                    wasEncrypted = System.Linq.Enumerable.Any(
+                        System.Linq.Enumerable.Take(File.ReadLines(configPath), 10),
+                        l => l.Contains("RCLONE_ENCRYPT_V0", StringComparison.Ordinal));
                 }
                 catch { }
             }
@@ -324,7 +325,11 @@ namespace FilmrauschDITSuite.IO.Cloud
             {
                 if (File.Exists(rclonePath))
                 {
-                    RunRcloneConfigCryptCmd(rclonePath, configPath, pass, new[] { "config", "encryption", "set" });
+                    RunRcloneConfigCryptCmd(
+                        rclonePath,
+                        configPath,
+                        pass,
+                        new[] { "config", "encryption", "set", "--password-command", "cmd /c echo %RCLONE_CONFIG_PASS%" });
                 }
             }
         }
@@ -337,6 +342,7 @@ namespace FilmrauschDITSuite.IO.Cloud
                 {
                     FileName = rclonePath,
                     WorkingDirectory = Path.GetTempPath(),
+                    RedirectStandardInput = true,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -350,9 +356,10 @@ namespace FilmrauschDITSuite.IO.Cloud
                 using var proc = Process.Start(psi);
                 if (proc == null) return;
                 ChildProcessJobTracker.Attach(proc);
+                try { proc.StandardInput.Close(); } catch { }
                 var o = proc.StandardOutput.ReadToEndAsync();
                 var e = proc.StandardError.ReadToEndAsync();
-                if (!proc.WaitForExit(5000))
+                if (!proc.WaitForExit(3000))
                 {
                     try { proc.Kill(entireProcessTree: true); } catch { }
                 }

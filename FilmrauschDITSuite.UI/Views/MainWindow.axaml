@@ -175,7 +175,9 @@
 												<Border.ContextMenu>
 													<ContextMenu>
 														<MenuItem Header="Open in Explorer" Click="FolderNode_OpenExplorer_Click"/>
-														<MenuItem Header="Set as Offload Source" Click="FolderNode_UseAsOffloadSource_Click"/>
+														<MenuItem Header="Set as Offload Source"
+                                                                  IsEnabled="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).HasRealActiveProject}"
+                                                                  Click="FolderNode_UseAsOffloadSource_Click"/>
 														<MenuItem Header="Queue for Proxy Generator" Click="FolderNode_QueueProxy_Click"/>
 														<MenuItem Header="Verify ASC-MHL v2.0 Seal" Click="FolderNode_VerifyMhl_Click"/>
 														<MenuItem Header="Copy Full Path" Click="FolderNode_CopyPath_Click"/>
@@ -486,8 +488,9 @@
 					<!-- TIER 2: CLEAN WORKSPACE TAB BAR -->
 					<Border Grid.Row="0" Background="#070C12" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1" Padding="26,6,26,0">
 						<StackPanel Orientation="Horizontal" Spacing="20">
-							<StackPanel>
+							<StackPanel ToolTip.Tip="Select or create a Project at the top to use Offload Media">
 								<Button Content="Offload Media" Command="{Binding NavigateToCommand}" CommandParameter="Offload"
+                                        IsEnabled="{Binding HasRealActiveProject}"
                                         Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="6,10"/>
 								<Border Height="3" Background="#DFCA9B" CornerRadius="2,2,0,0" IsVisible="{Binding IsOffloadViewVisible}"/>
 							</StackPanel>
