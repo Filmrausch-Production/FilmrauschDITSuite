@@ -29,6 +29,33 @@ namespace FilmrauschDITSuite.UI.ViewModels
         public string RunningJobsTabLabel => $"Running {RunningJobsList.Count}";
         public string QueuedJobsTabLabel => $"Queued {PipelineQueue.Count}";
         public string DoneJobsTabLabel => $"Done {DoneJobsList.Count}";
+        public bool IsJobsRunningTab => JobsPanelTabIndex == 0;
+        public bool IsJobsQueuedTab => JobsPanelTabIndex == 1;
+        public bool IsJobsDoneTab => JobsPanelTabIndex == 2;
+
+        partial void OnJobsPanelTabIndexChanged(int value)
+        {
+            OnPropertyChanged(nameof(IsJobsRunningTab));
+            OnPropertyChanged(nameof(IsJobsQueuedTab));
+            OnPropertyChanged(nameof(IsJobsDoneTab));
+        }
+
+        [RelayCommand]
+        private void SelectJobsPanelTab(string tabIndexStr)
+        {
+            if (int.TryParse(tabIndexStr, out int idx)) JobsPanelTabIndex = idx;
+        }
+
+        [RelayCommand]
+        private void OpenReportsFromJobsPanel()
+        {
+            IsOffloadViewVisible = false;
+            IsProfilesViewVisible = false;
+            IsProxyViewVisible = false;
+            IsCloudViewVisible = false;
+            IsReportsViewVisible = true;
+            ReloadTransferHistory();
+        }
 
         [RelayCommand]
         private void ToggleJobsPanel() => IsJobsPanelOpen = !IsJobsPanelOpen;
@@ -558,6 +585,113 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand] private void CloseImportShareModal() => IsImportShareOverlayOpen = false;
+
+        [RelayCommand]
+        private async Task ImportSharedProjectAsync()
+        {
+            if (!ProjectShareCrypto.TryParseShareUrl(ImportShareUrlText, out string baseUrl, out string shareId, out byte[] linkKey))
+            {
+                ImportShareStatusMessage = "Invalid share link — expected https://dit.filmrausch-production.com/p/<id>#k=<key>.";
+                return;
+            }
+
+            byte[] effectiveKey = string.IsNullOrWhiteSpace(ImportSharePasswordText)
+                ? linkKey
+                : ProjectShareCrypto.DerivePasswordWrappedKey(linkKey, ImportSharePasswordText, shareId);
+
+            var identity = _stateManager.LoadOrCreateDeviceIdentity();
+            ImportShareStatusMessage = "Registering device and fetching encrypted snapshot...";
+
+            using var client = new ProjectShareClient(identity, baseUrl);
+            var reg = await client.RegisterDeviceAsync(AppVersionDisplay);
+            if (!reg.Success)
+            {
+                ImportShareStatusMessage = $"Server unreachable ({reg.ErrorCode}): {reg.ErrorMessage}";
+                return;
+            }
+
+            var snap = await client.FetchSnapshotAsync(shareId);
+            if (!snap.Success || snap.Data == null)
+            {
+                ImportShareStatusMessage = $"Could not fetch project ({snap.ErrorCode}): {snap.ErrorMessage}";
+                return;
+            }
+
+            SharedProjectPayload? payload;
+            try
+            {
+                byte[] plain = ProjectShareCrypto.DecryptEnvelope(snap.Data.Snapshot, effectiveKey, snap.Data.ProjectId, snap.Data.SnapshotVersion);
+                payload = JsonSerializer.Deserialize<SharedProjectPayload>(plain);
+                if (payload == null) throw new InvalidOperationException("Empty payload.");
+            }
+            catch
+            {
+                ImportShareStatusMessage = "Decryption failed — check that the full link (including #k=...) and optional password are correct.";
+                return;
+            }
+
+            var existing = Projects.FirstOrDefault(p => string.Equals(p.ProjectId, payload.ProjectId, StringComparison.OrdinalIgnoreCase));
+            if (existing == null)
+            {
+                existing = new DitProject { ProjectId = payload.ProjectId, Name = payload.Name };
+                Projects.Add(existing);
+            }
+
+            ProjectDeltaEngine.ApplySharedPayloadToProject(existing, payload, allowConfirmedSlotHwidUpdate: false);
+            existing.ShareState = new ProjectShareState
+            {
+                ShareId = shareId,
+                ServerBaseUrl = baseUrl,
+                CurrentVersion = snap.Data.Version,
+                KeyEpoch = snap.Data.KeyEpoch,
+                LocalRole = snap.Data.Role switch { "owner" => ShareRole.Owner, "editor" => ShareRole.Editor, _ => ShareRole.ReadOnly },
+                LiveSyncEnabled = ImportShareKeepInSync,
+                LastSyncedUtc = DateTime.UtcNow
+            };
+            _stateManager.SaveShareProjectKey(shareId, effectiveKey);
+            PersistRealProjects();
+            ActiveProject = existing;
+            UpdateShareSyncHeaderBadge(ShareSyncState.Live);
+            IsImportShareOverlayOpen = false;
+            ShowGlobalStatus($"Imported encrypted project '{existing.Name}' (v{snap.Data.Version}). Locked backup slot IDs & higher local rolls preserved.");
+        }
+
+        // --- CHANGES IN vN UPDATE & CONFLICT REVIEW MODAL (Board 12 / Spec D4) ---
+        [ObservableProperty] private bool _isSyncUpdateReviewOpen = false;
+        [ObservableProperty] private string _syncUpdateReviewHeader = string.Empty;
+        [ObservableProperty] private ObservableCollection<ProjectFieldChange> _pendingSyncChanges = new();
+        [ObservableProperty] private ObservableCollection<ProjectSyncConflict> _pendingSyncConflicts = new();
+        private SharedProjectPayload? _pendingRemoteMergedPayload;
+
+        public void OpenSyncUpdateReview(int newVersion, ProjectMergeResult mergeResult)
+        {
+            PendingSyncChanges.Clear();
+            foreach (var ch in mergeResult.AppliedChanges) PendingSyncChanges.Add(ch);
+            PendingSyncConflicts.Clear();
+            foreach (var cf in mergeResult.Conflicts) PendingSyncConflicts.Add(cf);
+            _pendingRemoteMergedPayload = mergeResult.MergedPayload;
+            SyncUpdateReviewHeader = $"CHANGES IN v{newVersion} — {PendingSyncChanges.Count} change(s), {PendingSyncConflicts.Count} conflict(s)";
+            IsSyncUpdateReviewOpen = true;
+        }
+
+        [RelayCommand] private void DismissSyncUpdateReview() => IsSyncUpdateReviewOpen = false;
+
+        [RelayCommand]
+        private void ApplyPendingSyncReview()
+        {
+            if (ActiveProject == null || _pendingRemoteMergedPayload == null) return;
+            if (HasAnyRunningOrQueuedWork)
+            {
+                ShowGlobalStatus("Update queued — cannot apply shared project changes while an offload is running.");
+                return;
+            }
+            bool allowSlotChange = PendingSyncChanges.Any(c => c.IsSlotHardwareIdChange);
+            ProjectDeltaEngine.ApplySharedPayloadToProject(ActiveProject, _pendingRemoteMergedPayload, allowConfirmedSlotHwidUpdate: allowSlotChange);
+            PersistRealProjects();
+            IsSyncUpdateReviewOpen = false;
+            UpdateShareSyncHeaderBadge(ShareSyncState.Live);
+            ShowGlobalStatus("Applied shared project changes cleanly.");
+        }
 
         [RelayCommand]
         private async Task CreateProjectShareLinkAsync()

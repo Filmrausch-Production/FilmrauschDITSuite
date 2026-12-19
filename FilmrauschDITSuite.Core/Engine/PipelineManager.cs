@@ -231,7 +231,7 @@ namespace FilmrauschDITSuite.Core.Engine
 
             lock (_queueLock)
             {
-                if (CurrentJob != null && JobTouchesRoot(CurrentJob, normRoot))
+                if (_activeJobs.Any(j => JobTouchesRoot(j, normRoot)))
                     return true;
 
                 return _queue.Any(j => j.Status != SyncJobStatus.Hardware_Wait && JobTouchesRoot(j, normRoot));

@@ -2409,22 +2409,72 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [RelayCommand]
         private void CancelQueuedJob(SyncJob? job) { if (job != null) _pipelineManager.Cancel(job.Id); }
 
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Threading.CancellationTokenSource> _activeJobCtsById = new();
+
         private async Task ProcessPipelineAsync()
+        {
+            var lifetimeToken = _lifetimeCts.Token;
+            while (!lifetimeToken.IsCancellationRequested)
+            {
+                try
+                {
+                    bool launchedAny = false;
+                    // Launch up to 4 non-overlapping jobs concurrently (Offloads, Multi-Folder Syncs & Verifications!)
+                    while (!lifetimeToken.IsCancellationRequested)
+                    {
+                        var job = _pipelineManager.TryDequeueNextConcurrentJob(maxConcurrentJobs: 4);
+                        if (job == null) break;
+                        launchedAny = true;
+                        _ = Task.Run(() => RunSinglePipelineJobAsync(job, lifetimeToken), lifetimeToken);
+                    }
+
+                    if (!launchedAny)
+                    {
+                        await Task.Delay(350, lifetimeToken);
+                    }
+                }
+                catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception loopEx)
+                {
+                    Console.WriteLine($"[Pipeline Supervisor] Recovered from unexpected error: {loopEx.Message}");
+                    try { await Task.Delay(1000, lifetimeToken); } catch { break; }
+                }
+            }
+        }
+
+        private async Task RunSinglePipelineJobAsync(SyncJob job, System.Threading.CancellationToken lifetimeToken)
         {
             var syncController = new MasterSyncController();
             var pipelineEta = new EtaEstimator(0.25);
             var pipelineSw = new System.Diagnostics.Stopwatch();
+            var cts = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
+            _activeJobCtsById[job.Id] = cts;
+            _activeTransferCts = cts;
 
             var progress = new Progress<JobProgress>(p =>
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!IsTransferPaused)
+                    string speedOnly = p.SpeedMegabytesPerSecond >= 1000
+                        ? $"{p.SpeedMegabytesPerSecond / 1024.0:F2} GB/s"
+                        : $"{p.SpeedMegabytesPerSecond:F0} MB/s";
+
+                    job.LiveProgressPercent = p.Percentage;
+                    bool isVerifyNotDone = p.CurrentAction.Contains("Copied, not verified", StringComparison.OrdinalIgnoreCase);
+                    job.LivePhaseBadge = isVerifyNotDone
+                        ? "Copied, not verified"
+                        : $"{p.CurrentAction.TrimEnd(':')} {p.Percentage:F0}%";
+                    job.LivePhaseBadgeColor = isVerifyNotDone ? "#F59E0B" : "#10B981";
+                    job.LiveDetailLine = p.SpeedMegabytesPerSecond > 0
+                        ? $"{speedOnly} • {p.CurrentFileName}"
+                        : p.CurrentFileName;
+
+                    if (!IsTransferPaused && ReferenceEquals(CurrentJob, job))
                     {
                         CurrentJobProgress = p.Percentage;
-                        string speedOnly = p.SpeedMegabytesPerSecond >= 1000
-                            ? $"{p.SpeedMegabytesPerSecond / 1024.0:F2} GB/s"
-                            : $"{p.SpeedMegabytesPerSecond:F0} MB/s";
                         CurrentJobSpeed = speedOnly;
                         var smoothedEta = pipelineEta.UpdateAndEstimate(p.BytesCompleted, p.TotalBytes, pipelineSw.Elapsed)
                                           ?? p.EstimatedRemaining;
@@ -2436,37 +2486,36 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 });
             });
 
-            var lifetimeToken = _lifetimeCts.Token;
-            while (!lifetimeToken.IsCancellationRequested)
+            _pauseGate.Resume();
+            pipelineEta.Reset();
+            pipelineSw.Restart();
+
+            Dispatcher.UIThread.Post(() =>
             {
-                try
+                job.StartedTimeLabel = DateTime.Now.ToString("HH:mm");
+                job.LivePhaseBadge = "Starting…";
+                job.LivePhaseBadgeColor = "#93C5FD";
+                job.LiveDetailLine = "Preparing transfer...";
+                if (CurrentJob == null)
                 {
-                var job = _pipelineManager.GetNextJob();
-                if (job != null)
-                {
-                    _pauseGate.Resume();
-                    pipelineEta.Reset();
-                    pipelineSw.Restart();
+                    CurrentJob = job;
+                    CurrentJobOriginText = job.OriginDisplay;
+                    CurrentJobProgress = 0;
+                    CurrentJobSpeed = "Calculating...";
+                    CurrentJobEta = "ETA --";
+                    CurrentJobData = "Comparing folder trees...";
+                    CurrentActionText = "Analyzing deltas:";
+                    CurrentActiveFile = job.Name;
+                    IsTransferPaused = false;
+                    PauseButtonText = "⏸ Pause";
+                }
+                RefreshPipelineUI();
+                RefreshV12JobsPanel();
+                UpdateVolumeBusyLocks();
+            });
 
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        CurrentJob = job;
-                        CurrentJobOriginText = job.OriginDisplay;
-                        CurrentJobProgress = 0;
-                        CurrentJobSpeed = "Calculating...";
-                        CurrentJobEta = "ETA --";
-                        CurrentJobData = "Comparing folder trees...";
-                        CurrentActionText = "Analyzing deltas:";
-                        CurrentActiveFile = job.Name;
-                        IsTransferPaused = false;
-                        PauseButtonText = "⏸ Pause";
-                        UpdateVolumeBusyLocks();
-                    });
-
-                    var cts = new System.Threading.CancellationTokenSource();
-                    _activeTransferCts = cts;
-                    string? suppressedProfileId = job.MultiPeerProfile?.SyncID;
-                    _watchdogManager.SetSyncSuppression(suppressedProfileId, true);
+            string? suppressedProfileId = job.MultiPeerProfile?.SyncID;
+            _watchdogManager.SetSyncSuppression(suppressedProfileId, true);
 
                     var ownerProj = !string.IsNullOrEmpty(job.ProjectId)
                         ? Projects.FirstOrDefault(p => string.Equals(p.ProjectId, job.ProjectId, StringComparison.OrdinalIgnoreCase))
@@ -2572,19 +2621,35 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     {
                         _watchdogManager.SetSyncSuppression(suppressedProfileId, false);
                         _pauseGate.Resume();
-                        _activeTransferCts = null;
+                        _activeJobCtsById.TryRemove(job.Id, out _);
+                        if (ReferenceEquals(_activeTransferCts, cts))
+                        {
+                            _activeTransferCts = _activeJobCtsById.Values.FirstOrDefault();
+                        }
                         cts.Dispose();
 
                         if (job.Status == SyncJobStatus.Hardware_Wait)
                         {
-                            _pipelineManager.MarkCurrentJobHardwareWait();
+                            _pipelineManager.MarkJobHardwareWait(job);
                             Dispatcher.UIThread.Post(() =>
-                                ShowHardwareBanner($"Drive disconnected during '{job.Name}' — waiting for reconnect..."));
+                            {
+                                job.LivePhaseBadge = "Drive Wait";
+                                job.LivePhaseBadgeColor = "#F59E0B";
+                                ShowHardwareBanner($"Drive disconnected during '{job.Name}' — waiting for reconnect...");
+                            });
                         }
                         else
                         {
                             try { _stateManager.SaveTransferRecord(auditRecord); } catch { }
-                            _pipelineManager.ClearCurrentJob();
+                            _pipelineManager.CompleteJob(job);
+                            Dispatcher.UIThread.Post(() =>
+                            {
+                                job.LiveProgressPercent = job.Status == SyncJobStatus.Completed ? 100 : job.LiveProgressPercent;
+                                job.LivePhaseBadge = job.Status == SyncJobStatus.Completed ? "Verified"
+                                    : (job.Status == SyncJobStatus.Cancelled ? "Cancelled" : "Failed");
+                                job.LivePhaseBadgeColor = job.Status == SyncJobStatus.Completed ? "#10B981" : "#EF4444";
+                                job.LiveDetailLine = $"{auditRecord.FilesCopied + auditRecord.FilesUpdated} clip(s) • {TransferFileRecord.FormatBytes(auditRecord.TotalBytesTransferred)}";
+                            });
 
                             bool chimesOn = _stateManager.LoadSettings().EnableAudioChimes;
                             if (job.Status == SyncJobStatus.Completed)
@@ -2772,33 +2837,43 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                     Dispatcher.UIThread.Post(() =>
                     {
-                        CurrentJob = null;
-                        CurrentJobOriginText = string.Empty;
-                        CurrentJobProgress = 0;
-                        CurrentJobSpeed = "0 MB/s";
-                        CurrentJobEta = "ETA --";
-                        CurrentJobData = "0 B / 0 B";
-                        CurrentActionText = "";
-                        CurrentActiveFile = "";
+                        var remainingActive = _pipelineManager.GetActiveJobsSnapshot();
+                        if (remainingActive.Length == 0)
+                        {
+                            CurrentJob = null;
+                            CurrentJobOriginText = string.Empty;
+                            CurrentJobProgress = 0;
+                            CurrentJobSpeed = "0 MB/s";
+                            CurrentJobEta = "ETA --";
+                            CurrentJobData = "0 B / 0 B";
+                            CurrentActionText = "";
+                            CurrentActiveFile = "";
+                        }
+                        else if (ReferenceEquals(CurrentJob, job))
+                        {
+                            CurrentJob = remainingActive[0];
+                            CurrentJobOriginText = remainingActive[0].OriginDisplay;
+                        }
                         RefreshPipelineUI();
+                        RefreshV12JobsPanel();
                         UpdateVolumeBusyLocks();
                         ReloadTransferHistory();
                     });
-                }
-                else
-                {
-                    await Task.Delay(500, lifetimeToken);
-                }
-                }
-                catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (Exception loopEx)
-                {
-                    Console.WriteLine($"[Pipeline Supervisor] Recovered from unexpected error: {loopEx.Message}");
-                    try { await Task.Delay(1000, lifetimeToken); } catch { break; }
-                }
+        }
+
+        [RelayCommand]
+        private void CancelSpecificJob(SyncJob? job)
+        {
+            if (job == null) return;
+            if (_activeJobCtsById.TryGetValue(job.Id, out var cts))
+            {
+                try { cts.Cancel(); } catch { }
+            }
+            else
+            {
+                _pipelineManager.Cancel(job.Id);
+                RefreshPipelineUI();
+                RefreshV12JobsPanel();
             }
         }
 

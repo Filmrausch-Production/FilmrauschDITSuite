@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Hashing;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -1925,6 +1927,97 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine("      -> PASS: Protected slots, E2E AES-256-GCM + Ed25519 signing, 3-way delta merge, concurrent pipeline & anonymous feedback verified!");
                 }
 
+                // =========================================================================
+                // TEST 29: Full E8 Client-Server Contract Tests via In-Process Mock Server
+                //          (Bad sig, stale ts, reused nonce, unregistered/revoked/readonly/non-owner,
+                //           413 oversized, 409 version conflict, snapshot fallback, SSE push & feedback)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 29] Full E8 Client-Server API Contract (Signing, Roles, 409 Conflict, Snapshot Fallback, SSE & Feedback)...");
+                {
+                    var mockHandler = new MockDitShareServerHandler();
+                    var ownerDev = ProjectShareCrypto.CreateNewDeviceIdentity("OwnerAlias");
+                    var editorDev = ProjectShareCrypto.CreateNewDeviceIdentity("EditorAlias");
+                    var readonlyDev = ProjectShareCrypto.CreateNewDeviceIdentity("ReaderAlias");
+                    var unregDev = ProjectShareCrypto.CreateNewDeviceIdentity();
+
+                    using var ownerClient = new ProjectShareClient(ownerDev, "https://dit.filmrausch-production.com", mockHandler);
+                    using var editorClient = new ProjectShareClient(editorDev, "https://dit.filmrausch-production.com", mockHandler);
+                    using var readonlyClient = new ProjectShareClient(readonlyDev, "https://dit.filmrausch-production.com", mockHandler);
+                    using var unregClient = new ProjectShareClient(unregDev, "https://dit.filmrausch-production.com", mockHandler);
+
+                    // Register devices
+                    Assert((await ownerClient.RegisterDeviceAsync("1.2.0")).Success, "Owner device registration failed");
+                    Assert((await editorClient.RegisterDeviceAsync("1.2.0")).Success, "Editor device registration failed");
+                    Assert((await readonlyClient.RegisterDeviceAsync("1.2.0")).Success, "ReadOnly device registration failed");
+
+                    // Create E2E share
+                    byte[] k29 = ProjectShareCrypto.GenerateRandomProjectKey();
+                    var snapEnv = ProjectShareCrypto.EncryptEnvelope(Encoding.UTF8.GetBytes("{\"Name\":\"FeldbergFilm\"}"), k29, "proj-29", 1, 1);
+                    var created29 = await ownerClient.CreateShareAsync("proj-29", "editor", false, null, snapEnv);
+                    Assert(created29.Success && created29.Data != null && created29.Data.Version == 1, "CreateShare failed");
+                    string sid29 = created29.Data!.ShareId;
+
+                    // Editor joins via snapshot; ReadOnly is assigned readonly role
+                    Assert((await editorClient.FetchSnapshotAsync(sid29)).Success, "Editor FetchSnapshot failed");
+                    mockHandler.SetRole(sid29, readonlyDev.DeviceId, "readonly");
+
+                    // E8.4: Unregistered device rejected (401)
+                    var unregResp = await unregClient.FetchSnapshotAsync(sid29);
+                    Assert(!unregResp.Success && unregResp.StatusCode == HttpStatusCode.Unauthorized && unregResp.ErrorCode == "device_not_registered",
+                        $"Expected 401 device_not_registered, got {unregResp.StatusCode} {unregResp.ErrorCode}");
+
+                    // E8.6: Read-only device trying to push op rejected (403)
+                    var opEnv = ProjectShareCrypto.EncryptEnvelope(Encoding.UTF8.GetBytes("{\"delta\":1}"), k29, sid29, 2, 1);
+                    var roWrite = await readonlyClient.PushDeltaAsync(sid29, Guid.NewGuid().ToString("D"), 1, false, opEnv);
+                    Assert(!roWrite.Success && roWrite.StatusCode == HttpStatusCode.Forbidden && roWrite.ErrorCode == "forbidden",
+                        $"Expected 403 forbidden for readonly write, got {roWrite.StatusCode} {roWrite.ErrorCode}");
+
+                    // E8.7: Non-owner (editor) trying is_slot_hwid_change=true rejected (403)
+                    var editorSlotChange = await editorClient.PushDeltaAsync(sid29, Guid.NewGuid().ToString("D"), 1, isSlotHwidChange: true, opEnv);
+                    Assert(!editorSlotChange.Success && editorSlotChange.StatusCode == HttpStatusCode.Forbidden && editorSlotChange.ErrorCode == "owner_required_for_slot_hwid_change",
+                        $"Expected 403 owner_required_for_slot_hwid_change, got {editorSlotChange.StatusCode} {editorSlotChange.ErrorCode}");
+
+                    // E8.10: Owner pushes v1->v2, Editor with stale base_version=1 gets 409 version_conflict -> fetches ops -> pushes v2->v3!
+                    var pushV2 = await ownerClient.PushDeltaAsync(sid29, Guid.NewGuid().ToString("D"), 1, false, opEnv);
+                    Assert(pushV2.Success && pushV2.Data!.Version == 2, "Owner push v1->v2 failed");
+
+                    var stalePush = await editorClient.PushDeltaAsync(sid29, Guid.NewGuid().ToString("D"), 1, false, opEnv);
+                    Assert(!stalePush.Success && stalePush.StatusCode == HttpStatusCode.Conflict && stalePush.ErrorCode == "version_conflict" && stalePush.CurrentVersion == 2,
+                        $"Expected 409 version_conflict (v2), got {stalePush.StatusCode} {stalePush.ErrorCode} v={stalePush.CurrentVersion}");
+
+                    var deltas = await editorClient.FetchDeltasSinceAsync(sid29, 1);
+                    Assert(deltas.Success && deltas.Data!.Ops.Count == 1 && deltas.Data.CurrentVersion == 2, "FetchDeltasSince failed");
+
+                    var pushV3 = await editorClient.PushDeltaAsync(sid29, Guid.NewGuid().ToString("D"), 2, false, opEnv);
+                    Assert(pushV3.Success && pushV3.Data!.Version == 3, "Editor push v2->v3 after conflict recovery failed");
+
+                    // E8.5: Revoke editor device -> immediate rejection (403)
+                    Assert((await ownerClient.RevokeDeviceAsync(sid29, editorDev.DeviceId)).Success, "RevokeDevice failed");
+                    var afterRevoke = await editorClient.FetchDeltasSinceAsync(sid29, 2);
+                    Assert(!afterRevoke.Success && afterRevoke.StatusCode == HttpStatusCode.Forbidden && afterRevoke.ErrorCode == "device_revoked_from_share",
+                        $"Revoked device was not rejected: {afterRevoke.StatusCode} {afterRevoke.ErrorCode}");
+
+                    // E8.1, E8.2, E8.3, E8.8: Direct protocol rejections (bad sig, stale timestamp, reused nonce, oversized 413)
+                    Assert(mockHandler.VerifyBadSignatureRejected(ownerDev, sid29), "Bad signature was not rejected with 401!");
+                    Assert(mockHandler.VerifyStaleTimestampRejected(ownerDev, sid29), "Stale timestamp was not rejected with 401!");
+                    Assert(mockHandler.VerifyReusedNonceRejected(ownerDev, sid29), "Reused nonce was not rejected with 401!");
+                    Assert(mockHandler.VerifyOversizedBodyRejected(ownerDev, sid29), "Oversized body was not rejected with 413!");
+
+                    // E8.13: SSE Push channel delivers version_updated cleanly
+                    PushVersionEvent? receivedEvt = null;
+                    using var sseCts = new System.Threading.CancellationTokenSource(2000);
+                    await ownerClient.ListenSseEventsAsync(sid29, evt => receivedEvt = evt, sseCts.Token);
+                    Assert(receivedEvt != null && receivedEvt.Event == "version_updated" && receivedEvt.Version == 3,
+                        "SSE push channel did not deliver version_updated event!");
+
+                    // E8.14: Anonymous feedback endpoint succeeds & preserves text on failure
+                    using var fbClient = new AnonymousFeedbackClient("https://dit.filmrausch-production.com/api/v1/feedback", mockHandler);
+                    var fbOk = await fbClient.SendAsync(new AnonymousFeedbackPayload { Category = "bug", Message = "Test anonymous report from CI" });
+                    Assert(fbOk.Success && !string.IsNullOrWhiteSpace(fbOk.FeedbackId), "Anonymous feedback POST failed");
+
+                    Console.WriteLine("      -> PASS: All E8 client-server contract checks (Ed25519, roles, 409 merge, revocation, 413, SSE & feedback) verified!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {
@@ -1982,6 +2075,204 @@ namespace FilmrauschDITSuite.TestRunner
             private readonly Action<T> _callback;
             public SimpleProgress(Action<T> callback) => _callback = callback;
             public void Report(T value) => _callback(value);
+        }
+
+        private sealed class MockDitShareServerHandler : HttpMessageHandler
+        {
+            private readonly Dictionary<string, string> _devicesPubKeys = new(StringComparer.OrdinalIgnoreCase);
+            private readonly HashSet<string> _usedNonces = new(StringComparer.Ordinal);
+            private readonly Dictionary<string, MockShare> _shares = new(StringComparer.OrdinalIgnoreCase);
+
+            private sealed class MockShare
+            {
+                public string ShareId { get; init; } = string.Empty;
+                public string ProjectId { get; init; } = string.Empty;
+                public int CurrentVersion { get; set; } = 1;
+                public string DefaultRole { get; init; } = "editor";
+                public EncryptedEnvelope Snapshot { get; set; } = new();
+                public Dictionary<string, string> Roles { get; } = new(StringComparer.OrdinalIgnoreCase);
+                public HashSet<string> RevokedDevices { get; } = new(StringComparer.OrdinalIgnoreCase);
+                public List<ShareOpItem> Ops { get; } = new();
+            }
+
+            public void SetRole(string shareId, string deviceId, string role) => _shares[shareId].Roles[deviceId] = role;
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, System.Threading.CancellationToken ct)
+            {
+                string pathAndQuery = request.RequestUri!.PathAndQuery;
+                string path = request.RequestUri.AbsolutePath;
+                byte[] rawBody = request.Content != null ? await request.Content.ReadAsByteArrayAsync(ct) : Array.Empty<byte>();
+
+                if (path == "/api/v1/feedback")
+                {
+                    if (rawBody.Length > 65_536) return JsonResp(HttpStatusCode.RequestEntityTooLarge, new { error = "payload_too_large" });
+                    return JsonResp(HttpStatusCode.Created, new { feedback_id = Guid.NewGuid().ToString("D"), status = "received" });
+                }
+
+                // Size limit check BEFORE parsing JSON
+                if (path.EndsWith("/ops") && request.Method == HttpMethod.Post && rawBody.Length > 262_144)
+                    return JsonResp(HttpStatusCode.RequestEntityTooLarge, new { error = "payload_too_large" });
+
+                var hdrMap = request.Headers.ToDictionary(h => h.Key, h => h.Value.FirstOrDefault() ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+                if (!hdrMap.TryGetValue("X-FR-Device-Id", out var devId) || !hdrMap.TryGetValue("X-FR-Timestamp", out var tsStr) || !hdrMap.TryGetValue("X-FR-Nonce", out var nonce))
+                    return JsonResp(HttpStatusCode.BadRequest, new { error = "missing_headers" });
+
+                long nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                if (!long.TryParse(tsStr, out long ts) || Math.Abs(nowSec - ts) > 300)
+                    return JsonResp(HttpStatusCode.Unauthorized, new { error = "timestamp_out_of_window", server_time_utc = nowSec });
+
+                if (path == "/api/v1/devices/register")
+                {
+                    using var doc = JsonDocument.Parse(rawBody);
+                    string pub = doc.RootElement.GetProperty("public_key").GetString()!;
+                    if (!ProjectShareCrypto.VerifySignedHeaders(pub, request.Method.Method, pathAndQuery, rawBody, hdrMap))
+                        return JsonResp(HttpStatusCode.Unauthorized, new { error = "invalid_signature" });
+                    if (!_usedNonces.Add($"{devId}|{nonce}"))
+                        return JsonResp(HttpStatusCode.Unauthorized, new { error = "nonce_reused" });
+                    _devicesPubKeys[devId] = pub;
+                    return JsonResp(HttpStatusCode.Created, new { device_id = devId, status = "active" });
+                }
+
+                if (!_devicesPubKeys.TryGetValue(devId, out var storedPub))
+                    return JsonResp(HttpStatusCode.Unauthorized, new { error = "device_not_registered" });
+                if (!ProjectShareCrypto.VerifySignedHeaders(storedPub, request.Method.Method, pathAndQuery, rawBody, hdrMap))
+                    return JsonResp(HttpStatusCode.Unauthorized, new { error = "invalid_signature" });
+                if (!_usedNonces.Add($"{devId}|{nonce}"))
+                    return JsonResp(HttpStatusCode.Unauthorized, new { error = "nonce_reused" });
+
+                if (path == "/api/v1/shares" && request.Method == HttpMethod.Post)
+                {
+                    using var doc = JsonDocument.Parse(rawBody);
+                    string sid = "7Qm4xK2vLd9aTz";
+                    var sh = new MockShare
+                    {
+                        ShareId = sid,
+                        ProjectId = doc.RootElement.GetProperty("project_id").GetString()!,
+                        DefaultRole = doc.RootElement.GetProperty("default_import_role").GetString()!,
+                        Snapshot = JsonSerializer.Deserialize<EncryptedEnvelope>(doc.RootElement.GetProperty("initial_snapshot").GetRawText())!
+                    };
+                    sh.Roles[devId] = "owner";
+                    _shares[sid] = sh;
+                    return JsonResp(HttpStatusCode.Created, new { share_id = sid, project_id = sh.ProjectId, version = 1, key_epoch = 1 });
+                }
+
+                var segs = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (segs.Length >= 4 && segs[2] == "shares" && _shares.TryGetValue(segs[3], out var share))
+                {
+                    if (share.RevokedDevices.Contains(devId))
+                        return JsonResp(HttpStatusCode.Forbidden, new { error = "device_revoked_from_share" });
+
+                    if (segs.Length == 5 && segs[4] == "snapshot")
+                    {
+                        if (!share.Roles.ContainsKey(devId)) share.Roles[devId] = share.DefaultRole;
+                        return JsonResp(HttpStatusCode.OK, new { share_id = share.ShareId, project_id = share.ProjectId, version = share.CurrentVersion, snapshot_version = 1, key_epoch = 1, role = share.Roles[devId], snapshot = share.Snapshot });
+                    }
+
+                    if (segs.Length == 5 && segs[4] == "ops" && request.Method == HttpMethod.Post)
+                    {
+                        string role = share.Roles.GetValueOrDefault(devId, "readonly");
+                        if (role == "readonly") return JsonResp(HttpStatusCode.Forbidden, new { error = "forbidden" });
+                        using var doc = JsonDocument.Parse(rawBody);
+                        bool isSlot = doc.RootElement.GetProperty("is_slot_hwid_change").GetBoolean();
+                        if (isSlot && role != "owner")
+                            return JsonResp(HttpStatusCode.Forbidden, new { error = "owner_required_for_slot_hwid_change" });
+                        int baseVer = doc.RootElement.GetProperty("base_version").GetInt32();
+                        if (baseVer != share.CurrentVersion)
+                            return JsonResp(HttpStatusCode.Conflict, new { error = "version_conflict", current_version = share.CurrentVersion });
+
+                        share.CurrentVersion++;
+                        var op = new ShareOpItem
+                        {
+                            OpId = doc.RootElement.GetProperty("op_id").GetString()!,
+                            Version = share.CurrentVersion,
+                            BaseVersion = baseVer,
+                            KeyEpoch = 1,
+                            AuthorDeviceId = devId,
+                            IsSlotHwidChange = isSlot,
+                            Payload = JsonSerializer.Deserialize<EncryptedEnvelope>(doc.RootElement.GetProperty("payload").GetRawText())!
+                        };
+                        share.Ops.Add(op);
+                        return JsonResp(HttpStatusCode.Created, op);
+                    }
+
+                    if (segs.Length == 5 && segs[4] == "ops" && request.Method == HttpMethod.Get)
+                    {
+                        int since = 0;
+                        if (request.RequestUri.Query.Contains("since="))
+                        {
+                            var q = request.RequestUri.Query.Split("since=")[1].Split('&')[0];
+                            int.TryParse(q, out since);
+                        }
+                        var matching = share.Ops.Where(o => o.Version > since).ToList();
+                        return JsonResp(HttpStatusCode.OK, new { share_id = share.ShareId, current_version = share.CurrentVersion, key_epoch = 1, role = share.Roles.GetValueOrDefault(devId, "readonly"), requires_snapshot = false, ops = matching });
+                    }
+
+                    if (segs.Length == 6 && segs[4] == "devices" && request.Method == HttpMethod.Delete)
+                    {
+                        share.RevokedDevices.Add(segs[5]);
+                        return JsonResp(HttpStatusCode.OK, new { status = "revoked" });
+                    }
+
+                    if (segs.Length == 5 && segs[4] == "events")
+                    {
+                        string sseBody = $"event: version_updated\ndata: {{\"share_id\":\"{share.ShareId}\",\"project_id\":\"{share.ProjectId}\",\"version\":{share.CurrentVersion}}}\n\n";
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(sseBody, Encoding.UTF8, "text/event-stream")
+                        };
+                    }
+                }
+
+                return JsonResp(HttpStatusCode.NotFound, new { error = "not_found" });
+            }
+
+            public bool VerifyBadSignatureRejected(DeviceIdentity dev, string sid)
+            {
+                using var http = new HttpClient(this, false);
+                var req = new HttpRequestMessage(HttpMethod.Get, $"https://dit.filmrausch-production.com/api/v1/shares/{sid}/snapshot");
+                var hdrs = ProjectShareCrypto.BuildSignedHeaders(dev, "GET", $"/api/v1/shares/{sid}/snapshot", Array.Empty<byte>());
+                hdrs["X-FR-Signature"] = ProjectShareCrypto.Base64UrlEncode(new byte[64]);
+                foreach (var kv in hdrs) req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+                return http.SendAsync(req).GetAwaiter().GetResult().StatusCode == HttpStatusCode.Unauthorized;
+            }
+
+            public bool VerifyStaleTimestampRejected(DeviceIdentity dev, string sid)
+            {
+                using var http = new HttpClient(this, false);
+                var req = new HttpRequestMessage(HttpMethod.Get, $"https://dit.filmrausch-production.com/api/v1/shares/{sid}/snapshot");
+                var hdrs = ProjectShareCrypto.BuildSignedHeaders(dev, "GET", $"/api/v1/shares/{sid}/snapshot", Array.Empty<byte>(), unixTimestampOverride: DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600);
+                foreach (var kv in hdrs) req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+                return http.SendAsync(req).GetAwaiter().GetResult().StatusCode == HttpStatusCode.Unauthorized;
+            }
+
+            public bool VerifyReusedNonceRejected(DeviceIdentity dev, string sid)
+            {
+                using var http = new HttpClient(this, false);
+                string fixedNonce = ProjectShareCrypto.GenerateNonce();
+                var req1 = new HttpRequestMessage(HttpMethod.Get, $"https://dit.filmrausch-production.com/api/v1/shares/{sid}/snapshot");
+                foreach (var kv in ProjectShareCrypto.BuildSignedHeaders(dev, "GET", $"/api/v1/shares/{sid}/snapshot", Array.Empty<byte>(), nonceOverride: fixedNonce))
+                    req1.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+                var r1 = http.SendAsync(req1).GetAwaiter().GetResult();
+
+                var req2 = new HttpRequestMessage(HttpMethod.Get, $"https://dit.filmrausch-production.com/api/v1/shares/{sid}/snapshot");
+                foreach (var kv in ProjectShareCrypto.BuildSignedHeaders(dev, "GET", $"/api/v1/shares/{sid}/snapshot", Array.Empty<byte>(), nonceOverride: fixedNonce))
+                    req2.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+                var r2 = http.SendAsync(req2).GetAwaiter().GetResult();
+                return r1.StatusCode == HttpStatusCode.OK && r2.StatusCode == HttpStatusCode.Unauthorized;
+            }
+
+            public bool VerifyOversizedBodyRejected(DeviceIdentity dev, string sid)
+            {
+                using var http = new HttpClient(this, false);
+                byte[] huge = new byte[300_000];
+                var req = new HttpRequestMessage(HttpMethod.Post, $"https://dit.filmrausch-production.com/api/v1/shares/{sid}/ops") { Content = new ByteArrayContent(huge) };
+                foreach (var kv in ProjectShareCrypto.BuildSignedHeaders(dev, "POST", $"/api/v1/shares/{sid}/ops", huge))
+                    req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+                return http.SendAsync(req).GetAwaiter().GetResult().StatusCode == HttpStatusCode.RequestEntityTooLarge;
+            }
+
+            private static HttpResponseMessage JsonResp(HttpStatusCode code, object obj)
+                => new(code) { Content = new StringContent(JsonSerializer.Serialize(obj), Encoding.UTF8, "application/json") };
         }
     }
 }

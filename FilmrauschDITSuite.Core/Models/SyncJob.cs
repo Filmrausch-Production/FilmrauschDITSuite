@@ -1,3 +1,8 @@
+using System;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
+
 namespace FilmrauschDITSuite.Core.Models
 {
     public enum SyncJobStatus
@@ -11,8 +16,19 @@ namespace FilmrauschDITSuite.Core.Models
         Cancelled
     }
 
-    public class SyncJob
+    public class SyncJob : INotifyPropertyChanged
     {
+        private SyncJobStatus _status = SyncJobStatus.Queued;
+        private double _liveProgressPercent;
+        private string _livePhaseBadge = "Queued";
+        private string _livePhaseBadgeColor = "#93C5FD";
+        private string _liveDetailLine = "Waiting to start...";
+        private string _startedTimeLabel = DateTime.Now.ToString("HH:mm");
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void OnPropertyChanged([CallerMemberName] string? name = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
         public string Id { get; set; } = Guid.NewGuid().ToString();
         public string Name { get; set; } = string.Empty;
         public string SideA { get; set; } = string.Empty;
@@ -24,14 +40,14 @@ namespace FilmrauschDITSuite.Core.Models
         public string ShootDay { get; set; } = string.Empty;
 
         // N-Way Multi-Folder Sync Payload (when running a multi-peer SyncProfile)
-        [System.Text.Json.Serialization.JsonIgnore]
+        [JsonIgnore]
         public SyncProfile? MultiPeerProfile { get; set; }
 
-        [System.Text.Json.Serialization.JsonIgnore]
+        [JsonIgnore]
         public MultiSyncPlan? PrecomputedPlan { get; set; }
 
         // 1 -> N Simultaneous Camera Card Offload Payload
-        [System.Text.Json.Serialization.JsonIgnore]
+        [JsonIgnore]
         public OffloadRequest? OffloadRequest { get; set; }
 
         // Settings for this specific job
@@ -42,12 +58,58 @@ namespace FilmrauschDITSuite.Core.Models
         public bool IsAdHoc { get; set; }
         public int FollowUpPassNumber { get; set; } = 0;
 
-        public SyncJobStatus Status { get; set; } = SyncJobStatus.Queued;
+        public SyncJobStatus Status
+        {
+            get => _status;
+            set
+            {
+                if (_status != value)
+                {
+                    _status = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
-        [System.Text.Json.Serialization.JsonIgnore]
+        [JsonIgnore]
+        public double LiveProgressPercent
+        {
+            get => _liveProgressPercent;
+            set { if (Math.Abs(_liveProgressPercent - value) > 0.05) { _liveProgressPercent = value; OnPropertyChanged(); } }
+        }
+
+        [JsonIgnore]
+        public string LivePhaseBadge
+        {
+            get => _livePhaseBadge;
+            set { if (_livePhaseBadge != value) { _livePhaseBadge = value; OnPropertyChanged(); } }
+        }
+
+        [JsonIgnore]
+        public string LivePhaseBadgeColor
+        {
+            get => _livePhaseBadgeColor;
+            set { if (_livePhaseBadgeColor != value) { _livePhaseBadgeColor = value; OnPropertyChanged(); } }
+        }
+
+        [JsonIgnore]
+        public string LiveDetailLine
+        {
+            get => _liveDetailLine;
+            set { if (_liveDetailLine != value) { _liveDetailLine = value; OnPropertyChanged(); } }
+        }
+
+        [JsonIgnore]
+        public string StartedTimeLabel
+        {
+            get => _startedTimeLabel;
+            set { if (_startedTimeLabel != value) { _startedTimeLabel = value; OnPropertyChanged(); } }
+        }
+
+        [JsonIgnore]
         public string OriginTypeBadge => OffloadRequest != null ? "OFFLOAD" : "SYNC";
 
-        [System.Text.Json.Serialization.JsonIgnore]
+        [JsonIgnore]
         public string OriginDisplay
         {
             get

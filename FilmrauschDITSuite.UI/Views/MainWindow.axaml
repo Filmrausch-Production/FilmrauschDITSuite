@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:FilmrauschDITSuite.UI.ViewModels"
         xmlns:models="using:FilmrauschDITSuite.Core.Models"
+        xmlns:sharing="using:FilmrauschDITSuite.Core.Sharing"
         xmlns:offload="using:FilmrauschDITSuite.IO.Offload"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -316,6 +317,10 @@
 							<Button Content="+" ToolTip.Tip="Create New Project" Command="{Binding StartNewProjectCommand}"
                                     Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12" Padding="8,4" CornerRadius="4"/>
 
+							<Button Content="ⓘ" ToolTip.Tip="Open Project Overview Panel (Cameras, Destinations, Presets, Recent Offloads &amp; Sharing)" Command="{Binding ToggleProjectPanelCommand}"
+                                    IsVisible="{Binding HasRealActiveProject}"
+                                    Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11.5" Padding="8,4" CornerRadius="4"/>
+
 							<Button Content="✎" ToolTip.Tip="Open Project Settings (Metadata, Cameras &amp; Presets, Offload &amp; Naming, Sharing)" Command="{Binding EditActiveProjectCommand}"
                                     IsVisible="{Binding HasRealActiveProject}"
                                     Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="8,4" CornerRadius="4"/>
@@ -402,8 +407,8 @@
 				</Border>
 			</StackPanel>
 
-			<!-- ROW 2: MAIN WORKSPACE -->
-			<Grid Grid.Row="2" ColumnDefinitions="320, *">
+			<!-- ROW 2: MAIN WORKSPACE (HARDWARE BAY | CENTER CONTENT | COLLAPSIBLE JOBS PANEL) -->
+			<Grid Grid.Row="2" ColumnDefinitions="320, *, Auto">
 
 				<!-- LEFT SIDEBAR: DRAGGABLE & SORTABLE HARDWARE BAY -->
 				<Border Grid.Column="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="0,0,1,0" Padding="15">
@@ -1722,6 +1727,116 @@
 					</Grid>
 					</Panel>
 				</Grid>
+
+				<!-- RIGHT SIDEBAR: COLLAPSIBLE JOBS PANEL (Boards 01 & 02 / Spec C4) -->
+				<Panel Grid.Column="2">
+					<!-- Collapsed slim expand strip -->
+					<Border IsVisible="{Binding !IsJobsPanelOpen}" Width="30" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1,0,0,0">
+						<Button Content="‹" ToolTip.Tip="Expand Jobs Panel (Running, Queued &amp; Done transfers)"
+                                Command="{Binding ToggleJobsPanelCommand}"
+                                Background="Transparent" Foreground="#DFCA9B" FontSize="16" FontWeight="Bold"
+                                VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0" Padding="6,4"/>
+					</Border>
+
+					<!-- Expanded Jobs Panel -->
+					<Border IsVisible="{Binding IsJobsPanelOpen}" Width="280" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1,0,0,0" Padding="14">
+						<Grid RowDefinitions="Auto, Auto, *, Auto">
+							<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,8">
+								<StackPanel Grid.Column="0" Spacing="2">
+									<TextBlock Text="JOBS" FontSize="12" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2"/>
+									<TextBlock Text="Frozen snapshots • concurrent execution" FontSize="10" Foreground="#71717A"/>
+								</StackPanel>
+								<Button Grid.Column="1" Content="›" ToolTip.Tip="Collapse Jobs Panel"
+                                        Command="{Binding ToggleJobsPanelCommand}"
+                                        Background="Transparent" Foreground="#A1A1AA" FontSize="16" FontWeight="Bold" Padding="6,0" VerticalAlignment="Top"/>
+							</Grid>
+
+							<!-- Running / Queued / Done Tabs -->
+							<Border Grid.Row="1" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="3" Margin="0,0,0,10">
+								<Grid ColumnDefinitions="*, *, *">
+									<Button Grid.Column="0" Content="{Binding RunningJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="0"
+                                            Background="Transparent" Foreground="#DFCA9B" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,4"/>
+									<Button Grid.Column="1" Content="{Binding QueuedJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="1"
+                                            Background="Transparent" Foreground="#93C5FD" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,4"/>
+									<Button Grid.Column="2" Content="{Binding DoneJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="2"
+                                            Background="Transparent" Foreground="#10B981" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,4"/>
+								</Grid>
+							</Border>
+
+							<!-- Tab Lists -->
+							<ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+								<Panel>
+									<!-- Running Jobs -->
+									<ItemsControl IsVisible="{Binding IsJobsRunningTab}" ItemsSource="{Binding RunningJobsList}">
+										<ItemsControl.ItemTemplate>
+											<DataTemplate x:DataType="models:SyncJob">
+												<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+													<StackPanel Spacing="5">
+														<Grid ColumnDefinitions="*, Auto, Auto">
+															<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
+															<TextBlock Grid.Column="1" Text="{Binding StartedTimeLabel}" FontSize="10" Foreground="#71717A" VerticalAlignment="Center" Margin="6,0"/>
+															<Button Grid.Column="2" Content="✕" ToolTip.Tip="Cancel this job"
+                                                                    Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelSpecificJobCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Background="Transparent" Foreground="#EF4444" FontSize="10.5" Padding="4,0"/>
+														</Grid>
+														<Border Background="#05080C" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
+															<TextBlock Text="{Binding LivePhaseBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding LivePhaseBadgeColor}"/>
+														</Border>
+														<ProgressBar Value="{Binding LiveProgressPercent}" Minimum="0" Maximum="100" Height="4" Foreground="#DFCA9B" Background="#1E293B"/>
+														<TextBlock Text="{Binding LiveDetailLine}" FontSize="10" Foreground="#A1A1AA" TextTrimming="CharacterEllipsis"/>
+													</StackPanel>
+												</Border>
+											</DataTemplate>
+										</ItemsControl.ItemTemplate>
+									</ItemsControl>
+
+									<!-- Queued Jobs -->
+									<ItemsControl IsVisible="{Binding IsJobsQueuedTab}" ItemsSource="{Binding PipelineQueue}">
+										<ItemsControl.ItemTemplate>
+											<DataTemplate x:DataType="models:SyncJob">
+												<Border Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+													<Grid ColumnDefinitions="*, Auto">
+														<StackPanel Grid.Column="0" Spacing="2">
+															<TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
+															<TextBlock Text="{Binding OriginDisplay}" FontSize="10" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
+														</StackPanel>
+														<Button Grid.Column="1" Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelSpecificJobCommand}" CommandParameter="{Binding}" Background="Transparent" Foreground="#EF4444" FontSize="10.5" Padding="4,2"/>
+													</Grid>
+												</Border>
+											</DataTemplate>
+										</ItemsControl.ItemTemplate>
+									</ItemsControl>
+
+									<!-- Done Jobs -->
+									<ItemsControl IsVisible="{Binding IsJobsDoneTab}" ItemsSource="{Binding DoneJobsList}">
+										<ItemsControl.ItemTemplate>
+											<DataTemplate x:DataType="models:SyncJob">
+												<Border Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+													<StackPanel Spacing="3">
+														<Grid ColumnDefinitions="*, Auto">
+															<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
+															<TextBlock Grid.Column="1" Text="{Binding StartedTimeLabel}" FontSize="10" Foreground="#71717A"/>
+														</Grid>
+														<StackPanel Orientation="Horizontal" Spacing="6">
+															<Border Background="#05080C" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="4" Padding="6,1">
+																<TextBlock Text="{Binding LivePhaseBadge}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding LivePhaseBadgeColor}"/>
+															</Border>
+															<TextBlock Text="{Binding LiveDetailLine}" FontSize="10.5" Foreground="#A1A1AA" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+														</StackPanel>
+													</StackPanel>
+												</Border>
+											</DataTemplate>
+										</ItemsControl.ItemTemplate>
+									</ItemsControl>
+								</Panel>
+							</ScrollViewer>
+
+							<Button Grid.Row="3" Content="Open Reports &amp; History →" Command="{Binding OpenReportsFromJobsPanelCommand}"
+                                    Background="Transparent" Foreground="#9EC3E8" FontSize="11" HorizontalAlignment="Left" Padding="2,6,2,0"/>
+						</Grid>
+					</Border>
+				</Panel>
 			</Grid>
 
 			<!-- ROW 3: GLOBAL SMART AUTO-HIDING FOOTER + UNOBTRUSIVE BOTTOM NOTIFICATION BAR -->
@@ -2406,12 +2521,125 @@
 					<TextBox Text="{Binding ImportShareUrlText}" PlaceholderText="https://dit.filmrausch-production.com/p/7Qm4xK2vLd9aTz#k=..." Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
 					<TextBox Text="{Binding ImportSharePasswordText}" PlaceholderText="Optional extra password (if protected)" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
 					<CheckBox IsChecked="{Binding ImportShareKeepInSync}" Content="Keep this project in sync automatically (live encrypted delta updates)" Foreground="#E8ECEF" FontSize="12"/>
+					<TextBlock Text="{Binding ImportShareStatusMessage}" IsVisible="{Binding ImportShareStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" FontSize="11.5" Foreground="#FBBF24" TextWrapping="Wrap"/>
 					<TextBlock Text="Shared backup slots keep their hardware ID and are never overwritten. Higher local roll counters are never lowered." FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>
 					<StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
 						<Button Content="Cancel" Command="{Binding CloseImportShareModalCommand}" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,7" CornerRadius="5"/>
-						<Button Content="Close" Command="{Binding CloseImportShareModalCommand}" Background="#10B981" Foreground="Black" FontWeight="Bold" Padding="16,7" CornerRadius="5"/>
+						<Button Content="Import project" Command="{Binding ImportSharedProjectCommand}" Background="#10B981" Foreground="Black" FontWeight="Bold" Padding="16,7" CornerRadius="5"/>
 					</StackPanel>
 				</StackPanel>
+			</Border>
+		</Border>
+
+		<!-- PROJECT OVERVIEW PANEL POPOVER (Board 04) -->
+		<Border IsVisible="{Binding IsProjectPanelOpen}" Background="#CC020508" ZIndex="1008">
+			<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="1.5" CornerRadius="10" Padding="22" Width="680" MaxHeight="620" HorizontalAlignment="Center" VerticalAlignment="Center">
+				<Grid RowDefinitions="Auto, *, Auto">
+					<Grid Grid.Row="0" ColumnDefinitions="*, Auto, Auto" Margin="0,0,0,14">
+						<StackPanel Grid.Column="0" Spacing="2">
+							<TextBlock Text="{Binding ActiveProject.Name}" FontSize="17" FontWeight="Bold" Foreground="#DFCA9B"/>
+							<TextBlock Text="{Binding ActiveProject.ShootDayWithDateDisplay}" FontSize="12" Foreground="#9EC3E8"/>
+						</StackPanel>
+						<Button Grid.Column="1" Content="Project settings..." Command="{Binding EditActiveProjectCommand}"
+                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="12,6" CornerRadius="5" Margin="0,0,8,0"/>
+						<Button Grid.Column="2" Content="✕" Command="{Binding CloseProjectPanelCommand}" Background="Transparent" Foreground="#71717A" Padding="6,4"/>
+					</Grid>
+					<ScrollViewer Grid.Row="1">
+						<StackPanel Spacing="12">
+							<Grid ColumnDefinitions="*, 12, *">
+								<Border Grid.Column="0" Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="12">
+									<StackPanel Spacing="6">
+										<TextBlock Text="CAMERAS" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+										<ItemsControl ItemsSource="{Binding ActiveProject.CameraMemories}">
+											<ItemsControl.ItemTemplate>
+												<DataTemplate x:DataType="models:ProjectCameraMemory">
+													<Grid ColumnDefinitions="*, Auto, Auto" Margin="0,0,0,4">
+														<TextBlock Grid.Column="0" Text="{Binding CameraName}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF"/>
+														<TextBlock Grid.Column="1" Text="{Binding LastRollLabel, StringFormat='last {0}'}" FontSize="11" Foreground="#71717A" Margin="6,0"/>
+														<TextBlock Grid.Column="2" Text="{Binding NextRollLabel, StringFormat='next {0}'}" FontSize="11" FontWeight="Bold" Foreground="#10B981"/>
+													</Grid>
+												</DataTemplate>
+											</ItemsControl.ItemTemplate>
+										</ItemsControl>
+									</StackPanel>
+								</Border>
+								<Border Grid.Column="2" Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="12">
+									<StackPanel Spacing="6">
+										<TextBlock Text="DESTINATIONS (HARDWARE-ID LOCKED)" FontSize="10.5" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="0.8"/>
+										<ItemsControl ItemsSource="{Binding ActiveProject.BackupSlots}">
+											<ItemsControl.ItemTemplate>
+												<DataTemplate x:DataType="models:ProjectBackupSlot">
+													<Grid ColumnDefinitions="*, Auto" Margin="0,0,0,4">
+														<TextBlock Grid.Column="0" Text="{Binding SlotTitle}" FontSize="12" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
+														<TextBlock Grid.Column="1" Text="{Binding ShortHardwareId}" FontSize="11" Foreground="#DFCA9B"/>
+													</Grid>
+												</DataTemplate>
+											</ItemsControl.ItemTemplate>
+										</ItemsControl>
+									</StackPanel>
+								</Border>
+							</Grid>
+							<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="12">
+								<StackPanel Spacing="6">
+									<TextBlock Text="PRESETS (DIFFERENCES FROM PROJECT)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+									<ItemsControl ItemsSource="{Binding ActiveProject.DiffPresets}">
+										<ItemsControl.ItemTemplate>
+											<DataTemplate x:DataType="models:ProjectOffloadPreset">
+												<Grid ColumnDefinitions="*, Auto" Margin="0,0,0,4">
+													<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF"/>
+													<TextBlock Grid.Column="1" Text="{Binding SummaryLine}" FontSize="11" Foreground="#A1A1AA"/>
+												</Grid>
+											</DataTemplate>
+										</ItemsControl.ItemTemplate>
+									</ItemsControl>
+								</StackPanel>
+							</Border>
+						</StackPanel>
+					</ScrollViewer>
+					<Button Grid.Row="2" Content="Close" Command="{Binding CloseProjectPanelCommand}" HorizontalAlignment="Right" Margin="0,10,0,0" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,6" CornerRadius="5"/>
+				</Grid>
+			</Border>
+		</Border>
+
+		<!-- CHANGES IN vN UPDATE & CONFLICT REVIEW MODAL (Board 12 / Spec D4) -->
+		<Border IsVisible="{Binding IsSyncUpdateReviewOpen}" Background="#CC020508" ZIndex="1008">
+			<Border Background="#0A1118" BorderBrush="#38BDF8" BorderThickness="1.5" CornerRadius="10" Padding="22" Width="620" MaxHeight="560" HorizontalAlignment="Center" VerticalAlignment="Center">
+				<Grid RowDefinitions="Auto, *, Auto">
+					<TextBlock Grid.Row="0" Text="{Binding SyncUpdateReviewHeader}" FontSize="14" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,10"/>
+					<ScrollViewer Grid.Row="1">
+						<StackPanel Spacing="8">
+							<ItemsControl ItemsSource="{Binding PendingSyncChanges}">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate x:DataType="sharing:ProjectFieldChange">
+										<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="5" Padding="10,6" Margin="0,0,0,4">
+											<Grid ColumnDefinitions="*, Auto, Auto">
+												<TextBlock Grid.Column="0" Text="{Binding DisplayLabel}" FontSize="12" Foreground="#E8ECEF"/>
+												<TextBlock Grid.Column="1" Text="{Binding OldSummary}" FontSize="11" Foreground="#71717A" Margin="8,0"/>
+												<TextBlock Grid.Column="2" Text="{Binding NewSummary, StringFormat='➔ {0}'}" FontSize="11.5" FontWeight="SemiBold" Foreground="#10B981"/>
+											</Grid>
+										</Border>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+							<ItemsControl ItemsSource="{Binding PendingSyncConflicts}">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate x:DataType="sharing:ProjectSyncConflict">
+										<Border Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="5" Padding="10,6" Margin="0,0,0,4">
+											<StackPanel Spacing="4">
+												<TextBlock Text="{Binding DisplayLabel, StringFormat='CONFLICT: {0}'}" FontSize="12" FontWeight="Bold" Foreground="#FCA5A5"/>
+												<CheckBox IsChecked="{Binding UseRemote}" Content="Use incoming remote value instead of my local value" Foreground="#E8ECEF" FontSize="11.5"/>
+											</StackPanel>
+										</Border>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+						</StackPanel>
+					</ScrollViewer>
+					<StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,12,0,0">
+						<Button Content="Later" Command="{Binding DismissSyncUpdateReviewCommand}" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1" Padding="14,7" CornerRadius="5"/>
+						<Button Content="Apply changes" Command="{Binding ApplyPendingSyncReviewCommand}" Background="#DFCA9B" Foreground="Black" FontWeight="Bold" Padding="16,7" CornerRadius="5"/>
+					</StackPanel>
+				</Grid>
 			</Border>
 		</Border>
 
