@@ -2308,6 +2308,49 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine($"  [PASS] Board 25 placeholders ({res.Previews[0].RenamedRelativePath}), Custom Autofill & >240 char guard verified!");
                 }
 
+                // =========================================================================
+                // TEST 34: Phase 4 Board 24 Sync Preflight (Deletions-First Sort, Safe CSV)
+                //          + Decision A4 Watchdog Safe-First-Then-Pause Deletion Split
+                // =========================================================================
+                Console.WriteLine("\n[TEST 34] Phase 4 Board 24 Sync Preflight & Decision A4 Watchdog Safe-First Split...");
+                {
+                    var samplePlan = new MultiSyncPlan
+                    {
+                        ProfileId = "p-test-34",
+                        ProfileName = "Stage Mirror",
+                        OnlinePeers = new List<string> { @"D:\PeerA", @"E:\PeerB" },
+                        UnchangedCount = 42,
+                        Actions = new List<MultiSyncActionItem>
+                        {
+                            new() { Kind = MultiSyncActionKind.CopyNew, RelativePath = "NewClip.braw", SourcePeerPath = @"D:\PeerA", TargetPeerPath = @"E:\PeerB", FileSize = 1024 },
+                            new() { Kind = MultiSyncActionKind.UpdateExisting, RelativePath = "Edited.drp", SourcePeerPath = @"D:\PeerA", TargetPeerPath = @"E:\PeerB", FileSize = 512 },
+                            new() { Kind = MultiSyncActionKind.DeleteFile, RelativePath = "=cmd_old.mov", TargetPeerPath = @"E:\PeerB", FileSize = 2048 },
+                            new() { Kind = MultiSyncActionKind.MoveLocal, RelativePath = "Moved.braw", SourcePeerPath = @"D:\PeerA", TargetPeerPath = @"E:\PeerB", FileSize = 4096 }
+                        }
+                    };
+
+                    var sorted = samplePlan.GetActionsSortedDeletionsFirst();
+                    Assert(sorted.Count == 4 && sorted[0].Kind == MultiSyncActionKind.DeleteFile, "Deletions MUST be sorted first in Board 24 Sync Preflight!");
+                    Assert(sorted[1].Kind == MultiSyncActionKind.MoveLocal, "Moves must follow deletions.");
+                    Assert(sorted[2].Kind == MultiSyncActionKind.UpdateExisting, "Updates must follow moves.");
+                    Assert(sorted[3].Kind == MultiSyncActionKind.CopyNew, "Copies must follow updates.");
+
+                    var onlyDel = samplePlan.GetActionsSortedDeletionsFirst(deletionsOnly: true);
+                    Assert(onlyDel.Count == 1 && onlyDel[0].Kind == MultiSyncActionKind.DeleteFile, "Show-only-deletions filter failed.");
+
+                    // Decision A4: Safe-only split contains copy+update+move (3), deletions-only split contains delete (1)
+                    var safePlan = samplePlan.CreateSafeOnlyPlan();
+                    var delPlan = samplePlan.CreateDeletionsOnlyPlan();
+                    Assert(safePlan.DeleteCount == 0 && safePlan.Actions.Count == 3 && safePlan.CanExecute, "Safe-only plan must execute all non-deletions immediately.");
+                    Assert(delPlan.DeleteCount == 1 && delPlan.Actions.Count == 1 && delPlan.CanExecute, "Deletions-only plan must isolate pending deletions for user OK.");
+
+                    // CSV export must neutralize Excel formula injection (=cmd_old.mov -> '=cmd_old.mov)
+                    string csv = samplePlan.ExportToCsv();
+                    Assert(csv.Contains("\"'=cmd_old.mov\""), $"CSV export failed formula neutralization: {csv}");
+
+                    Console.WriteLine("  [PASS] Deletions-first sort, Show-only-deletions filter, Decision A4 safe-first split & formula-safe CSV export!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

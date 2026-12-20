@@ -847,8 +847,29 @@ namespace FilmrauschDITSuite.UI.ViewModels
                             profile.RefreshComputedStatuses();
                             if (plan.CanExecute)
                             {
-                                ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
-                                EnqueueMultiFolderSync(profile, plan);
+                                if (plan.DeleteCount > 0)
+                                {
+                                    // Decision A4: Execute all safe non-deletion operations immediately so zero time is wasted,
+                                    // then pause before deletions and notify user via Board 24 Sync Preflight!
+                                    var safePlan = plan.CreateSafeOnlyPlan();
+                                    var deletionsPlan = plan.CreateDeletionsOnlyPlan();
+                                    if (safePlan.CanExecute)
+                                    {
+                                        ShowProfilesBanner($"Watchdog running {safePlan.DisplayActions.Count} safe change(s) for '{profile.Name}' — paused before {plan.DeleteCount} deletion(s) for your review.");
+                                        EnqueueMultiFolderSync(profile, safePlan);
+                                    }
+                                    else
+                                    {
+                                        ShowProfilesBanner($"Watchdog paused '{profile.Name}' — {plan.DeleteCount} deletion(s) require your review.");
+                                    }
+                                    OpenBoard24SyncPreflight(profile, deletionsPlan, "WATCHDOG PAUSED BEFORE DELETIONS");
+                                    BackgroundNotificationRequested?.Invoke($"Watchdog paused before {plan.DeleteCount} deletion(s) in '{profile.Name}' — open Filmrausch to review.");
+                                }
+                                else
+                                {
+                                    ShowProfilesBanner($"Watchdog settled — running Smart Mirror sync for '{profile.Name}'...");
+                                    EnqueueMultiFolderSync(profile, plan);
+                                }
                             }
                         }
                     }
@@ -2269,11 +2290,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 _pendingDryRunConfirmations.Clear();
                 _dryRunBatchTotal = 0;
                 _dryRunBatchCurrent = 0;
-                ActiveDryRunProfile = profile;
-                ActiveDryRunPlan = plan;
-                UpdateDryRunQueueChrome(string.Empty);
-                ShowProfilesSubView("DryRun");
-                ShowProfilesBanner($"Dry-run ready for '{profile.Name}'.");
+                OpenBoard24SyncPreflight(profile, plan, "DRY-RUN PREFLIGHT");
+                ShowProfilesBanner($"Sync Preflight ready for '{profile.Name}'.");
             }
             finally
             {
@@ -2354,28 +2372,24 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (profile == null) return;
 
-            if (_stateManager.LoadSettings().RequireSyncConfirmation)
-            {
-                RemapSavedProfilesToActiveVolumes();
-                profile.RefreshComputedStatuses();
-                ShowProfilesBanner($"Scanning '{profile.Name}' for confirmation...");
-                var plan = await Task.Run(() => _multiSyncEngine.BuildSyncPlan(profile));
-                if (plan.CanExecute)
-                {
-                    QueueDryRunConfirmation(profile, plan, "SYNC CONFIRMATION");
-                }
-                else if (string.IsNullOrEmpty(plan.ErrorMessage))
-                {
-                    ShowProfilesBanner($"All online folders for '{profile.Name}' are already in sync.");
-                }
-                else
-                {
-                    ShowProfilesBanner($"Cannot sync '{profile.Name}': {plan.ErrorMessage}");
-                }
-                return;
-            }
+            RemapSavedProfilesToActiveVolumes();
+            profile.RefreshComputedStatuses();
+            ShowProfilesBanner($"Scanning '{profile.Name}' for Sync Preflight...");
+            var plan = await Task.Run(() => _multiSyncEngine.BuildSyncPlan(profile));
 
-            EnqueueMultiFolderSync(profile, precomputedPlan: null);
+            if (plan.CanExecute)
+            {
+                // Board 24: Every manual Sync opens the mandatory Sync Preflight modal before running
+                OpenBoard24SyncPreflight(profile, plan);
+            }
+            else if (string.IsNullOrEmpty(plan.ErrorMessage))
+            {
+                ShowProfilesBanner($"All online folders for '{profile.Name}' are already in sync.");
+            }
+            else
+            {
+                ShowProfilesBanner($"Cannot sync '{profile.Name}': {plan.ErrorMessage}");
+            }
         }
 
         private void SyncNow(SyncProfile? profile) => _ = SyncNowAsync(profile);

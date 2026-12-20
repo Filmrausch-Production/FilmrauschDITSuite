@@ -41,6 +41,16 @@ namespace FilmrauschDITSuite.Core.Models
                 _ => "SYNC"
             };
 
+        public string ActionColor => IsConflict
+            ? "#F5B14C"
+            : Kind switch
+            {
+                MultiSyncActionKind.DeleteFile or MultiSyncActionKind.DeleteDirectory => "#FF8A8A",
+                MultiSyncActionKind.MoveLocal or MultiSyncActionKind.MoveDirectory => "#E3C98F",
+                MultiSyncActionKind.UpdateExisting => "#7CC0FF",
+                _ => "#34D399"
+            };
+
         public string RouteSummary => Kind switch
         {
             MultiSyncActionKind.CopyNew or MultiSyncActionKind.UpdateExisting
@@ -95,6 +105,96 @@ namespace FilmrauschDITSuite.Core.Models
         public List<MultiSyncActionItem> DisplayActions => Actions
             .Where(a => a.Kind != MultiSyncActionKind.CreateDirectory)
             .ToList();
+
+        public int UnchangedCount { get; init; }
+
+        /// <summary>
+        /// Board 24: Returns actions sorted with Deletions ALWAYS first, then Moves, Updates, and Copies.
+        /// </summary>
+        public List<MultiSyncActionItem> GetActionsSortedDeletionsFirst(bool deletionsOnly = false)
+        {
+            static int Priority(MultiSyncActionKind kind) => kind switch
+            {
+                MultiSyncActionKind.DeleteFile => 0,
+                MultiSyncActionKind.DeleteDirectory => 1,
+                MultiSyncActionKind.MoveLocal => 2,
+                MultiSyncActionKind.MoveDirectory => 3,
+                MultiSyncActionKind.UpdateExisting => 4,
+                MultiSyncActionKind.CopyNew => 5,
+                _ => 6
+            };
+
+            var query = DisplayActions.AsEnumerable();
+            if (deletionsOnly)
+            {
+                query = query.Where(a => a.Kind is MultiSyncActionKind.DeleteFile or MultiSyncActionKind.DeleteDirectory);
+            }
+            return query.OrderBy(a => Priority(a.Kind)).ThenBy(a => a.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>
+        /// Decision A4: Splits out all non-deletion operations (copies, updates, moves, creates) so Watchdog
+        /// can run them immediately without wasting time, while pausing before any deletions.
+        /// </summary>
+        public MultiSyncPlan CreateSafeOnlyPlan()
+        {
+            return new MultiSyncPlan
+            {
+                ProfileId = ProfileId,
+                ProfileName = ProfileName,
+                OnlinePeers = new List<string>(OnlinePeers),
+                OfflinePeers = new List<string>(OfflinePeers),
+                UnchangedCount = UnchangedCount,
+                Actions = Actions
+                    .Where(a => a.Kind is not MultiSyncActionKind.DeleteFile and not MultiSyncActionKind.DeleteDirectory)
+                    .ToList()
+            };
+        }
+
+        /// <summary>
+        /// Decision A4: Splits out only the planned deletions for explicit user review in Board 24 Sync Preflight.
+        /// </summary>
+        public MultiSyncPlan CreateDeletionsOnlyPlan()
+        {
+            return new MultiSyncPlan
+            {
+                ProfileId = ProfileId,
+                ProfileName = ProfileName,
+                OnlinePeers = new List<string>(OnlinePeers),
+                OfflinePeers = new List<string>(OfflinePeers),
+                UnchangedCount = UnchangedCount,
+                Actions = Actions
+                    .Where(a => a.Kind is MultiSyncActionKind.DeleteFile or MultiSyncActionKind.DeleteDirectory)
+                    .ToList()
+            };
+        }
+
+        /// <summary>
+        /// Board 24: Exports the sync preflight plan as a formula-safe CSV string.
+        /// </summary>
+        public string ExportToCsv()
+        {
+            static string CsvSafe(string? raw)
+            {
+                string s = raw ?? string.Empty;
+                if (s.Length > 0 && (s[0] == '=' || s[0] == '+' || s[0] == '-' || s[0] == '@'))
+                    s = "'" + s;
+                return "\"" + s.Replace("\"", "\"\"") + "\"";
+            }
+
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Action,RelativePath,SourcePeer,TargetPeer,SizeBytes,Reason");
+            foreach (var a in GetActionsSortedDeletionsFirst())
+            {
+                sb.Append(CsvSafe(a.ActionBadge)).Append(',')
+                  .Append(CsvSafe(a.RelativePath)).Append(',')
+                  .Append(CsvSafe(a.SourcePeerPath)).Append(',')
+                  .Append(CsvSafe(a.TargetPeerPath)).Append(',')
+                  .Append(a.FileSize).Append(',')
+                  .AppendLine(CsvSafe(string.IsNullOrWhiteSpace(a.Reason) ? a.RouteSummary : a.Reason));
+            }
+            return sb.ToString();
+        }
 
         public string SummaryHeadline
         {

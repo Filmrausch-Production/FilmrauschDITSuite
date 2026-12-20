@@ -2747,6 +2747,105 @@
 			</Border>
 		</Border>
 
+		<!-- BOARD 24: MANDATORY SYNC PREFLIGHT MODAL (Deletions sorted first, mandatory confirmation checkbox, CSV export) -->
+		<Border IsVisible="{Binding IsSyncPreflightModalOpen}" Background="{DynamicResource ModalScrimBrush}" ZIndex="982">
+			<Border Classes="modal-card" Width="1020" MaxHeight="720" Padding="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 20 48 0 #99000000">
+				<Grid RowDefinitions="Auto, Auto, Auto, *, Auto">
+
+					<!-- Header -->
+					<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,14">
+						<StackPanel Grid.Column="0" Spacing="2">
+							<TextBlock Text="{Binding SyncPreflightTitle}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TxBrush}"/>
+							<TextBlock Text="{Binding SyncPreflightSubtitle}" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+						</StackPanel>
+						<Button Grid.Column="1" Content="✕" Command="{Binding CancelSyncPreflightModalCommand}" Classes="btn-ghost btn-sm" VerticalAlignment="Top"/>
+					</Grid>
+
+					<!-- 5 Summary Tiles (Board 24) -->
+					<Grid Grid.Row="1" ColumnDefinitions="*, 10, *, 10, *, 10, *, 10, *" Margin="0,0,0,12">
+						<Border Grid.Column="0" Classes="card-raised" Padding="12,10">
+							<StackPanel Spacing="2">
+								<TextBlock Text="{Binding ActiveDryRunPlan.CopyCount}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource MintBrush}"/>
+								<TextBlock Text="copy" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+							</StackPanel>
+						</Border>
+						<Border Grid.Column="2" Classes="card-raised" Padding="12,10">
+							<StackPanel Spacing="2">
+								<TextBlock Text="{Binding ActiveDryRunPlan.UpdateCount}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}"/>
+								<TextBlock Text="update" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+							</StackPanel>
+						</Border>
+						<Border Grid.Column="4" Classes="card-raised" Padding="12,10">
+							<StackPanel Spacing="2">
+								<TextBlock Text="{Binding ActiveDryRunPlan.MoveCount}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}"/>
+								<TextBlock Text="move or rename" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+							</StackPanel>
+						</Border>
+						<Border Grid.Column="6" Background="{DynamicResource RbgBrush}" BorderBrush="{DynamicResource RedBrush}" BorderThickness="1" CornerRadius="10" Padding="12,10">
+							<StackPanel Spacing="2">
+								<TextBlock Text="{Binding ActiveDryRunPlan.DeleteCount}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource RedBrush}"/>
+								<TextBlock Text="delete · needs your OK" FontSize="11" Foreground="{DynamicResource RedBrush}"/>
+							</StackPanel>
+						</Border>
+						<Border Grid.Column="8" Classes="card-raised" Padding="12,10">
+							<StackPanel Spacing="2">
+								<TextBlock Text="{Binding ActiveDryRunPlan.UnchangedCount}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TxBrush}"/>
+								<TextBlock Text="unchanged" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+							</StackPanel>
+						</Border>
+					</Grid>
+
+					<!-- Red Deletion Warning Banner + Show only deletions toggle (Board 24) -->
+					<Border Grid.Row="2" IsVisible="{Binding SyncPreflightHasDeletions}"
+                            Background="{DynamicResource RbgBrush}" BorderBrush="{DynamicResource RedBrush}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+						<Grid ColumnDefinitions="*, Auto">
+							<TextBlock Grid.Column="0" Text="{Binding SyncPreflightDeletionBannerText}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource RedBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+							<Button Grid.Column="1" Content="{Binding SyncPreflightShowDeletionsBtnText}"
+                                    Command="{Binding ToggleSyncPreflightDeletionsOnlyCommand}"
+                                    Classes="btn-danger btn-sm" Margin="12,0,0,0"/>
+						</Grid>
+					</Border>
+
+					<!-- Virtualized Action Table (ALWAYS Sorted Deletions First!) -->
+					<Border Grid.Row="3" Classes="card-raised" Padding="10" MinHeight="240">
+						<ListBox ItemsSource="{Binding SyncPreflightSortedActions}" Background="Transparent" BorderThickness="0">
+							<ListBox.ItemTemplate>
+								<DataTemplate x:DataType="models:MultiSyncActionItem">
+									<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,5">
+										<Grid ColumnDefinitions="92, 1.4*, 1.2*, 76">
+											<Border Grid.Column="0" Background="{DynamicResource Bg2Brush}" BorderBrush="{Binding ActionColor}" BorderThickness="1" CornerRadius="999" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+												<TextBlock Text="{Binding ActionBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding ActionColor}"/>
+											</Border>
+											<TextBlock Grid.Column="1" Text="{Binding RelativePath}" Classes="mono" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0"/>
+											<TextBlock Grid.Column="2" Text="{Binding RouteSummary}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+											<TextBlock Grid.Column="3" Text="{Binding SizeText}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0"/>
+										</Grid>
+									</Border>
+								</DataTemplate>
+							</ListBox.ItemTemplate>
+						</ListBox>
+					</Border>
+
+					<!-- Footer: Mandatory Deletion Checkbox + Export CSV + Cancel / Run sync -->
+					<Grid Grid.Row="4" ColumnDefinitions="*, Auto, Auto, Auto" Margin="0,14,0,0">
+						<CheckBox Grid.Column="0"
+                                  IsVisible="{Binding SyncPreflightHasDeletions}"
+                                  IsChecked="{Binding SyncPreflightReviewedDeletions}"
+                                  Content="{Binding SyncPreflightReviewCheckboxText}"
+                                  Foreground="{DynamicResource RedBrush}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+						<Button Grid.Column="1" Content="Export plan (CSV)" Command="{Binding ExportSyncPreflightCsvCommand}" Classes="btn-ghost" Margin="0,0,10,0"/>
+						<Button Grid.Column="2" Content="Cancel  [Esc]" Command="{Binding CancelSyncPreflightModalCommand}" Classes="btn-secondary" Margin="0,0,10,0"/>
+						<Button Grid.Column="3" Content="Run sync  [Enter]"
+                                Command="{Binding ConfirmAndRunSyncFromPreflightCommand}"
+                                IsEnabled="{Binding CanConfirmSyncPreflight}"
+                                Classes="btn-primary" Padding="20,10"/>
+					</Grid>
+				</Grid>
+			</Border>
+		</Border>
+
 		<!-- MANDATORY OFFLOAD PREFLIGHT MODAL (Board 23 — executes exact hashed OffloadExecutionPlan) -->
 		<Border IsVisible="{Binding IsOffloadPreflightModalOpen}" Background="{DynamicResource ModalScrimBrush}" ZIndex="980">
 			<Border Classes="modal-card" Width="1060" MaxHeight="740" Padding="24"

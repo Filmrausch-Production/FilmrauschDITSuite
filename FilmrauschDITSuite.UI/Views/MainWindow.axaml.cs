@@ -69,6 +69,21 @@ namespace FilmrauschDITSuite.UI.Views
         {
             if (_subscribedVm == null) return;
 
+            if (_subscribedVm.IsSyncPreflightModalOpen)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    _subscribedVm.CancelSyncPreflightModalCommand.Execute(null);
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Enter && _subscribedVm.CanConfirmSyncPreflight)
+                {
+                    _subscribedVm.ConfirmAndRunSyncFromPreflightCommand.Execute(null);
+                    e.Handled = true;
+                }
+                return;
+            }
+
             if (_subscribedVm.IsOffloadPreflightModalOpen)
             {
                 if (e.Key == Key.Escape)
