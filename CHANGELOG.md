@@ -3,6 +3,11 @@
 All notable changes to Filmrausch DIT Suite are documented in this file.
 GitHub Actions automatically publishes the matching version section into the GitHub Release notes, which are shown inside the in-app Update Window before downloading or installing.
 
+## [v1.2.2] - 2026-12-20
+### Fixed
+- **Jobs Dock Progress Bar Layout**: Anchored the bottom Jobs Dock progress bar on the left (`MinWidth="40" HorizontalAlignment="Stretch"`) so it smoothly shrinks and grows as the right-side telemetry text changes instead of shifting left over the state chips.
+- **ETA Stabilization Warm-Up**: Transfers now wait **7.5 seconds** for throughput to stabilize before displaying an ETA value (smoothing continues in the background so the first displayed ETA is accurate and jitter-free).
+
 ## [v1.2.1] - 2026-12-20
 ### Added
 - **Configurable `N`-Still Full-Width PDF Filmstrips**: Daily PDF Reports now render full-width video contact strips with compact clip details underneath, plus a new **Stills** (`1–12`, default `4`) selector on the Reports toolbar (works for both `ffmpeg` and native Blackmagic RAW `.braw` clips). Strip height is capped to the exact 4-still full-width height (`74.1 pt`) so fewer stills never inflate page height.
