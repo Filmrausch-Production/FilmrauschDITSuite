@@ -4529,48 +4529,50 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
 
             var pf = _lastOffloadPreFlightResult;
-            bool hasTargetDuplicatesOrConflicts = pf?.HasTargetDuplicatesOrCollisions == true;
-            bool targetAlreadyHasFiles = OffloadDestinationChecks.Any(d => d.TargetAlreadyExists);
+            int exactDups = pf?.ExactMatchingFilesOnTarget ?? 0;
+            int nameConflicts = pf?.ConflictingFilesOnTarget ?? 0;
+            bool isPartialSelection = OffloadSelectableFiles.Count > 0 &&
+                                      OffloadSelectableFiles.Count(f => f.IsSelected) < OffloadSelectableFiles.Count;
+            bool fullCardAlreadyBackedUp = !isPartialSelection &&
+                (_lastBackupCheckState == CardBackupCheckState.PartiallyBackedUp ||
+                 _lastBackupCheckState == CardBackupCheckState.FullyBackedUp);
 
-            // ZERO-OVERWRITE POLICY: Always run a full destination duplicate/collision check and prompt the user!
-            // Existing clips on destination drives are NEVER overwritten under any circumstance.
-            if (hasTargetDuplicatesOrConflicts ||
-                _lastBackupCheckState == CardBackupCheckState.PartiallyBackedUp ||
-                _lastBackupCheckState == CardBackupCheckState.FullyBackedUp ||
-                targetAlreadyHasFiles)
+            // ZERO-OVERWRITE POLICY: Prompt ONLY when one or more of the selected clips actually duplicate
+            // or collide with existing files on a destination (or when an entire full card was already backed up).
+            // Adding new non-overlapping clips into an existing roll folder proceeds cleanly without false prompts.
+            if (nameConflicts > 0 || exactDups > 0 || fullCardAlreadyBackedUp)
             {
-                int exactDups = pf?.ExactMatchingFilesOnTarget ?? 0;
-                int nameConflicts = pf?.ConflictingFilesOnTarget ?? 0;
+                int selectedCount = pf?.SourceFileCount ?? OffloadSelectableFiles.Count(f => f.IsSelected);
 
                 if (nameConflicts > 0)
                 {
                     string sample = pf != null && pf.SampleConflictNames.Count > 0
                         ? $" (e.g., {string.Join(", ", pf.SampleConflictNames)})"
                         : string.Empty;
-                    BackupPromptTitle = $"DUPLICATE FILENAME COLLISION DETECTED ({nameConflicts} FILE(S))";
+                    BackupPromptTitle = $"DUPLICATE FILENAME COLLISION DETECTED ({nameConflicts} OF {selectedCount} SELECTED)";
                     BackupPromptMessage =
-                        $"Full destination check found {nameConflicts} file(s) with the same filename{sample}" +
-                        (exactDups > 0 ? $" plus {exactDups} identical duplicate file(s)." : ".") +
+                        $"Destination check found {nameConflicts} selected clip(s) with the same filename{sample}" +
+                        (exactDups > 0 ? $" plus {exactDups} identical duplicate clip(s)." : ".") +
                         " Filmrausch NEVER overwrites clips. Choose whether to keep conflicting clips alongside originals with a '_dup1' suffix (skipping verified identical duplicates) or offload into a New Roll (+1):";
                 }
                 else if (exactDups > 0)
                 {
-                    BackupPromptTitle = exactDups >= (pf?.SourceFileCount ?? int.MaxValue)
-                        ? "ALL CLIPS ALREADY EXIST ON DESTINATION"
-                        : $"DUPLICATE CLIPS DETECTED ON DESTINATION ({exactDups} OF {pf?.SourceFileCount ?? exactDups})";
+                    BackupPromptTitle = exactDups >= selectedCount
+                        ? $"ALL {selectedCount} SELECTED CLIP(S) ALREADY EXIST ON DESTINATION"
+                        : $"DUPLICATE CLIPS DETECTED ON DESTINATION ({exactDups} OF {selectedCount} SELECTED)";
                     BackupPromptMessage =
-                        $"Full destination check found {exactDups} matching clip(s) already present on the target drive(s). " +
+                        $"Destination check found {exactDups} of {selectedCount} selected clip(s) already present on the target drive(s). " +
                         "Filmrausch NEVER overwrites existing clips. Choose whether to skip verified identical files & copy only missing clips, or offload into a New Roll (+1):";
                 }
                 else
                 {
                     IsBackupPromptPartial = _lastBackupCheckState != CardBackupCheckState.FullyBackedUp;
                     BackupPromptTitle = IsBackupPromptPartial
-                        ? "EXISTING FILES DETECTED IN TARGET ROLL FOLDER"
+                        ? "CARD PARTIALLY BACKED UP ON DESTINATION DRIVES"
                         : "CARD ALREADY BACKED UP ON DESTINATION DRIVES";
                     BackupPromptMessage = !string.IsNullOrWhiteSpace(OffloadBackupCheckMessage)
                         ? $"{OffloadBackupCheckMessage} (Existing clips are never overwritten.)"
-                        : "The target roll folder already contains files on one or more backup drives. Existing clips will never be overwritten — choose how to proceed:";
+                        : "Existing clips from this card were found on one or more backup drives. Existing clips are never overwritten — choose how to proceed:";
                 }
 
                 IsBackupPromptOpen = true;
