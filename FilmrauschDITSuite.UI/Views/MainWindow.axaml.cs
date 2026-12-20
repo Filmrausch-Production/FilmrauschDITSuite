@@ -41,6 +41,7 @@ namespace FilmrauschDITSuite.UI.Views
             DataContextChanged += OnDataContextChanged;
             Closing += OnMainWindowClosing;
             Closed += OnMainWindowClosed;
+            SizeChanged += (_, e) => _subscribedVm?.ApplyResponsiveWindowWidth(e.NewSize.Width);
 
             // Tunnel DragOver at the Window root so the floating ghost card tracks the cursor
             // smoothly over EVERY control (volume cards, dropzone, empty workspace)

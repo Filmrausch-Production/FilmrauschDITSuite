@@ -254,4 +254,59 @@
     <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
   </Style>
 
+  <!-- Always-Navy Left Navigation Rail Button (Boards 21 & 22) -->
+  <Style Selector="Button.rail-nav">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource RailTxBrush}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="6,9"/>
+    <Setter Property="Margin" Value="8,2"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.rail-nav:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RailHoverBrush}"/>
+    <Setter Property="Foreground" Value="#FFFFFF"/>
+  </Style>
+  <Style Selector="Button.rail-nav.active">
+    <Setter Property="Background" Value="{DynamicResource RailActiveBgBrush}"/>
+    <Setter Property="BorderBrush" Value="#4A3D1D"/>
+    <Setter Property="Foreground" Value="{StaticResource GoldBrush}"/>
+  </Style>
+  <Style Selector="Button.rail-nav.active:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RailActiveBgBrush}"/>
+    <Setter Property="Foreground" Value="{StaticResource GoldBrush}"/>
+  </Style>
+  <Style Selector="Button.rail-nav:disabled">
+    <Setter Property="Opacity" Value="0.38"/>
+  </Style>
+
+  <!-- 3-Way Header Theme Switch Button (Board 21 & 22) -->
+  <Style Selector="Button.theme-seg">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Tx2Brush}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="Width" Value="28"/>
+    <Setter Property="Height" Value="26"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.theme-seg:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Bg1Brush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+  </Style>
+  <Style Selector="Button.theme-seg.active">
+    <Setter Property="Background" Value="{DynamicResource GbgBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource GtxBrush}"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+  </Style>
+
 </Styles>

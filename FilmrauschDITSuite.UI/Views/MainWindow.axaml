@@ -12,20 +12,20 @@
         x:Name="RootWindow"
         Icon="/Assets/filmrausch.ico"
         Title="Filmrausch DIT Suite"
-        Width="1420" Height="860" MinWidth="1120" MinHeight="660"
+        Width="1420" Height="860" MinWidth="1100" MinHeight="700"
         WindowStartupLocation="CenterScreen"
         DragDrop.AllowDrop="True"
-        Background="#0A1118" Foreground="#E8ECEF">
+        Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}">
 
 	<Design.DataContext>
 		<vm:MainWindowViewModel/>
 	</Design.DataContext>
 
 	<Window.Resources>
-		<!-- Reusable Hardware Bay Volume Card Template (with Gaff Tape Stripe, Project Highlight, Role Chip & Context Menu) -->
+		<!-- Final Drive Card Template (Boards 21 & 22: bold drive letter before volume name, fixed top-right status/actions, monospace SN, thin usage bar) -->
 		<DataTemplate x:Key="VolumeCardTemplate" x:DataType="models:VolumeEntity">
-			<Border Background="#0A1118" CornerRadius="6" Margin="0,0,0,10"
-                    BorderBrush="#2D2D2D" BorderThickness="1"
+			<Border Background="{DynamicResource Bg2Brush}" CornerRadius="10" Margin="0,0,0,10"
+                    BorderBrush="{DynamicResource LnBrush}" BorderThickness="1"
                     Cursor="Hand"
                     DragDrop.AllowDrop="True"
                     PointerPressed="VolumeCard_PointerPressed"
@@ -72,90 +72,88 @@
 					</ContextMenu>
 				</Border.ContextMenu>
 
-				<Grid ColumnDefinitions="5, *">
+				<Grid ColumnDefinitions="4, *">
 					<!-- Physical Gaff Tape Accent Stripe -->
-					<Border Grid.Column="0" Background="{Binding EffectiveTapeColor}" CornerRadius="5,0,0,5"/>
+					<Border Grid.Column="0" Background="{Binding EffectiveTapeColor}" CornerRadius="9,0,0,9"/>
 
-					<!-- Card Content -->
-					<StackPanel Grid.Column="1" Spacing="5" Margin="8,9,10,9">
-						<Grid ColumnDefinitions="Auto, Auto, Auto, *, Auto">
-							<TextBlock Grid.Column="0" Text="⋮⋮" FontSize="12" Foreground="#52525B" VerticalAlignment="Center" Margin="0,0,4,0"/>
-							<Button Grid.Column="1" Content="{Binding FolderTreeToggleGlyph}"
+					<!-- Card Content (generous padding, zero separate drive-letter column) -->
+					<StackPanel Grid.Column="1" Spacing="6" Margin="11,10,12,10">
+						<!-- Top Row: Expand arrow + Bold Drive Letter directly before Volume Name + Fixed Top-Right Status/Actions -->
+						<Grid ColumnDefinitions="Auto, *, Auto">
+							<Button Grid.Column="0" Content="{Binding FolderTreeToggleGlyph}"
                                     ToolTip.Tip="Expand / collapse drive folders (drag any folder onto Offload, Sync, Proxy, or Cloud)"
                                     Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleVolumeFolderTreeCommand}"
                                     CommandParameter="{Binding}"
-                                    Width="24" Height="24" Padding="0" Margin="0,0,6,0"
+                                    Width="22" Height="22" Padding="0" Margin="0,0,7,0"
                                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                    Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
-                                    CornerRadius="4" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
-							<TextBlock Grid.Column="2" Text="{Binding LastKnownLetter}" FontSize="15.5" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                    Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1"
+                                    CornerRadius="5" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
 
-							<StackPanel Grid.Column="3" Spacing="1" VerticalAlignment="Center">
-								<TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
-								<TextBlock Text="{Binding HardwareSubtext}" FontSize="10" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
+							<StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+								<StackPanel Orientation="Horizontal" Spacing="5">
+									<TextBlock Text="{Binding LastKnownLetter}" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource MintBrush}" VerticalAlignment="Center"/>
+									<TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" MaxWidth="140"/>
+								</StackPanel>
+								<TextBlock Text="{Binding HardwareSubtext}" Classes="mono" FontSize="10" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis"/>
 							</StackPanel>
 
-							<StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="5,0,0,0">
-								<Border IsVisible="{Binding IsVirtualDrive}" Background="#0C1F33" BorderBrush="#1D4ED8" BorderThickness="1" CornerRadius="4" Padding="4,2" VerticalAlignment="Center">
-									<TextBlock Text="☁" FontSize="10" Foreground="#9EC3E8" ToolTip.Tip="Virtual / Cloud Drive"/>
+							<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top" Margin="6,0,0,0">
+								<Border IsVisible="{Binding IsBusyInTransfer}" Classes="chip-amb" Padding="5,1" VerticalAlignment="Center">
+									<TextBlock Text="🔒" FontSize="9.5" Foreground="{DynamicResource AmbBrush}" ToolTip.Tip="Locked by active transfer"/>
 								</Border>
 
 								<Button Content="✎" ToolTip.Tip="Edit nickname &amp; Gaff Tape color"
                                         Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleEditVolumeLabelCommand}"
                                         CommandParameter="{Binding}"
-                                        Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1"
-                                        CornerRadius="4" Padding="5,2" FontSize="10"/>
-
-								<Border IsVisible="{Binding IsBusyInTransfer}" Background="#291E09" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="4" Padding="5,2" VerticalAlignment="Center">
-									<TextBlock Text="🔒" FontSize="10" Foreground="#FBBF24" ToolTip.Tip="Locked by active transfer"/>
-								</Border>
+                                        Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource Tx2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1"
+                                        CornerRadius="5" Padding="5,2" FontSize="10"/>
 
 								<Button Content="⏏" ToolTip.Tip="Safely remove hardware &amp; take volume offline"
                                         IsVisible="{Binding CanEject}"
                                         Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).EjectVolumeCommand}"
                                         CommandParameter="{Binding}"
-                                        Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
-                                        CornerRadius="4" Padding="6,2" FontSize="10" FontWeight="Bold"/>
+                                        Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1"
+                                        CornerRadius="5" Padding="6,2" FontSize="10" FontWeight="Bold"/>
 							</StackPanel>
 						</Grid>
 
-						<!-- Automatic Project Highlight & Quick Role Chips (Hidden when empty to eliminate dead space!) -->
-						<WrapPanel IsVisible="{Binding HasAnyBadge}" Orientation="Horizontal" Margin="0,1,0,0">
-							<Border IsVisible="{Binding IsUsedInActiveProject}" Background="#211B0D" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,6,2">
-								<TextBlock Text="{Binding ProjectUsageBadge}" FontSize="9" FontWeight="Bold" Foreground="#DFCA9B"/>
+						<!-- Status Badges (Project Target / Role / Cloud) -->
+						<WrapPanel IsVisible="{Binding HasAnyBadge}" Orientation="Horizontal">
+							<Border IsVisible="{Binding IsUsedInActiveProject}" Classes="chip-gold" Padding="7,1" Margin="0,0,6,2">
+								<TextBlock Text="{Binding ProjectUsageBadge}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}"/>
 							</Border>
-							<Border IsVisible="{Binding HasRoleTag}" Background="#101E2E" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,6,2">
-								<TextBlock Text="{Binding RoleTag}" FontSize="9" FontWeight="Bold" Foreground="#93C5FD"/>
+							<Border IsVisible="{Binding HasRoleTag}" Classes="chip-blue" Padding="7,1" Margin="0,0,6,2">
+								<TextBlock Text="{Binding RoleTag}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource BlueBrush}"/>
 							</Border>
 						</WrapPanel>
 
 						<!-- Inline Nickname + 1-Click Gaff Tape Swatches -->
 						<StackPanel IsVisible="{Binding IsEditingLabel}" Spacing="6" Margin="0,2,0,2">
 							<Grid ColumnDefinitions="*, Auto">
-								<TextBox Grid.Column="0" Text="{Binding CustomLabel}" PlaceholderText="Nickname (e.g., Samsung T7 #01)" FontSize="11" Padding="6,4" Background="#05080C" Foreground="White" BorderBrush="#DFCA9B" Margin="0,0,6,0"/>
+								<TextBox Grid.Column="0" Text="{Binding CustomLabel}" PlaceholderText="Nickname (e.g., Samsung T7 #01)" Classes="field" FontSize="11.5" Padding="7,4" Margin="0,0,6,0"/>
 								<Button Grid.Column="1" Content="Save"
                                         Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).SaveVolumeLabelCommand}"
                                         CommandParameter="{Binding}"
-                                        Background="#DFCA9B" Foreground="Black" FontSize="11" FontWeight="Bold" Padding="10,4" CornerRadius="4"/>
+                                        Classes="btn-primary btn-sm"/>
 							</Grid>
 
 							<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-								<TextBlock Text="Tape:" FontSize="10" Foreground="#71717A" VerticalAlignment="Center"/>
-								<Button Width="18" Height="18" CornerRadius="9" Background="#EAB308" Padding="0" Tag="#EAB308" Click="TapeSwatch_Click" ToolTip.Tip="Gold Tape (Master)"/>
-								<Button Width="18" Height="18" CornerRadius="9" Background="#3B82F6" Padding="0" Tag="#3B82F6" Click="TapeSwatch_Click" ToolTip.Tip="Blue Tape (Backup)"/>
-								<Button Width="18" Height="18" CornerRadius="9" Background="#10B981" Padding="0" Tag="#10B981" Click="TapeSwatch_Click" ToolTip.Tip="Green Tape (Shuttle)"/>
-								<Button Width="18" Height="18" CornerRadius="9" Background="#EF4444" Padding="0" Tag="#EF4444" Click="TapeSwatch_Click" ToolTip.Tip="Red Tape (Camera Card)"/>
-								<Button Width="18" Height="18" CornerRadius="9" Background="#A855F7" Padding="0" Tag="#A855F7" Click="TapeSwatch_Click" ToolTip.Tip="Purple Tape (Client)"/>
-								<Button Width="18" Height="18" CornerRadius="9" Background="#F97316" Padding="0" Tag="#F97316" Click="TapeSwatch_Click" ToolTip.Tip="Orange Tape (Editorial)"/>
-								<Button Content="✕" FontSize="9" Padding="5,2" Background="#05080C" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Tag="" Click="TapeSwatch_Click" ToolTip.Tip="Clear Gaff Tape"/>
+								<TextBlock Text="Tape:" FontSize="10" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+								<Button Width="17" Height="17" CornerRadius="9" Background="#EAB308" Padding="0" Tag="#EAB308" Click="TapeSwatch_Click" ToolTip.Tip="Gold Tape (Master)"/>
+								<Button Width="17" Height="17" CornerRadius="9" Background="#3B82F6" Padding="0" Tag="#3B82F6" Click="TapeSwatch_Click" ToolTip.Tip="Blue Tape (Backup)"/>
+								<Button Width="17" Height="17" CornerRadius="9" Background="#10B981" Padding="0" Tag="#10B981" Click="TapeSwatch_Click" ToolTip.Tip="Green Tape (Shuttle)"/>
+								<Button Width="17" Height="17" CornerRadius="9" Background="#EF4444" Padding="0" Tag="#EF4444" Click="TapeSwatch_Click" ToolTip.Tip="Red Tape (Camera Card)"/>
+								<Button Width="17" Height="17" CornerRadius="9" Background="#A855F7" Padding="0" Tag="#A855F7" Click="TapeSwatch_Click" ToolTip.Tip="Purple Tape (Client)"/>
+								<Button Width="17" Height="17" CornerRadius="9" Background="#F97316" Padding="0" Tag="#F97316" Click="TapeSwatch_Click" ToolTip.Tip="Orange Tape (Editorial)"/>
+								<Button Content="✕" FontSize="9" Padding="5,2" Classes="btn-secondary btn-sm" Tag="" Click="TapeSwatch_Click" ToolTip.Tip="Clear Gaff Tape"/>
 							</StackPanel>
 						</StackPanel>
 
-						<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="4" Foreground="#DFCA9B" Background="#05080C" CornerRadius="2"/>
-						<TextBlock Text="{Binding StorageText}" FontSize="10" Foreground="#71717A" HorizontalAlignment="Right"/>
+						<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="4" Foreground="{StaticResource GoldBrush}" Background="{DynamicResource Bg1Brush}" CornerRadius="2"/>
+						<TextBlock Text="{Binding StorageText}" FontSize="10.5" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Right"/>
 
-						<!-- Expandable Lazy-Loaded Subfolder Tree (Click to Expand/Collapse • Drag Any Folder Into Offload, Sync, Proxy, or Cloud!) -->
-						<Border IsVisible="{Binding IsFolderTreeExpanded}" Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="5" Padding="4,4,6,4" Margin="0,4,0,0" MaxHeight="230">
+						<!-- Expandable Lazy-Loaded Subfolder Tree -->
+						<Border IsVisible="{Binding IsFolderTreeExpanded}" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="7" Padding="4,4,6,4" Margin="0,2,0,0" MaxHeight="220">
 							<ScrollViewer HorizontalScrollBarVisibility="Auto">
 								<TreeView ItemsSource="{Binding RootFolders}" Background="Transparent" BorderThickness="0" Padding="0" Margin="-14,0,0,0">
 									<TreeView.Styles>
@@ -193,9 +191,9 @@
 												</Border.ContextMenu>
 												<Grid ColumnDefinitions="20, *">
 													<TextBlock Grid.Column="0" Text="{Binding ExpandGlyph}"
-                                                               Foreground="#DFCA9B" FontSize="14" FontWeight="Bold"
+                                                               Foreground="{DynamicResource GtxBrush}" FontSize="13" FontWeight="Bold"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
-													<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11.5" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="2,0,0,0"/>
+													<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11.5" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="2,0,0,0"/>
 												</Grid>
 											</Border>
 										</TreeDataTemplate>
@@ -279,290 +277,334 @@
 	</Window.Resources>
 
 	<Panel>
-		<Grid RowDefinitions="Auto, Auto, *, Auto">
+		<!-- BOARDS 21 & 22 APP SHELL: [84px Navy Left Nav Rail] | [300px Collapsible Hardware Panel] | [Top Bar + Workspace + 44px Bottom Jobs Dock] -->
+		<Grid ColumnDefinitions="Auto, Auto, *">
 
-			<!-- ROW 0: TIER 1 — DECLUTTERED v1.2 STUDIO HEADER (Board 01 / C5) -->
-			<Border Grid.Row="0" Background="#05080C" Padding="20,10" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1">
-				<Grid ColumnDefinitions="Auto, 16, Auto, *, Auto">
-
-					<!-- Brand Mark (Left) -->
-					<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-						<Viewbox Width="28" Height="28" VerticalAlignment="Center">
-							<Canvas Width="4500" Height="4500">
-								<Path Data="M2992.604,1697.195l0,1557.608c0,27.596 -22.404,50 -50,50l-2220.652,0c-27.596,0 -50,-22.404 -50,-50l0,-1557.608c0,-27.596 22.404,-50 50,-50l2220.652,0c27.596,0 50,22.404 50,50Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
-								<Path Data="M671.952,2254.984l-265.281,0l0,442.029l265.281,0" Stroke="#F6E4B9" StrokeThickness="115" StrokeLineCap="Round" StrokeJoin="Round"/>
-								<Ellipse Canvas.Left="892.967" Canvas.Top="818.391" Width="828.804" Height="828.804" Stroke="#F6E4B9" StrokeThickness="130"/>
-								<Ellipse Canvas.Left="1224.489" Canvas.Top="1149.913" Width="165.76" Height="165.76" Fill="#F6E4B9"/>
-								<Ellipse Canvas.Left="1721.771" Canvas.Top="542.123" Width="1105.072" Height="1105.072" Stroke="#F6E4B9" StrokeThickness="130"/>
-								<Ellipse Canvas.Left="2163.8" Canvas.Top="984.152" Width="221.014" Height="221.014" Fill="#F6E4B9"/>
-								<Path Data="M2992.604,2033.97l773.551,-276.268l0,1436.594l-773.551,-276.268l0,-884.058Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
-								<Path Data="M3987.169,1545.021l0,1806.703c0,4.599 -3.734,8.333 -8.333,8.333l-204.348,0c-4.599,0 -8.333,-3.734 -8.333,-8.333l0,-1806.703c0,-4.599 3.734,-8.333 8.333,-8.333l204.348,0c4.599,0 8.333,3.734 8.333,8.333Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
-								<Path Data="M1058.727,2144.477l552.536,0 M1058.727,2365.492l331.522,0 M1058.727,2918.028l0,165.761 M1252.115,2918.028l0,165.761 M1445.503,2918.028l0,165.761 M1638.89,2918.028l0,165.761" Stroke="#F6E4B9" StrokeThickness="105" StrokeLineCap="Round"/>
-								<Ellipse Canvas.Left="2163.8" Canvas.Top="2254.984" Width="331.522" Height="331.522" Stroke="#F6E4B9" StrokeThickness="105"/>
-							</Canvas>
-						</Viewbox>
-						<TextBlock Text="FILMRAUSCH" FontSize="17" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="2" VerticalAlignment="Center"/>
-						<TextBlock Text="{Binding AppVersionDisplay, StringFormat='DIT SUITE {0}'}" FontSize="11" Foreground="#71717A" VerticalAlignment="Bottom" Margin="0,0,0,4"/>
+			<!-- COLUMN 0: ALWAYS-NAVY LEFT NAVIGATION RAIL (84px normal, 64px compact) -->
+			<Border Grid.Column="0" Background="{DynamicResource RailBrush}" BorderBrush="#1A263A" BorderThickness="0,0,1,0">
+				<Grid RowDefinitions="Auto, *, Auto" Width="{Binding NavRailWidth}">
+					<!-- Top: Official Filmrausch Gold Camera Mark -->
+					<StackPanel Grid.Row="0" Spacing="3" Margin="0,14,0,16" HorizontalAlignment="Center">
+						<Image Source="avares://FilmrauschDITSuite/Assets/filmrausch-icon-gold.png"
+                               Width="46" Height="46" HorizontalAlignment="Center"
+                               ToolTip.Tip="{Binding AppVersionDisplay, StringFormat='Filmrausch DIT Suite {0}'}"/>
+						<TextBlock Text="{Binding AppVersionDisplay}" FontSize="9" Foreground="{DynamicResource RailTxBrush}"
+                                   Opacity="0.65" HorizontalAlignment="Center"/>
 					</StackPanel>
 
-					<!-- Project Strip sits next to logo (Board 01 — same position even with No Project) -->
-					<Border Grid.Column="2" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="10,4" VerticalAlignment="Center">
-						<StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-							<TextBlock Text="PROJECT" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
-
-							<ComboBox ItemsSource="{Binding Projects}" SelectedItem="{Binding ActiveProject}"
-                                      DisplayMemberBinding="{Binding Name}"
-                                      Width="200" FontSize="12" Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A"/>
-
-							<Button Content="+" ToolTip.Tip="Create New Project" Command="{Binding StartNewProjectCommand}"
-                                    Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="12" Padding="8,4" CornerRadius="4"/>
-
-							<Button Content="ⓘ" ToolTip.Tip="Open Project Overview Panel (Cameras, Destinations, Presets, Recent Offloads &amp; Sharing)" Command="{Binding ToggleProjectPanelCommand}"
-                                    IsVisible="{Binding HasRealActiveProject}"
-                                    Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11.5" Padding="8,4" CornerRadius="4"/>
-
-							<Button Content="✎" ToolTip.Tip="Open Project Settings (Metadata, Cameras &amp; Presets, Offload &amp; Naming, Sharing)" Command="{Binding EditActiveProjectCommand}"
-                                    IsVisible="{Binding HasRealActiveProject}"
-                                    Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11" Padding="8,4" CornerRadius="4"/>
-
-							<StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding HasRealActiveProject}">
-								<Border Width="1" Height="18" Background="#2A2A2A" Margin="2,0"/>
-
-								<TextBlock Text="DAY" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
-								<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="2">
-									<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-										<Button Content="−" ToolTip.Tip="Previous Shoot Day" Command="{Binding DecrementShootDayCommand}"
-                                                Background="Transparent" Foreground="#A1A1AA" FontSize="13" FontWeight="Bold" Padding="7,2" CornerRadius="4"/>
-										<TextBlock Text="{Binding ActiveProject.ShootDayNumber, StringFormat='{}{0:D2}'}"
-                                                   FontSize="13" FontWeight="Bold" Foreground="#10B981"
-                                                   VerticalAlignment="Center" Padding="6,0" MinWidth="26" TextAlignment="Center"/>
-										<Button Content="+" ToolTip.Tip="Next Shoot Day" Command="{Binding IncrementShootDayCommand}"
-                                                Background="Transparent" Foreground="#DFCA9B" FontSize="13" FontWeight="Bold" Padding="7,2" CornerRadius="4"/>
-									</StackPanel>
-								</Border>
-
-								<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="8,4" VerticalAlignment="Center">
-									<TextBlock Text="{Binding ActiveProject.ActiveShootDayDateDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#9EC3E8"/>
-								</Border>
-
-								<Border Background="#05080C" BorderBrush="{Binding HeaderTargetsStatusColor}" BorderThickness="1" CornerRadius="10" Padding="9,3" VerticalAlignment="Center">
-									<TextBlock Text="{Binding HeaderTargetsStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding HeaderTargetsStatusColor}"/>
-								</Border>
-
-								<Button Content="{Binding ShareSyncHeaderBadgeText}" Command="{Binding OpenImportShareModalCommand}"
-                                        ToolTip.Tip="Project Sharing &amp; Live Delta Sync (Import or inspect share link)"
-                                        Background="#05080C" Foreground="{Binding ShareSyncHeaderBadgeColor}" BorderBrush="#2A2A2A" BorderThickness="1"
-                                        FontSize="11" FontWeight="SemiBold" Padding="9,4" CornerRadius="6"/>
+					<!-- Primary Navigation Items -->
+					<StackPanel Grid.Row="1" Spacing="4" VerticalAlignment="Top">
+						<Button Classes="rail-nav" Classes.active="{Binding IsOffloadViewVisible}"
+                                Command="{Binding NavigateToCommand}" CommandParameter="Offload"
+                                IsEnabled="{Binding HasRealActiveProject}"
+                                ToolTip.Tip="Offload Media (requires an active project)">
+							<StackPanel Spacing="3" HorizontalAlignment="Center">
+								<TextBlock Text="⬇" FontSize="17" HorizontalAlignment="Center"/>
+								<TextBlock Text="Offload" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" IsVisible="{Binding !IsNavRailCompact}"/>
 							</StackPanel>
-						</StackPanel>
-					</Border>
+						</Button>
 
-					<!-- Right Side: Icon Buttons Only (Board 01 / C5) -->
-					<StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-						<Button Content="💬" ToolTip.Tip="Send Anonymous Feedback"
-                                Command="{Binding OpenFeedbackOverlayCommand}"
-                                Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
-                                CornerRadius="6" Width="34" Height="32" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="14"/>
+						<Button Classes="rail-nav" Classes.active="{Binding IsProfilesViewVisible}"
+                                Command="{Binding NavigateToCommand}" CommandParameter="Profiles"
+                                ToolTip.Tip="Sync Profiles">
+							<StackPanel Spacing="3" HorizontalAlignment="Center">
+								<TextBlock Text="⇄" FontSize="17" HorizontalAlignment="Center"/>
+								<TextBlock Text="Sync" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" IsVisible="{Binding !IsNavRailCompact}"/>
+							</StackPanel>
+						</Button>
 
-						<Button Content="⚙" ToolTip.Tip="Global Settings"
-                                Command="{Binding OpenSettingsCommand}"
-                                Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1"
-                                CornerRadius="6" Width="34" Height="32" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="15"/>
+						<Button Classes="rail-nav" Classes.active="{Binding IsProxyViewVisible}"
+                                Command="{Binding NavigateToCommand}" CommandParameter="Proxy"
+                                ToolTip.Tip="Proxy Generator">
+							<StackPanel Spacing="3" HorizontalAlignment="Center">
+								<TextBlock Text="🎞" FontSize="16" HorizontalAlignment="Center"/>
+								<TextBlock Text="Proxy" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" IsVisible="{Binding !IsNavRailCompact}"/>
+							</StackPanel>
+						</Button>
+
+						<Button Classes="rail-nav" Classes.active="{Binding IsCloudViewVisible}"
+                                Command="{Binding NavigateToCommand}" CommandParameter="Cloud"
+                                ToolTip.Tip="Cloud Delivery">
+							<StackPanel Spacing="3" HorizontalAlignment="Center">
+								<TextBlock Text="☁" FontSize="17" HorizontalAlignment="Center"/>
+								<TextBlock Text="Delivery" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" IsVisible="{Binding !IsNavRailCompact}"/>
+							</StackPanel>
+						</Button>
+
+						<Button Classes="rail-nav" Classes.active="{Binding IsReportsViewVisible}"
+                                Command="{Binding NavigateToCommand}" CommandParameter="Reports"
+                                ToolTip.Tip="Reports &amp; History">
+							<StackPanel Spacing="3" HorizontalAlignment="Center">
+								<TextBlock Text="▤" FontSize="16" HorizontalAlignment="Center"/>
+								<TextBlock Text="Reports" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" IsVisible="{Binding !IsNavRailCompact}"/>
+							</StackPanel>
+						</Button>
+					</StackPanel>
+
+					<!-- Bottom Utility Items: Settings & Feedback -->
+					<StackPanel Grid.Row="2" Spacing="4" Margin="0,0,0,12">
+						<Border Height="1" Background="#1F2E46" Margin="14,4,14,6"/>
+						<Button Classes="rail-nav" Command="{Binding OpenSettingsCommand}" ToolTip.Tip="Settings (Appearance, General, Verification, Updates)">
+							<StackPanel Spacing="2" HorizontalAlignment="Center">
+								<TextBlock Text="⚙" FontSize="16" HorizontalAlignment="Center"/>
+								<TextBlock Text="Settings" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" IsVisible="{Binding !IsNavRailCompact}"/>
+							</StackPanel>
+						</Button>
+						<Button Classes="rail-nav" Command="{Binding OpenFeedbackOverlayCommand}" ToolTip.Tip="Send Anonymous Feedback">
+							<StackPanel Spacing="2" HorizontalAlignment="Center">
+								<TextBlock Text="💬" FontSize="15" HorizontalAlignment="Center"/>
+								<TextBlock Text="Feedback" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" IsVisible="{Binding !IsNavRailCompact}"/>
+							</StackPanel>
+						</Button>
 					</StackPanel>
 				</Grid>
 			</Border>
 
-			<!-- ROW 1: TOP SYSTEM ACTION BANNERS (SHOOT-DAY ROLLOVER & ABORTED SYNC UNDO PROMPT) -->
-			<StackPanel Grid.Row="1">
-				<Border IsVisible="{Binding HasShootDayRolloverNotice}"
-                        Background="#0B2219" BorderBrush="#10B981" BorderThickness="0,0,0,1" Padding="20,8">
-					<Grid ColumnDefinitions="*, Auto, Auto">
-						<TextBlock Grid.Column="0" Text="{Binding ShootDayRolloverNotice}" Foreground="#6EE7B7" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
-						<Button Grid.Column="1" Content="Undo (-1 Day)" Command="{Binding UndoShootDayRolloverCommand}"
-                                Background="#05080C" Foreground="#DFCA9B" BorderBrush="#DFCA9B" BorderThickness="1"
-                                Padding="10,4" FontSize="11" CornerRadius="4" Margin="12,0,8,0"/>
-						<Button Grid.Column="2" Content="✕ Dismiss" Command="{Binding DismissShootDayRolloverCommand}"
-                                Background="Transparent" Foreground="#A1A1AA" Padding="8,4" FontSize="11"/>
+			<!-- COLUMN 1: COLLAPSIBLE HARDWARE PANEL (300px expanded <-> 64px icon strip) -->
+			<Panel Grid.Column="1">
+				<!-- Collapsed 64px Hardware Icon Strip -->
+				<Border IsVisible="{Binding IsHardwarePanelCollapsed}" Width="64" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,0,1,0" Padding="8,14">
+					<Grid RowDefinitions="Auto, *, Auto">
+						<Button Grid.Row="0" Content="»" ToolTip.Tip="Expand Hardware panel"
+                                Command="{Binding ToggleHardwarePanelCommand}"
+                                Classes="btn-secondary btn-sm" Width="38" Height="32" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+
+						<ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+							<StackPanel Spacing="6" HorizontalAlignment="Center">
+								<ItemsControl ItemsSource="{Binding ProjectVolumes}">
+									<ItemsControl.ItemTemplate>
+										<DataTemplate x:DataType="models:VolumeEntity">
+											<Button Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleHardwarePanelCommand}"
+                                                    ToolTip.Tip="{Binding DisplayName}"
+                                                    Width="44" Height="36" Margin="0,0,0,6" Padding="0"
+                                                    Background="{DynamicResource GbgBrush}" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1" CornerRadius="8">
+												<TextBlock Text="{Binding LastKnownLetter}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" HorizontalAlignment="Center"/>
+											</Button>
+										</DataTemplate>
+									</ItemsControl.ItemTemplate>
+								</ItemsControl>
+								<ItemsControl ItemsSource="{Binding PrimaryVolumes}">
+									<ItemsControl.ItemTemplate>
+										<DataTemplate x:DataType="models:VolumeEntity">
+											<Button Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleHardwarePanelCommand}"
+                                                    ToolTip.Tip="{Binding DisplayName}"
+                                                    Width="44" Height="36" Margin="0,0,0,6" Padding="0"
+                                                    Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8">
+												<TextBlock Text="{Binding LastKnownLetter}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" HorizontalAlignment="Center"/>
+											</Button>
+										</DataTemplate>
+									</ItemsControl.ItemTemplate>
+								</ItemsControl>
+							</StackPanel>
+						</ScrollViewer>
+
+						<Button Grid.Row="2" Content="↻" ToolTip.Tip="Rescan drives"
+                                Command="{Binding RefreshWorkspaceCommand}"
+                                Classes="btn-ghost btn-sm" Width="38" Height="32" HorizontalAlignment="Center"/>
 					</Grid>
 				</Border>
 
-				<Border IsVisible="{Binding HasAbortedSyncUndoPrompt}"
-                        Background="#291E09" BorderBrush="#F59E0B" BorderThickness="0,0,0,1" Padding="20,10">
-					<Grid ColumnDefinitions="*, Auto, Auto">
-						<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-							<TextBlock Text="{Binding AbortedSyncPromptTitle}" Foreground="#FBBF24" FontSize="12" FontWeight="Bold"/>
-							<TextBlock Text="{Binding AbortedSyncPromptDetails}" Foreground="#E8ECEF" FontSize="11" TextWrapping="Wrap"/>
-						</StackPanel>
-						<Button Grid.Column="1" Content="↺ Undo Sync (Restore Deleted &amp; Revert)"
-                                Command="{Binding UndoAbortedSyncCommand}"
-                                IsEnabled="{Binding !IsUndoingAbortedSync}"
-                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
-                                Padding="14,6" FontSize="11" CornerRadius="5" Margin="14,0,8,0" VerticalAlignment="Center"/>
-						<Button Grid.Column="2" Content="Keep Partial Changes"
-                                Command="{Binding KeepAbortedSyncChangesCommand}"
-                                IsEnabled="{Binding !IsUndoingAbortedSync}"
-                                Background="#05080C" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1"
-                                Padding="12,6" FontSize="11" CornerRadius="5" VerticalAlignment="Center"/>
-					</Grid>
-				</Border>
-			</StackPanel>
+				<!-- Expanded 300px Hardware Panel -->
+				<Border IsVisible="{Binding !IsHardwarePanelCollapsed}" Width="300" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,0,1,0">
+					<Grid RowDefinitions="Auto, *, Auto">
+						<!-- Hardware Panel Header -->
+						<Border Grid.Row="0" Padding="14,14,12,12" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,0,0,1">
+							<Grid ColumnDefinitions="Auto, Auto, *, Auto, Auto">
+								<TextBlock Grid.Column="0" Text="Hardware" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center"/>
+								<Border Grid.Column="1" Classes="chip-mint" Margin="8,0,0,0" Padding="7,2" VerticalAlignment="Center">
+									<TextBlock Text="● Live" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}"/>
+								</Border>
+								<Button Grid.Column="3" Content="↻" ToolTip.Tip="Fallback manual rescan (updates automatically on plug/unplug)"
+                                        Command="{Binding RefreshWorkspaceCommand}"
+                                        Classes="btn-ghost btn-sm" Width="28" Height="26" Padding="0" Margin="0,0,4,0"/>
+								<Button Grid.Column="4" Content="«" ToolTip.Tip="Collapse Hardware panel"
+                                        Command="{Binding ToggleHardwarePanelCommand}"
+                                        Classes="btn-ghost btn-sm" Width="28" Height="26" Padding="0"/>
+							</Grid>
+						</Border>
 
-			<!-- ROW 2: MAIN WORKSPACE (HARDWARE BAY | CENTER CONTENT | COLLAPSIBLE JOBS PANEL) -->
-			<Grid Grid.Row="2" ColumnDefinitions="320, *, Auto">
-
-				<!-- LEFT SIDEBAR: DRAGGABLE & SORTABLE HARDWARE BAY -->
-				<Border Grid.Column="0" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="0,0,1,0" Padding="15">
-					<Grid RowDefinitions="Auto, Auto, *">
-						<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,4">
-							<TextBlock Grid.Column="0" Text="{Binding HardwareStatus}" FontSize="12" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1" VerticalAlignment="Center"/>
-							<Button Grid.Column="1" Content="↻" ToolTip.Tip="Fallback manual rescan (Hardware Bay updates automatically on plug/unplug)"
-                                    Command="{Binding RefreshWorkspaceCommand}"
-                                    Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1"
-                                    CornerRadius="5" Width="26" Height="24" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="12"/>
-						</Grid>
-						<TextBlock Grid.Row="1" Text="Updates automatically on plug / unplug • Right-click for menu" FontSize="10" Foreground="#71717A" Margin="0,0,0,12"/>
-
-						<ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+						<!-- Scrollable Grouped Drives -->
+						<ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Padding="12,12,12,10">
 							<StackPanel Spacing="6">
-								<!-- SMART GROUP 1: DRIVES USED IN ACTIVE PROJECT -->
+								<!-- Group 1: Active Project Drives / Backup Targets -->
 								<StackPanel IsVisible="{Binding HasProjectVolumes}" Spacing="6" Margin="0,0,0,8">
-									<TextBlock Text="★ ACTIVE PROJECT DRIVES" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2" Margin="2,0,0,2"/>
+									<TextBlock Text="ACTIVE PROJECT DRIVES" Classes="section-label" Margin="2,0,0,2"/>
 									<ItemsControl ItemsSource="{Binding ProjectVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
 								</StackPanel>
 
-								<!-- SMART GROUP 2: OTHER MOUNTED DRIVES (Primary physical drives) -->
+								<!-- Group 2: Other Physical Drives / Camera Cards -->
 								<StackPanel Spacing="6">
-									<TextBlock Text="{Binding OtherVolumesHeader}" FontSize="10" FontWeight="Bold" Foreground="#71717A" LetterSpacing="1.2" Margin="2,0,0,2"/>
+									<TextBlock Text="{Binding OtherVolumesHeader}" Classes="section-label" Margin="2,0,0,2"/>
 									<ItemsControl ItemsSource="{Binding PrimaryVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
 								</StackPanel>
 
-								<!-- COLLAPSED BY DEFAULT: CLOUD DRIVES (Board 01 / C5) -->
-								<Border IsVisible="{Binding HasCloudVolumes}" Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,4,0,0">
+								<!-- Collapsed by default: Cloud Drives -->
+								<Border IsVisible="{Binding HasCloudVolumes}" Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,4,0,0">
 									<StackPanel Spacing="6">
 										<Button Command="{Binding ToggleCloudDrivesExpandedCommand}" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="2,2">
-											<TextBlock Text="{Binding CloudDrivesHeader}" FontSize="11" FontWeight="SemiBold" Foreground="#93C5FD"/>
+											<TextBlock Text="{Binding CloudDrivesHeader}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource BlueBrush}"/>
 										</Button>
 										<ItemsControl IsVisible="{Binding IsCloudDrivesExpanded}" ItemsSource="{Binding CloudVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
 									</StackPanel>
 								</Border>
 
-								<!-- COLLAPSED BY DEFAULT: SYSTEM DRIVE C: (Board 01 / C5) -->
-								<Border IsVisible="{Binding HasSystemVolumes}" Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,2,0,0">
+								<!-- Collapsed by default: System Drive C: -->
+								<Border IsVisible="{Binding HasSystemVolumes}" Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,2,0,0">
 									<StackPanel Spacing="6">
 										<Button Command="{Binding ToggleSystemDriveExpandedCommand}" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="2,2">
-											<TextBlock Text="▸ System drive C: (hidden by default)" FontSize="11" Foreground="#71717A"/>
+											<TextBlock Text="▸ System drive C: (hidden)" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
 										</Button>
 										<ItemsControl IsVisible="{Binding IsSystemDriveExpanded}" ItemsSource="{Binding SystemVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
 									</StackPanel>
 								</Border>
-
-								<!-- CLOUD ACCESS (CONNECTED OAUTH ACCOUNTS & DELIVERY TARGETS) -->
-								<Border Height="1" Background="#2A2A2A" Margin="0,10,0,6"/>
-								<StackPanel Spacing="6">
-									<Grid ColumnDefinitions="*, Auto" Margin="2,0,0,2">
-										<TextBlock Grid.Column="0" Text="CLOUD ACCESS" FontSize="10" FontWeight="Bold" Foreground="#38BDF8" LetterSpacing="1.2" VerticalAlignment="Center"/>
-										<Button Grid.Column="1" Content="+ Connect" Command="{Binding OpenCloudDeliveryNewTargetCommand}"
-                                                Background="Transparent" Foreground="#9EC3E8" FontSize="10" FontWeight="SemiBold" Padding="6,1"/>
-									</Grid>
-
-									<ItemsControl ItemsSource="{Binding ConnectedRcloneRemotes}">
-										<ItemsControl.ItemTemplate>
-											<DataTemplate>
-												<Border Background="#0A1118" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="6" Margin="0,0,0,6">
-													<Grid ColumnDefinitions="4, *, Auto">
-														<Border Grid.Column="0" Background="#38BDF8" CornerRadius="5,0,0,5"/>
-														<Button Grid.Column="1"
-                                                                Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).NavigateToCommand}"
-                                                                CommandParameter="Cloud"
-                                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                                                Background="Transparent" BorderThickness="0" Padding="10,7,4,7" Cursor="Hand">
-															<Grid ColumnDefinitions="Auto, *">
-																<TextBlock Grid.Column="0" Text="●" Foreground="#10B981" FontSize="10" VerticalAlignment="Center" Margin="0,0,8,0"/>
-																<StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-																	<TextBlock Text="{Binding}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
-																	<TextBlock Text="OAuth Connected • Direct Cloud" FontSize="9.5" Foreground="#71717A"/>
-																</StackPanel>
-															</Grid>
-														</Button>
-														<Button Grid.Column="2" Content="✕"
-                                                                ToolTip.Tip="Sign out &amp; remove this connected cloud account"
-                                                                Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).DisconnectRcloneAccountCommand}"
-                                                                CommandParameter="{Binding}"
-                                                                Background="Transparent" Foreground="#EF4444" BorderThickness="0"
-                                                                FontSize="11" Padding="8,4" Margin="0,0,4,0" VerticalAlignment="Center"/>
-													</Grid>
-												</Border>
-											</DataTemplate>
-										</ItemsControl.ItemTemplate>
-									</ItemsControl>
-
-									<ItemsControl ItemsSource="{Binding CloudTargets}">
-										<ItemsControl.ItemTemplate>
-											<DataTemplate x:DataType="models:CloudDeliveryTarget">
-												<Button Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).NavigateToCommand}"
-                                                        CommandParameter="Cloud"
-                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                                        Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="0" Margin="0,0,0,6" Cursor="Hand">
-													<Grid ColumnDefinitions="4, *">
-														<Border Grid.Column="0" Background="#DFCA9B" CornerRadius="5,0,0,5"/>
-														<StackPanel Grid.Column="1" Spacing="2" Margin="10,7">
-															<Grid ColumnDefinitions="*, Auto">
-																<TextBlock Grid.Column="0" Text="{Binding DisplayNameWithScope}" FontSize="11.5" FontWeight="SemiBold" Foreground="#DFCA9B" TextTrimming="CharacterEllipsis"/>
-																<TextBlock Grid.Column="1" Text="{Binding ProviderBadge}" FontSize="9" FontWeight="Bold" Foreground="#9EC3E8" Margin="6,0,0,0"/>
-															</Grid>
-															<TextBlock Text="{Binding EndpointSummary}" FontSize="9.5" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
-														</StackPanel>
-													</Grid>
-												</Button>
-											</DataTemplate>
-										</ItemsControl.ItemTemplate>
-									</ItemsControl>
-								</StackPanel>
 							</StackPanel>
 						</ScrollViewer>
+
+						<!-- Compact 1-Line Cloud Connection Footer (Boards 21 & 22) -->
+						<Border Grid.Row="2" Padding="12,9" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource Bg2Brush}">
+							<Grid ColumnDefinitions="*, Auto">
+								<Button Grid.Column="0" Command="{Binding NavigateToCommand}" CommandParameter="Cloud"
+                                        Background="Transparent" BorderThickness="0" Padding="2,2" HorizontalAlignment="Left" Cursor="Hand">
+									<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+										<TextBlock Text="☁" FontSize="12" Foreground="{DynamicResource BlueBrush}" VerticalAlignment="Center"/>
+										<TextBlock Text="{Binding CloudFooterSummary}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis"/>
+									</StackPanel>
+								</Button>
+								<Button Grid.Column="1" Content="+ Connect" Command="{Binding OpenCloudDeliveryNewTargetCommand}"
+                                        Classes="btn-ghost btn-sm" Padding="7,3" FontSize="11"/>
+							</Grid>
+						</Border>
+					</Grid>
+				</Border>
+			</Panel>
+
+			<!-- COLUMN 2: MAIN WORKSPACE (64px Top Bar | Notice Strip | Active Page | 44px Bottom Jobs Dock + Drawer) -->
+			<Grid Grid.Column="2" RowDefinitions="64, Auto, *, Auto">
+
+				<!-- ROW 0: 64px TOP BAR (Boards 21 & 22) -->
+				<Border Grid.Row="0" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,0,0,1" Padding="20,0">
+					<Grid ColumnDefinitions="Auto, *, Auto">
+
+						<!-- Left: Project Switcher + Day Stepper + Date + Sync & Targets Chips -->
+						<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+							<ComboBox ItemsSource="{Binding Projects}" SelectedItem="{Binding ActiveProject}"
+                                      DisplayMemberBinding="{Binding Name}"
+                                      Width="195" Classes="field" FontWeight="SemiBold"/>
+
+							<Button Content="+" ToolTip.Tip="Create New Project" Command="{Binding StartNewProjectCommand}"
+                                    Classes="btn-primary btn-sm" Width="30" Height="30" Padding="0"/>
+
+							<Button Content="ⓘ" ToolTip.Tip="Open Project Overview Panel" Command="{Binding ToggleProjectPanelCommand}"
+                                    IsVisible="{Binding HasRealActiveProject}"
+                                    Classes="btn-secondary btn-sm" Width="30" Height="30" Padding="0"/>
+
+							<StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding HasRealActiveProject}">
+								<Border Width="1" Height="20" Background="{DynamicResource LnBrush}" Margin="2,0"/>
+
+								<!-- Day Stepper -->
+								<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="2">
+									<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+										<Button Content="−" ToolTip.Tip="Previous Shoot Day" Command="{Binding DecrementShootDayCommand}"
+                                                Classes="btn-ghost btn-sm" Width="26" Height="26" Padding="0"/>
+										<TextBlock Text="{Binding ActiveProject.ShootDayNumber, StringFormat='Day {0}'}"
+                                                   FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}"
+                                                   VerticalAlignment="Center" Padding="6,0"/>
+										<Button Content="+" ToolTip.Tip="Next Shoot Day" Command="{Binding IncrementShootDayCommand}"
+                                                Classes="btn-ghost btn-sm" Width="26" Height="26" Padding="0"/>
+									</StackPanel>
+								</Border>
+
+								<!-- Shoot Day Date -->
+								<TextBlock Text="{Binding ActiveProject.ActiveShootDayDateDisplay}"
+                                           FontSize="12" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+
+								<!-- Live Sync Status Chip -->
+								<Button Content="{Binding ShareSyncHeaderBadgeText}" Command="{Binding OpenImportShareModalCommand}"
+                                        ToolTip.Tip="Project Sharing &amp; Live Delta Sync"
+                                        Background="{DynamicResource Bg2Brush}" Foreground="{Binding ShareSyncHeaderBadgeColor}"
+                                        BorderBrush="{DynamicResource LnBrush}" BorderThickness="1"
+                                        FontSize="11" FontWeight="SemiBold" Padding="9,4" CornerRadius="999"/>
+
+								<!-- Targets Online Chip -->
+								<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{Binding HeaderTargetsStatusColor}" BorderThickness="1" CornerRadius="999" Padding="9,4" VerticalAlignment="Center">
+									<TextBlock Text="{Binding HeaderTargetsStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding HeaderTargetsStatusColor}"/>
+								</Border>
+							</StackPanel>
+						</StackPanel>
+
+						<!-- Right: 3-Way Theme Switch (☀ | ◐ | ☾) + Project Settings -->
+						<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+							<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="2"
+                                    ToolTip.Tip="{Binding HeaderThemeTooltip}">
+								<StackPanel Orientation="Horizontal" Spacing="2">
+									<Button Content="☀" ToolTip.Tip="Light theme"
+                                            Classes="theme-seg" Classes.active="{Binding IsHeaderThemeLightActive}"
+                                            Command="{Binding QuickSwitchThemeCommand}" CommandParameter="light"/>
+									<Button Content="◐" ToolTip.Tip="Automatic theme (By sun / Windows)"
+                                            Classes="theme-seg" Classes.active="{Binding IsHeaderThemeAutoActive}"
+                                            Command="{Binding QuickSwitchThemeCommand}" CommandParameter="auto"/>
+									<Button Content="☾" ToolTip.Tip="Dark theme"
+                                            Classes="theme-seg" Classes.active="{Binding IsHeaderThemeDarkActive}"
+                                            Command="{Binding QuickSwitchThemeCommand}" CommandParameter="dark"/>
+								</StackPanel>
+							</Border>
+
+							<Button Content="Project settings" Command="{Binding EditActiveProjectCommand}"
+                                    IsVisible="{Binding HasRealActiveProject}"
+                                    Classes="btn-secondary btn-sm" Padding="12,6"/>
+						</StackPanel>
 					</Grid>
 				</Border>
 
-				<!-- RIGHT PANEL: TIER 2 WORKSPACE TAB STRIP + 4 WORKSPACE PAGES -->
-				<Grid Grid.Column="1" RowDefinitions="Auto, *">
-
-					<!-- TIER 2: CLEAN WORKSPACE TAB BAR -->
-					<Border Grid.Row="0" Background="#070C12" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1" Padding="26,6,26,0">
-						<StackPanel Orientation="Horizontal" Spacing="20">
-							<StackPanel ToolTip.Tip="Select or create a Project at the top to use Offload Media">
-								<Button Content="Offload Media" Command="{Binding NavigateToCommand}" CommandParameter="Offload"
-                                        IsEnabled="{Binding HasRealActiveProject}"
-                                        Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="6,10"/>
-								<Border Height="3" Background="#DFCA9B" CornerRadius="2,2,0,0" IsVisible="{Binding IsOffloadViewVisible}"/>
-							</StackPanel>
-
-							<StackPanel>
-								<Button Content="Sync Profiles" Command="{Binding NavigateToCommand}" CommandParameter="Profiles"
-                                        Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="6,10"/>
-								<Border Height="3" Background="#DFCA9B" CornerRadius="2,2,0,0" IsVisible="{Binding IsProfilesViewVisible}"/>
-							</StackPanel>
-
-							<StackPanel>
-								<Button Content="Proxy Generator" Command="{Binding NavigateToCommand}" CommandParameter="Proxy"
-                                        Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="6,10"/>
-								<Border Height="3" Background="#DFCA9B" CornerRadius="2,2,0,0" IsVisible="{Binding IsProxyViewVisible}"/>
-							</StackPanel>
-
-							<StackPanel>
-								<Button Content="Cloud Delivery" Command="{Binding NavigateToCommand}" CommandParameter="Cloud"
-                                        Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="6,10"/>
-								<Border Height="3" Background="#DFCA9B" CornerRadius="2,2,0,0" IsVisible="{Binding IsCloudViewVisible}"/>
-							</StackPanel>
-
-							<StackPanel>
-								<Button Content="Reports &amp; History" Command="{Binding NavigateToCommand}" CommandParameter="Reports"
-                                        Background="Transparent" Foreground="#E8ECEF" FontSize="13" FontWeight="SemiBold" Padding="6,10"/>
-								<Border Height="3" Background="#DFCA9B" CornerRadius="2,2,0,0" IsVisible="{Binding IsReportsViewVisible}"/>
-							</StackPanel>
-						</StackPanel>
+				<!-- ROW 1: DISMISSIBLE NOTICE STRIP (Shoot-Day Rollover, Aborted Sync Undo, Auto-Update) -->
+				<StackPanel Grid.Row="1">
+					<Border IsVisible="{Binding HasShootDayRolloverNotice}"
+                            Background="{DynamicResource MbgBrush}" BorderBrush="{DynamicResource MintBrush}" BorderThickness="0,0,0,1" Padding="20,8">
+						<Grid ColumnDefinitions="*, Auto, Auto">
+							<TextBlock Grid.Column="0" Text="{Binding ShootDayRolloverNotice}" Foreground="{DynamicResource MintBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+							<Button Grid.Column="1" Content="Undo" Command="{Binding UndoShootDayRolloverCommand}"
+                                    Classes="btn-secondary btn-sm" Margin="12,0,6,0"/>
+							<Button Grid.Column="2" Content="Dismiss" Command="{Binding DismissShootDayRolloverCommand}"
+                                    Classes="btn-ghost btn-sm"/>
+						</Grid>
 					</Border>
 
-					<Panel Grid.Row="1" Margin="26,22,26,22">
+					<Border IsVisible="{Binding HasAbortedSyncUndoPrompt}"
+                            Background="{DynamicResource AbgBrush}" BorderBrush="{DynamicResource AmbBrush}" BorderThickness="0,0,0,1" Padding="20,10">
+						<Grid ColumnDefinitions="*, Auto, Auto">
+							<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+								<TextBlock Text="{Binding AbortedSyncPromptTitle}" Foreground="{DynamicResource AmbBrush}" FontSize="12" FontWeight="Bold"/>
+								<TextBlock Text="{Binding AbortedSyncPromptDetails}" Foreground="{DynamicResource TxBrush}" FontSize="11.5" TextWrapping="Wrap"/>
+							</StackPanel>
+							<Button Grid.Column="1" Content="↺ Undo Sync"
+                                    Command="{Binding UndoAbortedSyncCommand}"
+                                    IsEnabled="{Binding !IsUndoingAbortedSync}"
+                                    Classes="btn-primary btn-sm" Margin="14,0,8,0" VerticalAlignment="Center"/>
+							<Button Grid.Column="2" Content="Keep Partial Changes"
+                                    Command="{Binding KeepAbortedSyncChangesCommand}"
+                                    IsEnabled="{Binding !IsUndoingAbortedSync}"
+                                    Classes="btn-secondary btn-sm" VerticalAlignment="Center"/>
+						</Grid>
+					</Border>
+
+					<Border IsVisible="{Binding ShowUpdateBottomBar}"
+                            Background="{DynamicResource GbgBrush}" BorderBrush="{StaticResource GoldBrush}" BorderThickness="0,0,0,1" Padding="20,7">
+						<Grid ColumnDefinitions="*, Auto, Auto">
+							<TextBlock Grid.Column="0" Text="{Binding AppUpdateReadyLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}" VerticalAlignment="Center"/>
+							<Button Grid.Column="1" Content="Review Changelog"
+                                    Command="{Binding OpenUpdateChangelogOverlayCommand}"
+                                    Classes="btn-secondary btn-sm" Margin="0,0,8,0"/>
+							<Button Grid.Column="2" Content="Restart &amp; Install"
+                                    IsVisible="{Binding IsAppUpdateReady}"
+                                    Command="{Binding RestartAndInstallUpdateCommand}"
+                                    IsEnabled="{Binding CanInstallUpdateNow}"
+                                    Classes="btn-primary btn-sm"/>
+						</Grid>
+					</Border>
+				</StackPanel>
+
+				<!-- ROW 2: WORKSPACE PAGES (Navigation lives in Left Rail — zero duplicate horizontal tab bar!) -->
+				<Panel Grid.Row="2" Margin="24,20,24,18">
 
 					<!-- PAGE 1: OFFLOAD MEDIA (PINNED TOP + FULL-FILL CAMERA DROP + PINNED BOTTOM TARGETS CARD) -->
 					<Grid IsVisible="{Binding IsOffloadViewVisible}" RowDefinitions="Auto, Auto, Auto, *, Auto">
@@ -1726,66 +1768,54 @@
 						</Grid>
 					</Grid>
 					</Panel>
-				</Grid>
 
-				<!-- RIGHT SIDEBAR: COLLAPSIBLE JOBS PANEL (Boards 01 & 02 / Spec C4) -->
-				<Panel Grid.Column="2">
-					<!-- Collapsed slim expand strip -->
-					<Border IsVisible="{Binding !IsJobsPanelOpen}" Width="30" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1,0,0,0">
-						<Button Content="‹" ToolTip.Tip="Expand Jobs Panel (Running, Queued &amp; Done transfers)"
-                                Command="{Binding ToggleJobsPanelCommand}"
-                                Background="Transparent" Foreground="#DFCA9B" FontSize="16" FontWeight="Bold"
-                                VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0" Padding="6,4"/>
-					</Border>
-
-					<!-- Expanded Jobs Panel -->
-					<Border IsVisible="{Binding IsJobsPanelOpen}" Width="280" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1,0,0,0" Padding="14">
-						<Grid RowDefinitions="Auto, Auto, *, Auto">
-							<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,8">
-								<StackPanel Grid.Column="0" Spacing="2">
-									<TextBlock Text="JOBS" FontSize="12" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="1.2"/>
-									<TextBlock Text="Frozen snapshots • concurrent execution" FontSize="10" Foreground="#71717A"/>
-								</StackPanel>
-								<Button Grid.Column="1" Content="›" ToolTip.Tip="Collapse Jobs Panel"
-                                        Command="{Binding ToggleJobsPanelCommand}"
-                                        Background="Transparent" Foreground="#A1A1AA" FontSize="16" FontWeight="Bold" Padding="6,0" VerticalAlignment="Top"/>
+				<!-- ROW 3: 44px BOTTOM JOBS DOCK + EXPANDABLE BOTTOM JOBS DRAWER (Boards 21 & 22) -->
+				<StackPanel Grid.Row="3">
+					<!-- Expandable Bottom Jobs Drawer (opens on dock click or when an offload starts) -->
+					<Border IsVisible="{Binding IsJobsPanelOpen}" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,1,0,0" Padding="20,12" MaxHeight="260">
+						<Grid RowDefinitions="Auto, *">
+							<Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto" Margin="0,0,0,10">
+								<Border Grid.Column="0" Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="3">
+									<StackPanel Orientation="Horizontal" Spacing="4">
+										<Button Content="{Binding RunningJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="0"
+                                                Classes="btn-ghost btn-sm" Foreground="{DynamicResource GtxBrush}"/>
+										<Button Content="{Binding QueuedJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="1"
+                                                Classes="btn-ghost btn-sm" Foreground="{DynamicResource BlueBrush}"/>
+										<Button Content="{Binding DoneJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="2"
+                                                Classes="btn-ghost btn-sm" Foreground="{DynamicResource MintBrush}"/>
+									</StackPanel>
+								</Border>
+								<Button Grid.Column="2" Content="Collapse ▾" Command="{Binding ToggleJobsPanelCommand}" Classes="btn-ghost btn-sm"/>
 							</Grid>
 
-							<!-- Running / Queued / Done Tabs -->
-							<Border Grid.Row="1" Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="3" Margin="0,0,0,10">
-								<Grid ColumnDefinitions="*, *, *">
-									<Button Grid.Column="0" Content="{Binding RunningJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="0"
-                                            Background="Transparent" Foreground="#DFCA9B" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,4"/>
-									<Button Grid.Column="1" Content="{Binding QueuedJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="1"
-                                            Background="Transparent" Foreground="#93C5FD" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,4"/>
-									<Button Grid.Column="2" Content="{Binding DoneJobsTabLabel}" Command="{Binding SelectJobsPanelTabCommand}" CommandParameter="2"
-                                            Background="Transparent" Foreground="#10B981" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,4"/>
-								</Grid>
-							</Border>
-
-							<!-- Tab Lists -->
-							<ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+							<ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
 								<Panel>
 									<!-- Running Jobs -->
 									<ItemsControl IsVisible="{Binding IsJobsRunningTab}" ItemsSource="{Binding RunningJobsList}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:SyncJob">
-												<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
-													<StackPanel Spacing="5">
-														<Grid ColumnDefinitions="*, Auto, Auto">
-															<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
-															<TextBlock Grid.Column="1" Text="{Binding StartedTimeLabel}" FontSize="10" Foreground="#71717A" VerticalAlignment="Center" Margin="6,0"/>
-															<Button Grid.Column="2" Content="✕" ToolTip.Tip="Cancel this job"
+												<Border Classes="card-raised" Padding="12,9" Margin="0,0,0,8">
+													<Grid ColumnDefinitions="1.2*, 16, *, 16, Auto">
+														<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+															<StackPanel Orientation="Horizontal" Spacing="8">
+																<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis"/>
+																<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="999" Padding="7,1">
+																	<TextBlock Text="{Binding LivePhaseBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding LivePhaseBadgeColor}"/>
+																</Border>
+															</StackPanel>
+															<TextBlock Text="{Binding LiveDetailLine}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis"/>
+														</StackPanel>
+
+														<ProgressBar Grid.Column="2" Value="{Binding LiveProgressPercent}" Minimum="0" Maximum="100" Height="6" Foreground="{StaticResource GoldBrush}" Background="{DynamicResource Bg1Brush}" CornerRadius="3" VerticalAlignment="Center"/>
+
+														<StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+															<TextBlock Text="{Binding StartedTimeLabel}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+															<Button Content="✕" ToolTip.Tip="Cancel this job"
                                                                     Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelSpecificJobCommand}"
                                                                     CommandParameter="{Binding}"
-                                                                    Background="Transparent" Foreground="#EF4444" FontSize="10.5" Padding="4,0"/>
-														</Grid>
-														<Border Background="#05080C" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
-															<TextBlock Text="{Binding LivePhaseBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding LivePhaseBadgeColor}"/>
-														</Border>
-														<ProgressBar Value="{Binding LiveProgressPercent}" Minimum="0" Maximum="100" Height="4" Foreground="#DFCA9B" Background="#1E293B"/>
-														<TextBlock Text="{Binding LiveDetailLine}" FontSize="10" Foreground="#A1A1AA" TextTrimming="CharacterEllipsis"/>
-													</StackPanel>
+                                                                    Classes="btn-danger btn-sm" Padding="8,3"/>
+														</StackPanel>
+													</Grid>
 												</Border>
 											</DataTemplate>
 										</ItemsControl.ItemTemplate>
@@ -1795,13 +1825,20 @@
 									<ItemsControl IsVisible="{Binding IsJobsQueuedTab}" ItemsSource="{Binding PipelineQueue}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:SyncJob">
-												<Border Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
-													<Grid ColumnDefinitions="*, Auto">
-														<StackPanel Grid.Column="0" Spacing="2">
-															<TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
-															<TextBlock Text="{Binding OriginDisplay}" FontSize="10" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
+												<Border Classes="card-raised" Padding="12,8" Margin="0,0,0,6">
+													<Grid ColumnDefinitions="Auto, *, Auto">
+														<Border Grid.Column="0" Classes="chip-blue" Margin="0,0,10,0" VerticalAlignment="Center">
+															<TextBlock Text="{Binding OriginTypeBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}"/>
+														</Border>
+														<StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+															<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis"/>
+															<TextBlock Text="{Binding OriginDisplay}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis"/>
 														</StackPanel>
-														<Button Grid.Column="1" Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelSpecificJobCommand}" CommandParameter="{Binding}" Background="Transparent" Foreground="#EF4444" FontSize="10.5" Padding="4,2"/>
+														<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+															<Button Content="↑" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobUpCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
+															<Button Content="↓" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobDownCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
+															<Button Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelSpecificJobCommand}" CommandParameter="{Binding}" Classes="btn-danger btn-sm"/>
+														</StackPanel>
 													</Grid>
 												</Border>
 											</DataTemplate>
@@ -1812,122 +1849,78 @@
 									<ItemsControl IsVisible="{Binding IsJobsDoneTab}" ItemsSource="{Binding DoneJobsList}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:SyncJob">
-												<Border Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
-													<StackPanel Spacing="3">
-														<Grid ColumnDefinitions="*, Auto">
-															<TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis"/>
-															<TextBlock Grid.Column="1" Text="{Binding StartedTimeLabel}" FontSize="10" Foreground="#71717A"/>
-														</Grid>
-														<StackPanel Orientation="Horizontal" Spacing="6">
-															<Border Background="#05080C" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="4" Padding="6,1">
-																<TextBlock Text="{Binding LivePhaseBadge}" FontSize="9.5" FontWeight="Bold" Foreground="{Binding LivePhaseBadgeColor}"/>
-															</Border>
-															<TextBlock Text="{Binding LiveDetailLine}" FontSize="10.5" Foreground="#A1A1AA" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+												<Border Classes="card-raised" Padding="12,8" Margin="0,0,0,6">
+													<Grid ColumnDefinitions="*, Auto, Auto">
+														<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+															<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis"/>
+															<TextBlock Text="{Binding LiveDetailLine}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis"/>
 														</StackPanel>
-													</StackPanel>
+														<Border Grid.Column="1" Background="{DynamicResource Bg1Brush}" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="999" Padding="8,2" Margin="10,0" VerticalAlignment="Center">
+															<TextBlock Text="{Binding LivePhaseBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding LivePhaseBadgeColor}"/>
+														</Border>
+														<TextBlock Grid.Column="2" Text="{Binding StartedTimeLabel}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+													</Grid>
 												</Border>
 											</DataTemplate>
 										</ItemsControl.ItemTemplate>
 									</ItemsControl>
 								</Panel>
 							</ScrollViewer>
-
-							<Button Grid.Row="3" Content="Open Reports &amp; History →" Command="{Binding OpenReportsFromJobsPanelCommand}"
-                                    Background="Transparent" Foreground="#9EC3E8" FontSize="11" HorizontalAlignment="Left" Padding="2,6,2,0"/>
 						</Grid>
 					</Border>
-				</Panel>
-			</Grid>
 
-			<!-- ROW 3: GLOBAL SMART AUTO-HIDING FOOTER + UNOBTRUSIVE BOTTOM NOTIFICATION BAR -->
-			<StackPanel Grid.Row="3">
-				<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="0,1,0,0" IsVisible="{Binding HasActiveTransfer}">
-					<StackPanel>
-					<Grid Margin="20" ColumnDefinitions="Auto, *, Auto, Auto">
-						<StackPanel Grid.Column="0" Spacing="3" Margin="0,0,20,0" VerticalAlignment="Center">
-							<StackPanel Orientation="Horizontal" Spacing="8">
-								<TextBlock Text="ACTIVE TRANSFER" FontWeight="Bold" Foreground="#DFCA9B" FontSize="12" VerticalAlignment="Center"/>
-								<Border IsVisible="{Binding CurrentJobOriginText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                        Background="#0B1926" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="4" Padding="7,1" VerticalAlignment="Center">
-									<TextBlock Text="{Binding CurrentJobOriginText}" Foreground="#9EC3E8" FontSize="10.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="300"/>
-								</Border>
-								<TextBlock Text="{Binding CurrentJobData}" Foreground="#71717A" FontSize="11" VerticalAlignment="Center"/>
+					<!-- 44px Always-Visible Bottom Jobs Dock (Boards 21 & 22) -->
+					<Border Height="44" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,1,0,0" Padding="20,0">
+						<Grid ColumnDefinitions="Auto, *, Auto">
+							<!-- Left: Jobs label + Running / Queued / Done counters -->
+							<Button Grid.Column="0" Command="{Binding ToggleJobsPanelCommand}" Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand">
+								<StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+									<TextBlock Text="Jobs" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center"/>
+									<Border Classes="chip-gold" Padding="8,2">
+										<TextBlock Text="{Binding RunningJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}"/>
+									</Border>
+									<Border Classes="chip-blue" Padding="8,2">
+										<TextBlock Text="{Binding QueuedJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BlueBrush}"/>
+									</Border>
+									<Border Classes="chip-mint" Padding="8,2">
+										<TextBlock Text="{Binding DoneJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}"/>
+									</Border>
+								</StackPanel>
+							</Button>
+
+							<!-- Center: Inline Live Active Transfer Progress (when running) OR subtle status text -->
+							<Panel Grid.Column="1" Margin="18,0" VerticalAlignment="Center">
+								<Grid IsVisible="{Binding HasActiveTransfer}" ColumnDefinitions="Auto, *, Auto, Auto, Auto">
+									<TextBlock Grid.Column="0" Text="{Binding CurrentActiveFile}" FontSize="11.5" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" MaxWidth="200" VerticalAlignment="Center" Margin="0,0,10,0"/>
+									<ProgressBar Grid.Column="1" Value="{Binding CurrentJobProgress}" Minimum="0" Maximum="100" Height="6" Foreground="{DynamicResource MintBrush}" Background="{DynamicResource Bg2Brush}" CornerRadius="3" VerticalAlignment="Center" Margin="0,0,10,0"/>
+									<TextBlock Grid.Column="2" Text="{Binding CurrentJobSpeed}" FontSize="11.5" Classes="mono" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+									<TextBlock Grid.Column="3" Text="{Binding CurrentJobEta}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+									<StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+										<Button Content="{Binding PauseButtonText}" Command="{Binding TogglePauseActiveJobCommand}" Classes="btn-secondary btn-sm" Padding="8,3"/>
+										<Button Content="✕" Command="{Binding CancelActiveJobCommand}" Classes="btn-danger btn-sm" Padding="8,3"/>
+									</StackPanel>
+								</Grid>
+
+								<Grid IsVisible="{Binding !HasActiveTransfer}" ColumnDefinitions="*, Auto">
+									<TextBlock Grid.Column="0" IsVisible="{Binding HasGlobalStatusMessage}" Text="{Binding GlobalStatusMessage}"
+                                               FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                               ToolTip.Tip="{Binding GlobalStatusMessage}"/>
+									<Button Grid.Column="1" IsVisible="{Binding HasGlobalStatusMessage}" Content="✕" Command="{Binding DismissGlobalStatusCommand}"
+                                            Classes="btn-ghost btn-sm" Padding="6,2" FontSize="10"/>
+								</Grid>
+							</Panel>
+
+							<!-- Right: Open history -> & Expand/Collapse Chevron -->
+							<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+								<Button Content="Open history →" Command="{Binding OpenReportsFromJobsPanelCommand}" Classes="btn-ghost btn-sm"/>
+								<Button Content="{Binding JobsDrawerToggleGlyph}" Command="{Binding ToggleJobsPanelCommand}"
+                                        ToolTip.Tip="Expand / collapse Jobs drawer"
+                                        Classes="btn-secondary btn-sm" Width="28" Height="26" Padding="0"/>
 							</StackPanel>
-							<StackPanel Orientation="Horizontal" Spacing="6">
-								<TextBlock Text="{Binding CurrentActionText}" Foreground="#10B981" FontSize="11" FontWeight="SemiBold"/>
-								<TextBlock Text="{Binding CurrentActiveFile}" Foreground="#9EC3E8" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
-							</StackPanel>
-						</StackPanel>
-
-						<ProgressBar Grid.Column="1" Value="{Binding CurrentJobProgress}" Minimum="0" Maximum="100" Height="8" Foreground="#10B981" Background="#0A1118" CornerRadius="4" VerticalAlignment="Center" Margin="0,0,20,0"/>
-
-						<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" Margin="0,0,20,0" VerticalAlignment="Center">
-							<TextBlock Text="{Binding CurrentJobSpeed}" Foreground="#E8ECEF" FontSize="12" VerticalAlignment="Center"/>
-							<Border Background="#0A1118" BorderBrush="#DFCA9B" BorderThickness="1" CornerRadius="4" Padding="8,3" VerticalAlignment="Center" Margin="0,0,6,0">
-								<TextBlock Text="{Binding CurrentJobEta}" Foreground="#DFCA9B" FontSize="11.5" FontWeight="SemiBold"/>
-							</Border>
-							<Button Content="{Binding PauseButtonText}" Command="{Binding TogglePauseActiveJobCommand}" Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" CornerRadius="4" Padding="10,4" FontSize="12"/>
-							<Button Content="✕ Cancel" Command="{Binding CancelActiveJobCommand}" Background="#0A1118" Foreground="#EF4444" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,4" FontSize="12" FontWeight="SemiBold"/>
-						</StackPanel>
-
-						<Button Grid.Column="3" Content="Queued Jobs ˅" Command="{Binding TogglePipelineCommand}" Background="Transparent" Foreground="#9EC3E8" Padding="10,5" VerticalAlignment="Center"/>
-					</Grid>
-
-					<Border IsVisible="{Binding IsPipelineVisible}" Background="#0A1118" Padding="20,14" BorderBrush="#2A2A2A" BorderThickness="0,1,0,0" MaxHeight="200">
-						<Panel>
-							<TextBlock IsVisible="{Binding IsPipelineQueueEmpty}" Text="No additional jobs waiting in queue." Foreground="#71717A" FontSize="12"/>
-
-							<ScrollViewer IsVisible="{Binding !IsPipelineQueueEmpty}">
-								<ItemsControl ItemsSource="{Binding PipelineQueue}">
-									<ItemsControl.ItemTemplate>
-										<DataTemplate x:DataType="models:SyncJob">
-											<Grid ColumnDefinitions="Auto, *, Auto" Margin="0,0,0,8">
-												<Border Grid.Column="0" Background="#05080C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
-													<TextBlock Text="{Binding OriginTypeBadge}" FontSize="9.5" FontWeight="Bold" Foreground="#9EC3E8"/>
-												</Border>
-												<TextBlock Grid.Column="1" Text="{Binding OriginDisplay}" Foreground="#E8ECEF" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-												<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-													<Button Content="↑" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobUpCommand}" CommandParameter="{Binding}" Background="#05080C" Foreground="#9EC3E8" Padding="8,2" FontSize="11"/>
-													<Button Content="↓" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobDownCommand}" CommandParameter="{Binding}" Background="#05080C" Foreground="#9EC3E8" Padding="8,2" FontSize="11"/>
-													<Button Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelQueuedJobCommand}" CommandParameter="{Binding}" Background="#05080C" Foreground="#EF4444" Padding="8,2" FontSize="11"/>
-												</StackPanel>
-											</Grid>
-										</DataTemplate>
-									</ItemsControl.ItemTemplate>
-								</ItemsControl>
-							</ScrollViewer>
-						</Panel>
+						</Grid>
 					</Border>
 				</StackPanel>
-				</Border>
-
-				<!-- Sleek Auto-Updater Pill (Always Lets User Review Changelog Before Downloading or Installing!) -->
-				<Border IsVisible="{Binding ShowUpdateBottomBar}" Background="#1E1708" BorderBrush="#DFCA9B" BorderThickness="0,1,0,0" Padding="20,7">
-					<Grid ColumnDefinitions="*, Auto, Auto">
-						<TextBlock Grid.Column="0" Text="{Binding AppUpdateReadyLabel}" FontSize="12" FontWeight="SemiBold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
-						<Button Grid.Column="1" Content="Review Changelog"
-                                Command="{Binding OpenUpdateChangelogOverlayCommand}"
-                                Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#DFCA9B" BorderThickness="1"
-                                FontWeight="SemiBold" FontSize="11.5" Padding="12,5" CornerRadius="5" Margin="0,0,8,0"/>
-						<Button Grid.Column="2" Content="Restart &amp; Install Update"
-                                IsVisible="{Binding IsAppUpdateReady}"
-                                Command="{Binding RestartAndInstallUpdateCommand}"
-                                IsEnabled="{Binding CanInstallUpdateNow}"
-                                ToolTip.Tip="Disabled automatically while any transfer, verification, proxy queue, or cloud upload is active or pending"
-                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="14,5" CornerRadius="5"/>
-					</Grid>
-				</Border>
-
-				<!-- Unified Slim Bottom Notification Strip (never pushes workspace content around) -->
-				<Border IsVisible="{Binding HasGlobalStatusMessage}"
-                        Background="#07131E" BorderBrush="#1E3A5F" BorderThickness="0,1,0,0" Padding="20,7">
-					<Grid ColumnDefinitions="Auto, *, Auto">
-						<TextBlock Grid.Column="0" Text="●" Foreground="#38BDF8" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0"/>
-						<TextBlock Grid.Column="1" Text="{Binding GlobalStatusMessage}" FontSize="12" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding GlobalStatusMessage}"/>
-						<Button Grid.Column="2" Content="✕" Command="{Binding DismissGlobalStatusCommand}" Background="Transparent" Foreground="#71717A" FontSize="11" Padding="8,2" VerticalAlignment="Center"/>
-					</Grid>
-				</Border>
-			</StackPanel>
+			</Grid>
 		</Grid>
 
 		<!-- MODAL 3: CLOUD DELIVERY TARGET EDITOR -->

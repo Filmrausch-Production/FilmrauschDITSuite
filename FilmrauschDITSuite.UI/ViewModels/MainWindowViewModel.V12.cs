@@ -21,7 +21,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         // =========================================================================
         // v1.2 — COLLAPSIBLE RIGHT-HAND JOBS PANEL (Boards 01 & 02)
         // =========================================================================
-        [ObservableProperty] private bool _isJobsPanelOpen = true;
+        [ObservableProperty] private bool _isJobsPanelOpen = false;
         [ObservableProperty] private ObservableCollection<SyncJob> _runningJobsList = new();
         [ObservableProperty] private ObservableCollection<SyncJob> _doneJobsList = new();
         [ObservableProperty] private int _jobsPanelTabIndex = 0; // 0 = Running, 1 = Queued, 2 = Done
@@ -32,6 +32,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
         public bool IsJobsRunningTab => JobsPanelTabIndex == 0;
         public bool IsJobsQueuedTab => JobsPanelTabIndex == 1;
         public bool IsJobsDoneTab => JobsPanelTabIndex == 2;
+
+        partial void OnIsJobsPanelOpenChanged(bool value) => OnPropertyChanged(nameof(JobsDrawerToggleGlyph));
 
         partial void OnJobsPanelTabIndexChanged(int value)
         {
@@ -69,6 +71,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OnPropertyChanged(nameof(RunningJobsTabLabel));
             OnPropertyChanged(nameof(QueuedJobsTabLabel));
             OnPropertyChanged(nameof(DoneJobsTabLabel));
+            NotifyShellJobCountsChanged();
         }
 
         // =========================================================================
