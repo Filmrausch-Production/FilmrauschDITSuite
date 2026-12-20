@@ -1,7 +1,9 @@
 using Avalonia;
 using System;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using FilmrauschDITSuite.Hardware;
@@ -13,6 +15,7 @@ sealed class Program
 {
     private const string SingleInstanceMutexName = @"Local\FilmrauschDITSuite_SingleInstance_Mutex_v1";
     private const string ActivateEventName = @"Local\FilmrauschDITSuite_ActivateWindow_Event_v1";
+    private const string DeepLinkPipeName = "FilmrauschDITSuite_DeepLink_Pipe_v1";
 
     private static EventWaitHandle? _activateEvent;
     private static CancellationTokenSource? _listenerCts;
@@ -43,6 +46,13 @@ sealed class Program
 
             if (!isBackgroundLaunch && OperatingSystem.IsWindows())
             {
+                string? deepLinkArg = args.FirstOrDefault(a =>
+                    a.StartsWith($"{UriSchemeRegistrar.SchemeName}://", StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(deepLinkArg))
+                {
+                    TrySendDeepLinkToRunningInstance(deepLinkArg);
+                }
+
                 try
                 {
                     using var existingEvent = EventWaitHandle.OpenExisting(ActivateEventName);
@@ -60,6 +70,7 @@ sealed class Program
         {
             if (OperatingSystem.IsWindows())
             {
+                UriSchemeRegistrar.EnsureRegistered();
                 _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
             }
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
@@ -73,7 +84,20 @@ sealed class Program
         }
     }
 
-    public static void StartActivationListener(Action onActivateRequested)
+    private static void TrySendDeepLinkToRunningInstance(string deepLinkUri)
+    {
+        try
+        {
+            using var client = new NamedPipeClientStream(".", DeepLinkPipeName, PipeDirection.Out);
+            client.Connect(800);
+            byte[] payload = Encoding.UTF8.GetBytes(deepLinkUri);
+            client.Write(payload, 0, payload.Length);
+            client.Flush();
+        }
+        catch { }
+    }
+
+    public static void StartActivationListener(Action onActivateRequested, Action<string>? onDeepLinkReceived = null)
     {
         if (_activateEvent == null) return;
         StopActivationListener();
@@ -109,6 +133,34 @@ sealed class Program
             Name = "FilmrauschSingleInstanceListener"
         };
         thread.Start();
+
+        if (onDeepLinkReceived != null && OperatingSystem.IsWindows())
+        {
+            var pipeThread = new Thread(() =>
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    try
+                    {
+                        using var server = new NamedPipeServerStream(DeepLinkPipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                        server.WaitForConnectionAsync(cts.Token).GetAwaiter().GetResult();
+                        using var reader = new StreamReader(server, Encoding.UTF8);
+                        string received = reader.ReadToEnd().Trim();
+                        if (!string.IsNullOrWhiteSpace(received))
+                        {
+                            onDeepLinkReceived(received);
+                        }
+                    }
+                    catch (OperationCanceledException) { break; }
+                    catch { Thread.Sleep(250); }
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "FilmrauschDeepLinkPipeListener"
+            };
+            pipeThread.Start();
+        }
     }
 
     public static void StopActivationListener()

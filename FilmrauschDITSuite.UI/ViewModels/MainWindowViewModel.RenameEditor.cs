@@ -229,9 +229,20 @@ namespace FilmrauschDITSuite.UI.ViewModels
             UpdateCustomAutofillUsageLabels();
         }
 
+        private void OnAskEveryTimeAutofillPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(CustomAutofillField.Value))
+            {
+                NotifyOffloadAskEveryTimeAutofillChanged();
+            }
+        }
+
         private void UpdateCustomAutofillUsageLabels()
         {
+            foreach (var old in ActiveAskEveryTimeAutofillFields)
+                old.PropertyChanged -= OnAskEveryTimeAutofillPropertyChanged;
             ActiveAskEveryTimeAutofillFields.Clear();
+
             foreach (var f in EditCustomAutofillFields)
             {
                 var places = new List<string>();
@@ -252,7 +263,10 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
                 f.UsedInDisplay = places.Count > 0 ? $"Used in: {string.Join(", ", places)}" : "Not used yet";
                 if (f.Mode == CustomAutofillMode.AskEveryTime)
+                {
+                    f.PropertyChanged += OnAskEveryTimeAutofillPropertyChanged;
                     ActiveAskEveryTimeAutofillFields.Add(f);
+                }
             }
             OnPropertyChanged(nameof(HasActiveAskEveryTimeAutofillFields));
         }

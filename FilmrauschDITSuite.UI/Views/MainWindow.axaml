@@ -766,6 +766,31 @@
 												</StackPanel>
 											</Grid>
 
+											<!-- Track A2: Custom Autofill "Ask every time" inputs directly on Offload screen -->
+											<Border IsVisible="{Binding HasActiveAskEveryTimeAutofillFields}" Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="7" Padding="10,8">
+												<StackPanel Spacing="6">
+													<TextBlock Text="Custom fields for this offload" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Tx2Brush}"/>
+													<ItemsControl ItemsSource="{Binding ActiveAskEveryTimeAutofillFields}">
+														<ItemsControl.ItemsPanel>
+															<ItemsPanelTemplate>
+																<WrapPanel Orientation="Horizontal"/>
+															</ItemsPanelTemplate>
+														</ItemsControl.ItemsPanel>
+														<ItemsControl.ItemTemplate>
+															<DataTemplate x:DataType="models:CustomAutofillField">
+																<StackPanel Spacing="3" Width="175" Margin="0,0,10,4">
+																	<StackPanel Orientation="Horizontal" Spacing="5">
+																		<TextBlock Text="{Binding Label}" FontSize="11.5" Foreground="{DynamicResource TxBrush}" FontWeight="SemiBold"/>
+																		<TextBlock Text="{Binding TokenDisplay}" Classes="mono" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+																	</StackPanel>
+																	<TextBox Text="{Binding Value}" PlaceholderText="{Binding TokenDisplay}" Classes="field" FontSize="12"/>
+																</StackPanel>
+															</DataTemplate>
+														</ItemsControl.ItemTemplate>
+													</ItemsControl>
+												</StackPanel>
+											</Border>
+
 											<!-- Resolved Target Subfolder Line -->
 											<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="7" Padding="10,7">
 												<Grid ColumnDefinitions="Auto, *">
@@ -1401,14 +1426,24 @@
 														</Grid>
 
 														<StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+															<Button Content="Verify now"
+                                                                    IsVisible="{Binding HasUnverifiedFiles}"
+                                                                    ToolTip.Tip="Cryptographically verify copied-but-unverified clips and write ASC-MHL v2.0 seals"
+                                                                    Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).VerifyNowTransferRecordCommand}" CommandParameter="{Binding}"
+                                                                    Classes="btn-primary btn-sm"/>
+															<Button Content="Resume"
+                                                                    IsVisible="{Binding CanResume}"
+                                                                    ToolTip.Tip="Continue this stopped transfer without re-copying already verified clips"
+                                                                    Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ResumeTransferRecordCommand}" CommandParameter="{Binding}"
+                                                                    Classes="btn-secondary btn-sm"/>
 															<Button Content="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ReportsCardArchiveButtonText}"
                                                                     ToolTip.Tip="Move transfer between Active and Archive"
                                                                     Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleArchiveRecordCommand}" CommandParameter="{Binding}"
-                                                                    Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource Tx2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10" Padding="8,3" CornerRadius="4"/>
+                                                                    Classes="btn-secondary btn-sm"/>
 															<Button Content="Inspect" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).InspectHistoryRecordCommand}" CommandParameter="{Binding}"
-                                                                    Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10" Padding="9,3" CornerRadius="4"/>
+                                                                    Classes="btn-secondary btn-sm"/>
 															<Button Content="✕" ToolTip.Tip="Remove from logbook" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).DeleteHistoryRecordCommand}" CommandParameter="{Binding}"
-                                                                    Background="Transparent" Foreground="{DynamicResource RedBrush}" FontSize="11" Padding="6,3"/>
+                                                                    Classes="btn-ghost btn-sm" Foreground="{DynamicResource RedBrush}"/>
 														</StackPanel>
 
 														<!-- Row 1: Wrapping Metadata Row (never clips size or speed) -->
@@ -1949,6 +1984,7 @@
 															<TextBlock Text="{Binding LiveDetailLine}" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 														</StackPanel>
 														<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,10,0">
+															<Button Content="Resume" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ResumeDoneJobCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
 															<Button Content="Details" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenTransferConfigModalCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
 															<Button Content="Open report" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenReportsFromJobsPanelCommand}" Classes="btn-ghost btn-sm"/>
 															<Button Content="Open folder" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenFolderInExplorerCommand}" CommandParameter="{Binding PrimaryDestinationFolder}" Classes="btn-ghost btn-sm"/>

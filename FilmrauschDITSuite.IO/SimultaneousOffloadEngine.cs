@@ -611,7 +611,8 @@ namespace FilmrauschDITSuite.IO
                             vMode,
                             (inFlightBytes, _) => Report(inFlightBytes, inFlightBytes, $"Copying (1→{activeDestPaths.Count}, hashing source):", targetFileName),
                             cancellationToken,
-                            pauseGate);
+                            pauseGate,
+                            request.PartialFilePolicy);
 
                         verifyCheckpoint!.Files.Add(new OffloadVerifyCheckpointFile
                         {
@@ -653,7 +654,8 @@ namespace FilmrauschDITSuite.IO
                                             Report(totalFileBytes, totalFileBytes + inFlightBytes, $"Verifying ({activeDestPaths.Count}x){retryTag}:", targetFileName);
                                     },
                                     cancellationToken,
-                                    pauseGate);
+                                    pauseGate,
+                                    request.PartialFilePolicy);
                                 break;
                             }
                             catch (IOException ex) when (ex.Message.Contains("HASH_MISMATCH", StringComparison.Ordinal))
@@ -797,7 +799,8 @@ namespace FilmrauschDITSuite.IO
             bool doubleVerifySource,
             Action<TransferStage, long, long> onProgress,
             CancellationToken ct,
-            AsyncPauseGate? pauseGate)
+            AsyncPauseGate? pauseGate,
+            PartialFileCleanupPolicy partialFilePolicy = PartialFileCleanupPolicy.RemoveAndList)
         {
             var tempPaths = destinationPaths.Select(d => d + ".offload-temp").ToList();
             bool failed = false;
@@ -925,10 +928,7 @@ namespace FilmrauschDITSuite.IO
             {
                 if (failed)
                 {
-                    foreach (var tp in tempPaths)
-                    {
-                        try { if (File.Exists(tp)) File.Delete(tp); } catch { }
-                    }
+                    CleanupOrFlagPartialTempFiles(tempPaths, partialFilePolicy);
                 }
             }
         }
@@ -944,7 +944,8 @@ namespace FilmrauschDITSuite.IO
             VerificationMode mode,
             Action<long, long> onProgress,
             CancellationToken ct,
-            AsyncPauseGate? pauseGate)
+            AsyncPauseGate? pauseGate,
+            PartialFileCleanupPolicy partialFilePolicy = PartialFileCleanupPolicy.RemoveAndList)
         {
             var tempPaths = destinationPaths.Select(d => d + ".offload-temp").ToList();
             bool failed = false;
@@ -1019,11 +1020,36 @@ namespace FilmrauschDITSuite.IO
             {
                 if (failed)
                 {
-                    foreach (var tp in tempPaths)
+                    CleanupOrFlagPartialTempFiles(tempPaths, partialFilePolicy);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Track A1: Never leave an unmarked partial file on cancel/failure.
+        /// RemoveAndList deletes temp files cleanly; KeepFlaggedIncomplete renames them to *.incomplete.
+        /// </summary>
+        public static void CleanupOrFlagPartialTempFiles(IReadOnlyList<string> tempPaths, PartialFileCleanupPolicy policy)
+        {
+            foreach (var tp in tempPaths)
+            {
+                try
+                {
+                    if (!File.Exists(tp)) continue;
+                    if (policy == PartialFileCleanupPolicy.KeepFlaggedIncomplete)
                     {
-                        try { if (File.Exists(tp)) File.Delete(tp); } catch { }
+                        string basePath = tp.EndsWith(".offload-temp", StringComparison.OrdinalIgnoreCase)
+                            ? tp[..^".offload-temp".Length]
+                            : tp;
+                        string flagged = basePath + ".incomplete";
+                        File.Move(tp, flagged, overwrite: true);
+                    }
+                    else
+                    {
+                        File.Delete(tp);
                     }
                 }
+                catch { }
             }
         }
 

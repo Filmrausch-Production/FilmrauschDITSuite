@@ -2629,6 +2629,95 @@ namespace FilmrauschDITSuite.TestRunner
                     }
                 }
 
+                // =========================================================================
+                // TEST 40: Track A (Retroactive Verify Now + ASC-MHL Seal, Partial-File
+                //          Cleanup Policy & filmrausch-dit:// Deep-Link Extraction)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 40] Track A (Retroactive Verify Now, Partial Policy & filmrausch-dit:// Deep Link)...");
+                {
+                    var taDir = Path.Combine(Path.GetTempPath(), $"Filmrausch_TrackA_{Guid.NewGuid():N}");
+                    string srcDir = Path.Combine(taDir, "src");
+                    string dst1 = Path.Combine(taDir, "dst1");
+                    string dst2 = Path.Combine(taDir, "dst2");
+                    Directory.CreateDirectory(srcDir);
+                    Directory.CreateDirectory(dst1);
+                    Directory.CreateDirectory(dst2);
+
+                    try
+                    {
+                        byte[] clipBytes = Encoding.UTF8.GetBytes("FILMRAUSCH_CLIP_DATA_TEST_40_VERIFICATION_PAYLOAD");
+                        string srcClip = Path.Combine(srcDir, "A001_C001.mov");
+                        string d1Clip = Path.Combine(dst1, "A001_C001.mov");
+                        string d2Clip = Path.Combine(dst2, "A001_C001.mov");
+                        File.WriteAllBytes(srcClip, clipBytes);
+                        File.WriteAllBytes(d1Clip, clipBytes);
+                        File.WriteAllBytes(d2Clip, clipBytes);
+
+                        var rec = new TransferRecord
+                        {
+                            JobName = "Offload A001",
+                            JobType = "Offload",
+                            Status = "Cancelled",
+                            CancellationPhase = "stopped while copying",
+                            VerificationMode = "xxHash3-64",
+                            Locations = new List<string> { dst1, dst2 },
+                            Files = new List<TransferFileRecord>
+                            {
+                                new()
+                                {
+                                    FileName = "A001_C001.mov",
+                                    RelativePath = "A001_C001.mov",
+                                    ActionKind = "Copied",
+                                    Status = "Copied (unverified)",
+                                    SizeBytes = clipBytes.Length,
+                                    SourcePath = srcClip,
+                                    DestinationPaths = new List<string> { d1Clip, d2Clip }
+                                }
+                            }
+                        };
+
+                        Assert(rec.HasUnverifiedFiles && rec.CanResume, "Cancelled unverified run should expose HasUnverifiedFiles & CanResume");
+
+                        var retro = new RetroactiveVerifyService();
+                        var res = await retro.VerifyUnverifiedFilesAsync(rec);
+                        Assert(res.VerifiedNow == 1 && res.FailedNow == 0, $"Expected 1 verified / 0 failed, got {res.VerifiedNow}/{res.FailedNow}");
+                        Assert(!rec.HasUnverifiedFiles && rec.Status == "Completed", $"Expected Completed with 0 unverified, got {rec.Status} / {rec.UnverifiedFilesCount}");
+                        Assert(res.WrittenMhlPaths.Count == 2 && res.WrittenMhlPaths.All(File.Exists), "Expected ASC-MHL v2.0 receipts on both destinations");
+
+                        // Verify 1-byte bit-flip is caught by retroactive verify
+                        byte[] corrupt = (byte[])clipBytes.Clone();
+                        corrupt[0] ^= 0xFF;
+                        File.WriteAllBytes(d2Clip, corrupt);
+                        rec.Files[0].Status = "Copied (unverified)";
+                        var resBad = await retro.VerifyUnverifiedFilesAsync(rec);
+                        Assert(resBad.FailedNow == 1 && rec.Files[0].NormalizedState == "Failed", "Bit-flip must fail retroactive verification!");
+
+                        // Partial-file cleanup policy checks
+                        string tmpRemove = Path.Combine(dst1, "part1.mov.offload-temp");
+                        string tmpKeep = Path.Combine(dst1, "part2.mov.offload-temp");
+                        File.WriteAllText(tmpRemove, "partial");
+                        File.WriteAllText(tmpKeep, "partial");
+                        SimultaneousOffloadEngine.CleanupOrFlagPartialTempFiles(new[] { tmpRemove }, PartialFileCleanupPolicy.RemoveAndList);
+                        SimultaneousOffloadEngine.CleanupOrFlagPartialTempFiles(new[] { tmpKeep }, PartialFileCleanupPolicy.KeepFlaggedIncomplete);
+                        Assert(!File.Exists(tmpRemove), "RemoveAndList must delete .offload-temp");
+                        Assert(!File.Exists(tmpKeep) && File.Exists(Path.Combine(dst1, "part2.mov.incomplete")), "KeepFlaggedIncomplete must rename to .incomplete");
+
+                        // filmrausch-dit:// deep-link parser checks
+                        string rawShare = "https://dit.filmrausch-production.com/p/7Qm4xK2vLd9aTz#k=AbCdEf1234567890";
+                        string deepLink = $"filmrausch-dit://import?url={Uri.EscapeDataString(rawShare)}";
+                        Assert(UriSchemeRegistrar.TryExtractShareUrlFromDeepLink(deepLink, out string extracted) && extracted == rawShare,
+                            $"Deep-link extraction failed: got '{extracted}'");
+                        Assert(!UriSchemeRegistrar.TryExtractShareUrlFromDeepLink("filmrausch-dit://import?url=http%3A%2F%2Finsecure.example", out _),
+                            "Non-HTTPS share URL must be rejected!");
+
+                        Console.WriteLine("  [PASS] Retroactive Verify Now (+2 ASC-MHL seals & bit-flip catch), Partial Policy & filmrausch-dit:// Deep Link verified!");
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(taDir, true); } catch { }
+                    }
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

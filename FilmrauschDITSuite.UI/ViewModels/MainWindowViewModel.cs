@@ -1142,6 +1142,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 CheckActiveProjectDateRollover();
             }
             LoadProjectOffloadConfiguration(value);
+            SyncCustomAutofillFieldsFromProject(isReal ? value : null);
             RebuildFilteredProfileLists();
             RebuildOffloadPresetsList();
             RebuildCloudTargetsList();
@@ -1683,6 +1684,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             SettingsRunOnWindowsStartup = settings.RunOnWindowsStartup || WindowsStartupManager.IsRunOnStartupEnabled();
             SettingsDefaultHashAlgo = MatchVerificationOption(settings.DefaultHashAlgo);
             SettingsHashRetries = string.IsNullOrWhiteSpace(settings.HashRetries) ? "3" : settings.HashRetries;
+            SettingsPartialFilePolicy = FormatPartialFilePolicy(settings.PartialFileOnCancel);
             SettingsBitrateThreshold = string.IsNullOrWhiteSpace(settings.BitrateThreshold) ? "12" : settings.BitrateThreshold;
             SettingsGlobalIgnores = settings.GlobalIgnores;
             SettingsHeavyExts = settings.HeavyExts;
@@ -1704,6 +1706,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             settings.DefaultHashAlgo = SettingsDefaultHashAlgo;
             WindowsStartupManager.SetRunOnStartup(SettingsRunOnWindowsStartup);
             settings.HashRetries = int.TryParse(SettingsHashRetries, out int r) && r > 0 ? Math.Min(r, 10).ToString() : "3";
+            settings.PartialFileOnCancel = ResolveSelectedPartialFilePolicy();
             settings.BitrateThreshold = double.TryParse(SettingsBitrateThreshold?.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double mbps) && mbps >= 1
                 ? Math.Min(mbps, 500).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
                 : "12";
@@ -4266,6 +4269,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 RollLabel = string.IsNullOrWhiteSpace(OffloadRollLabel) ? "001" : OffloadRollLabel.Trim(),
                 VerificationMode = OffloadVerificationMode,
                 VerificationTiming = OffloadVerificationTiming,
+                PartialFilePolicy = ResolveSelectedPartialFilePolicy(),
                 IgnoreHiddenFiles = OffloadIgnoreHiddenFiles,
                 HiddenIgnorePatterns = ActiveProject?.OffloadHiddenIgnorePatterns?.ToList() ?? OffloadHiddenFileDefaults.CreateDefaultList(),
                 AutoEjectSource = OffloadAutoEjectSource,

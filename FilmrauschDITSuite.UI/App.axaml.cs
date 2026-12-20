@@ -114,14 +114,23 @@ public partial class App : Application
 
         SetupTrayIcon(desktop, _mainWindow);
 
-        // When a second launch attempt occurs, bring this existing instance to the front!
-        Program.StartActivationListener(() => Dispatcher.UIThread.Post(() =>
-        {
-            if (_mainWindow != null && !_isShuttingDown)
+        // When a second launch attempt occurs (or a filmrausch-dit:// deep link is clicked), bring this instance to front!
+        Program.StartActivationListener(
+            () => Dispatcher.UIThread.Post(() =>
             {
-                RestoreMainWindow(_mainWindow);
-            }
-        }));
+                if (_mainWindow != null && !_isShuttingDown)
+                {
+                    RestoreMainWindow(_mainWindow);
+                }
+            }),
+            deepLink => Dispatcher.UIThread.Post(() =>
+            {
+                if (_mainWindow != null && !_isShuttingDown)
+                {
+                    RestoreMainWindow(_mainWindow);
+                    vm.HandleIncomingDeepLink(deepLink);
+                }
+            }));
 
         desktop.MainWindow = _mainWindow;
 

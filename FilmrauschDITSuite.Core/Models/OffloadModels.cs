@@ -431,6 +431,7 @@ namespace FilmrauschDITSuite.Core.Models
         public string RollLabel { get; set; } = "001";
         public string VerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
         public OffloadVerificationTiming VerificationTiming { get; set; } = OffloadVerificationTiming.AfterEachClip;
+        public PartialFileCleanupPolicy PartialFilePolicy { get; set; } = PartialFileCleanupPolicy.RemoveAndList;
         public bool IgnoreHiddenFiles { get; set; } = true;
         public List<string> HiddenIgnorePatterns { get; set; } = OffloadHiddenFileDefaults.CreateDefaultList();
         public Dictionary<string, OffloadConflictAction> PerFileConflictDecisions { get; set; } = new(StringComparer.OrdinalIgnoreCase);

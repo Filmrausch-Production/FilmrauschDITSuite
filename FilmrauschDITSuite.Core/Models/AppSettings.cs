@@ -8,6 +8,12 @@ namespace FilmrauschDITSuite.Core.Models
         Override
     }
 
+    public enum PartialFileCleanupPolicy
+    {
+        RemoveAndList,
+        KeepFlaggedIncomplete
+    }
+
     public class AppSettings
     {
         // Active Production Context (persisted last-opened project + global operator default)
@@ -28,6 +34,7 @@ namespace FilmrauschDITSuite.Core.Models
         public bool RunOnWindowsStartup { get; set; } = false;
         public string DefaultHashAlgo { get; set; } = "xxHash64 (Ultra-Fast Camera Standard)";
         public string HashRetries { get; set; } = "3";
+        public PartialFileCleanupPolicy PartialFileOnCancel { get; set; } = PartialFileCleanupPolicy.RemoveAndList;
         public bool EnableAudioChimes { get; set; } = true;
         public double CloudBandwidthLimitMBps { get; set; } = 0; // 0 = Unlimited
         public string GoogleOAuthClientId { get; set; } = string.Empty;

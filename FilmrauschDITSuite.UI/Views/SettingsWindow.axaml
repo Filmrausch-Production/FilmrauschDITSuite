@@ -327,6 +327,13 @@
 									</StackPanel>
 								</Grid>
 
+								<StackPanel Spacing="5" Margin="0,12,0,0">
+									<TextBlock Text="Partial files on cancel (interrupted mid-write)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+									<ComboBox ItemsSource="{Binding PartialFilePolicyOptions}" SelectedItem="{Binding SettingsPartialFilePolicy}"
+                                              HorizontalAlignment="Stretch" FontSize="12.5"
+                                              Background="{DynamicResource FldBrush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource Ln2Brush}"/>
+								</StackPanel>
+
 								<StackPanel Spacing="5">
 									<TextBlock Text="Global Ignored Files &amp; Folders (comma-separated)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 									<TextBox Text="{Binding SettingsGlobalIgnores}" Classes="field"/>

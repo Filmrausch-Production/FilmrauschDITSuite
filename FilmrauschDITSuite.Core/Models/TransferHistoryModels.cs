@@ -107,6 +107,14 @@ namespace FilmrauschDITSuite.Core.Models
             string.Equals(f.NormalizedState, "Incomplete", StringComparison.OrdinalIgnoreCase));
 
         [JsonIgnore]
+        public bool HasUnverifiedFiles => UnverifiedFilesCount > 0;
+
+        [JsonIgnore]
+        public bool CanResume =>
+            string.Equals(Status, "Cancelled", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Status, "Partial", StringComparison.OrdinalIgnoreCase);
+
+        [JsonIgnore]
         public long EffectiveTotalBytesTransferred => TotalBytesTransferred > 0
             ? TotalBytesTransferred
             : Files.Where(f => f.ActionKind is "Copied" or "Updated" &&
