@@ -19,6 +19,82 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private int _offloadPreflightTabIndex; // 0=Renames, 1=Skipped, 2=Ignored, 3=Folders
         [ObservableProperty] private bool _offloadPreflightConfirmOnlineOnly;
         [ObservableProperty] private string _offloadPreflightDriftWarning = string.Empty;
+        [ObservableProperty] private string _offloadRenameValidationError = string.Empty;
+
+        private const string StatusOkColor = "#34D399";
+        private const string StatusWarnColor = "#F5B14C";
+        private const string StatusErrColor = "#FF8A8A";
+
+        private bool HasSelectedSourceClips =>
+            HasOffloadSource &&
+            (OffloadSelectableFiles.Count == 0 || OffloadSelectableFiles.Any(f => f.IsSelected));
+
+        private bool IsPartialCardSelection =>
+            OffloadSelectableFiles.Count > 0 &&
+            OffloadSelectableFiles.Count(f => f.IsSelected) < OffloadSelectableFiles.Count;
+
+        public string ReadyCardTitle
+        {
+            get
+            {
+                if (!CanOpenOffloadPreflight || !string.IsNullOrWhiteSpace(OffloadRenameValidationError) || HasOffloadPreFlightError)
+                    return "Not ready";
+                int total = OffloadDestinationChecks.Count;
+                int online = OffloadDestinationChecks.Count(d => d.IsOnline);
+                if ((total > 0 && online < total) || (OffloadFakeFormatBeforeEject && (online < 2 || IsPartialCardSelection)))
+                    return "Review warnings";
+                return "Ready to offload";
+            }
+        }
+
+        public string ReadySourceIcon => HasSelectedSourceClips ? "✓" : "✕";
+        public string ReadySourceColor => HasSelectedSourceClips ? StatusOkColor : StatusErrColor;
+
+        public string ReadyTargetsIcon
+        {
+            get
+            {
+                int total = OffloadDestinationChecks.Count;
+                int online = OffloadDestinationChecks.Count(d => d.IsOnline);
+                if (total == 0 || online == 0) return "✕";
+                if (OffloadDestinationChecks.Where(d => d.IsOnline).Any(d => !d.HasEnoughSpace)) return "✕";
+                if (online < total) return "!";
+                return "✓";
+            }
+        }
+
+        public string ReadyTargetsColor => ReadyTargetsIcon switch
+        {
+            "✓" => StatusOkColor,
+            "!" => StatusWarnColor,
+            _ => StatusErrColor
+        };
+
+        public string ReadyVerifyIcon =>
+            string.IsNullOrWhiteSpace(OffloadVerificationMode) || OffloadVerificationMode.Contains("None", StringComparison.OrdinalIgnoreCase)
+                ? "!" : "✓";
+        public string ReadyVerifyColor => ReadyVerifyIcon == "✓" ? StatusOkColor : StatusWarnColor;
+
+        public string ReadyNamingIcon =>
+            !string.IsNullOrWhiteSpace(OffloadRenameValidationError) ? "✕"
+            : string.IsNullOrWhiteSpace(OffloadResolvedPreview) ? "!" : "✓";
+        public string ReadyNamingColor => ReadyNamingIcon switch
+        {
+            "✓" => StatusOkColor,
+            "!" => StatusWarnColor,
+            _ => StatusErrColor
+        };
+
+        public string ReadyPostActionsIcon
+        {
+            get
+            {
+                int online = OffloadDestinationChecks.Count(d => d.IsOnline);
+                if (OffloadFakeFormatBeforeEject && (online < 2 || IsPartialCardSelection)) return "!";
+                return "✓";
+            }
+        }
+        public string ReadyPostActionsColor => ReadyPostActionsIcon == "✓" ? StatusOkColor : StatusWarnColor;
 
         public bool IsOffloadPreflightRenamesTab => OffloadPreflightTabIndex == 0;
         public bool IsOffloadPreflightSkippedTab => OffloadPreflightTabIndex == 1;
@@ -47,12 +123,19 @@ namespace FilmrauschDITSuite.UI.ViewModels
         // Board 21/22 Right-Hand "Ready to offload" summary card lines
         public bool CanOpenOffloadPreflight =>
             HasRealActiveProject &&
-            HasOffloadSource &&
+            HasSelectedSourceClips &&
+            string.IsNullOrWhiteSpace(OffloadRenameValidationError) &&
             OffloadDestinationChecks.Any(d => d.IsOnline);
 
-        public string ReadySourceLine => HasOffloadSource
-            ? (string.IsNullOrWhiteSpace(OffloadSourceSummary) ? OffloadSourcePath : OffloadSourceSummary)
-            : "Drop or browse a camera card to begin";
+        public string ReadySourceLine
+        {
+            get
+            {
+                if (!HasOffloadSource) return "Drop or browse a camera card to begin";
+                if (!HasSelectedSourceClips) return "0 clips selected — check at least one clip";
+                return string.IsNullOrWhiteSpace(OffloadSourceSummary) ? OffloadSourcePath : OffloadSourceSummary;
+            }
+        }
 
         public string ReadyTargetsLine
         {
@@ -61,6 +144,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 int total = OffloadDestinationChecks.Count;
                 int online = OffloadDestinationChecks.Count(d => d.IsOnline);
                 if (total == 0) return "No backup targets configured in Project Settings";
+                if (online == 0) return $"0 of {total} backup target(s) online";
+                if (OffloadDestinationChecks.Where(d => d.IsOnline).Any(d => !d.HasEnoughSpace))
+                    return "Insufficient free space on one or more online targets";
                 return online == total
                     ? $"All {total} backup target(s) online and ready"
                     : $"{online} of {total} backup target(s) online";
@@ -69,17 +155,31 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public string ReadyVerifyLine => $"{OffloadVerificationMode} · {OffloadVerifyTimingChipText}";
 
-        public string ReadyNamingLine => string.IsNullOrWhiteSpace(OffloadResolvedPreview)
-            ? "Configure folder structure in Project Settings"
-            : $"{OffloadResolvedPreview} ({OffloadRenameRulesBadgeText})";
+        public string ReadyNamingLine
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(OffloadRenameValidationError))
+                    return OffloadRenameValidationError;
+                return string.IsNullOrWhiteSpace(OffloadResolvedPreview)
+                    ? "Configure folder structure in Project Settings"
+                    : $"{OffloadResolvedPreview} ({OffloadRenameRulesBadgeText})";
+            }
+        }
 
         public string ReadyPostActionsLine
         {
             get
             {
                 var parts = new List<string>();
+                int online = OffloadDestinationChecks.Count(d => d.IsOnline);
                 if (OffloadAutoGenerateProxies) parts.Add(OffloadAutoProxyQueueToCloud ? "Auto-Proxy + Cloud" : "Auto-Proxy");
-                if (OffloadFakeFormatBeforeEject) parts.Add("Fake-Format");
+                if (OffloadFakeFormatBeforeEject)
+                {
+                    parts.Add(online < 2 || IsPartialCardSelection
+                        ? "Fake-Format (blocked: needs ≥2 targets & full card)"
+                        : "Fake-Format");
+                }
                 if (OffloadAutoEjectSource) parts.Add("Auto-Eject");
                 return parts.Count > 0 ? string.Join(" · ", parts) : "No post-offload actions";
             }
@@ -91,6 +191,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             {
                 if (!HasRealActiveProject) return "Select or create a project in the top bar first.";
                 if (!HasOffloadSource) return "Drop a camera card or click Browse to enable Preflight.";
+                if (!HasSelectedSourceClips) return "Select at least one clip to offload.";
+                if (!string.IsNullOrWhiteSpace(OffloadRenameValidationError)) return OffloadRenameValidationError;
                 if (!OffloadDestinationChecks.Any(d => d.IsOnline)) return "Connect at least one project backup drive to continue.";
                 if (HasOffloadPreFlightError && !string.IsNullOrWhiteSpace(OffloadPreFlightError)) return OffloadPreFlightError;
                 return "Opens mandatory Preflight preview before copying a single byte.";
@@ -128,6 +230,17 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public void NotifyOffloadReadySummaryChanged()
         {
+            OnPropertyChanged(nameof(ReadyCardTitle));
+            OnPropertyChanged(nameof(ReadySourceIcon));
+            OnPropertyChanged(nameof(ReadySourceColor));
+            OnPropertyChanged(nameof(ReadyTargetsIcon));
+            OnPropertyChanged(nameof(ReadyTargetsColor));
+            OnPropertyChanged(nameof(ReadyVerifyIcon));
+            OnPropertyChanged(nameof(ReadyVerifyColor));
+            OnPropertyChanged(nameof(ReadyNamingIcon));
+            OnPropertyChanged(nameof(ReadyNamingColor));
+            OnPropertyChanged(nameof(ReadyPostActionsIcon));
+            OnPropertyChanged(nameof(ReadyPostActionsColor));
             OnPropertyChanged(nameof(CanOpenOffloadPreflight));
             OnPropertyChanged(nameof(ReadySourceLine));
             OnPropertyChanged(nameof(ReadyTargetsLine));
@@ -135,6 +248,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             OnPropertyChanged(nameof(ReadyNamingLine));
             OnPropertyChanged(nameof(ReadyPostActionsLine));
             OnPropertyChanged(nameof(ReadySafetyCaption));
+            OnPropertyChanged(nameof(HeaderTargetsStatusText));
+            OnPropertyChanged(nameof(HeaderTargetsStatusColor));
         }
 
         [RelayCommand]

@@ -4142,11 +4142,24 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 }
             }
 
+            var customAutofill = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (ActiveProject?.CustomAutofillFields != null)
+            {
+                foreach (var cf in ActiveProject.CustomAutofillFields)
+                {
+                    if (!string.IsNullOrWhiteSpace(cf.Key))
+                        customAutofill[cf.Key.Trim()] = cf.Value ?? string.Empty;
+                }
+            }
+
+            string srcHwId = _volumeManager.GetHardwareIdForPath(OffloadSourcePath);
             return new OffloadRequest
             {
                 CustomOffloadName = OffloadCustomName?.Trim() ?? string.Empty,
                 SourcePath = OffloadSourcePath,
-                SourceVolumeSerial = _volumeManager.GetHardwareIdForPath(OffloadSourcePath),
+                SourceVolumeSerial = srcHwId,
+                SourceHardwareSerial = srcHwId,
+                CustomAutofillValues = customAutofill,
                 DestinationRoots = OffloadDestinationRoots.ToList(),
                 FolderTokenTemplate = OffloadFolderTemplate,
                 CameraLabel = string.IsNullOrWhiteSpace(OffloadCameraLabel) ? "CamA" : OffloadCameraLabel.Trim(),
@@ -4280,11 +4293,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     contextMap[sf.RelativePath] = sf.ContextFolder.Trim();
             }
 
-            var (targetBySource, _) = RegexRenameEngine.ResolveBatchTargets(
+            var tokenCtx = BuildCurrentOffloadRequest();
+            var (targetBySource, renameVal) = RegexRenameEngine.ResolveBatchTargets(
                 selected.Select(f => f.RelativePath),
                 OffloadRenameRules.ToList(),
                 contextMap,
-                maxPreviewItems: 0);
+                maxPreviewItems: 0,
+                tokenContext: tokenCtx);
+
+            OffloadRenameValidationError = renameVal.IsValid ? string.Empty : renameVal.ErrorMessage;
 
             foreach (var sf in OffloadSelectableFiles)
             {
@@ -4441,7 +4458,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                     .Take(25)
                                     .Select(f => Path.GetRelativePath(OffloadSourcePath, f))
                                     .ToList());
-                        var prev = RegexRenameEngine.ValidateAndPreview(sampleRel, OffloadRenameRules.ToList(), 15, req.PerFileContextFolders);
+                        var prev = RegexRenameEngine.ValidateAndPreview(sampleRel, OffloadRenameRules.ToList(), 15, req.PerFileContextFolders, req);
                         foreach (var item in prev.Previews) OffloadRenamePreviews.Add(item);
                     }
                 }

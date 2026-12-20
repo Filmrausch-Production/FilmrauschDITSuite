@@ -827,30 +827,30 @@
 							<Border Grid.Column="2" Classes="card" VerticalAlignment="Top">
 								<StackPanel Spacing="14">
 									<Grid ColumnDefinitions="*, Auto">
-										<TextBlock Grid.Column="0" Text="Ready to offload" Classes="card-title" VerticalAlignment="Center"/>
+										<TextBlock Grid.Column="0" Text="{Binding ReadyCardTitle}" Classes="card-title" VerticalAlignment="Center"/>
 										<Button Grid.Column="1" Content="Override..." Command="{Binding OpenOverrideDrawerCommand}" Classes="btn-ghost btn-sm"/>
 									</Grid>
 
-									<!-- 5 Concise Status Lines -->
+									<!-- 5 Dynamic Honest Status Lines (✓ green / ! amber / ✕ red) -->
 									<StackPanel Spacing="9">
 										<Grid ColumnDefinitions="20, *">
-											<TextBlock Grid.Column="0" Text="✓" Foreground="{DynamicResource MintBrush}" FontWeight="Bold"/>
+											<TextBlock Grid.Column="0" Text="{Binding ReadySourceIcon}" Foreground="{Binding ReadySourceColor}" FontWeight="Bold"/>
 											<TextBlock Grid.Column="1" Text="{Binding ReadySourceLine}" FontSize="12" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
 										</Grid>
 										<Grid ColumnDefinitions="20, *">
-											<TextBlock Grid.Column="0" Text="✓" Foreground="{DynamicResource MintBrush}" FontWeight="Bold"/>
+											<TextBlock Grid.Column="0" Text="{Binding ReadyTargetsIcon}" Foreground="{Binding ReadyTargetsColor}" FontWeight="Bold"/>
 											<TextBlock Grid.Column="1" Text="{Binding ReadyTargetsLine}" FontSize="12" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
 										</Grid>
 										<Grid ColumnDefinitions="20, *">
-											<TextBlock Grid.Column="0" Text="✓" Foreground="{DynamicResource MintBrush}" FontWeight="Bold"/>
+											<TextBlock Grid.Column="0" Text="{Binding ReadyVerifyIcon}" Foreground="{Binding ReadyVerifyColor}" FontWeight="Bold"/>
 											<TextBlock Grid.Column="1" Text="{Binding ReadyVerifyLine}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 										</Grid>
 										<Grid ColumnDefinitions="20, *">
-											<TextBlock Grid.Column="0" Text="✓" Foreground="{DynamicResource MintBrush}" FontWeight="Bold"/>
+											<TextBlock Grid.Column="0" Text="{Binding ReadyNamingIcon}" Foreground="{Binding ReadyNamingColor}" FontWeight="Bold"/>
 											<TextBlock Grid.Column="1" Text="{Binding ReadyNamingLine}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 										</Grid>
 										<Grid ColumnDefinitions="20, *">
-											<TextBlock Grid.Column="0" Text="✓" Foreground="{DynamicResource MintBrush}" FontWeight="Bold"/>
+											<TextBlock Grid.Column="0" Text="{Binding ReadyPostActionsIcon}" Foreground="{Binding ReadyPostActionsColor}" FontWeight="Bold"/>
 											<TextBlock Grid.Column="1" Text="{Binding ReadyPostActionsLine}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 										</Grid>
 									</StackPanel>
