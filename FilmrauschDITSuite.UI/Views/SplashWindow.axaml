@@ -3,49 +3,38 @@
         x:Class="FilmrauschDITSuite.UI.Views.SplashWindow"
         Icon="/Assets/filmrausch.ico"
         Title="Filmrausch DIT Suite"
-        Width="440" Height="215"
+        Width="440" Height="220"
         WindowStartupLocation="CenterScreen"
         WindowDecorations="None"
         CanResize="False"
         ShowInTaskbar="False"
         Topmost="True"
-        Background="#05080C" Foreground="#E8ECEF">
+        Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}">
 
-	<Border BorderBrush="#DFCA9B" BorderThickness="1.5" CornerRadius="10" Background="#05080C" Padding="28,24">
+	<Border BorderBrush="{StaticResource GoldBrush}" BorderThickness="1.5" CornerRadius="12" Background="{DynamicResource Bg1Brush}" Padding="28,24">
 		<Grid RowDefinitions="Auto, *, Auto">
-			<!-- Brand Header with Official Filmrausch Vector Camera Mark -->
+			<!-- Brand Header with Official Filmrausch Camera Mark -->
 			<StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
-				<Viewbox Width="34" Height="34" VerticalAlignment="Center">
-					<Canvas Width="4500" Height="4500">
-						<Path Data="M2992.604,1697.195l0,1557.608c0,27.596 -22.404,50 -50,50l-2220.652,0c-27.596,0 -50,-22.404 -50,-50l0,-1557.608c0,-27.596 22.404,-50 50,-50l2220.652,0c27.596,0 50,22.404 50,50Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
-						<Path Data="M671.952,2254.984l-265.281,0l0,442.029l265.281,0" Stroke="#F6E4B9" StrokeThickness="115" StrokeLineCap="Round" StrokeJoin="Round"/>
-						<Ellipse Canvas.Left="892.967" Canvas.Top="818.391" Width="828.804" Height="828.804" Stroke="#F6E4B9" StrokeThickness="130"/>
-						<Ellipse Canvas.Left="1224.489" Canvas.Top="1149.913" Width="165.76" Height="165.76" Fill="#F6E4B9"/>
-						<Ellipse Canvas.Left="1721.771" Canvas.Top="542.123" Width="1105.072" Height="1105.072" Stroke="#F6E4B9" StrokeThickness="130"/>
-						<Ellipse Canvas.Left="2163.8" Canvas.Top="984.152" Width="221.014" Height="221.014" Fill="#F6E4B9"/>
-						<Path Data="M2992.604,2033.97l773.551,-276.268l0,1436.594l-773.551,-276.268l0,-884.058Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
-						<Path Data="M3987.169,1545.021l0,1806.703c0,4.599 -3.734,8.333 -8.333,8.333l-204.348,0c-4.599,0 -8.333,-3.734 -8.333,-8.333l0,-1806.703c0,-4.599 3.734,-8.333 8.333,-8.333l204.348,0c4.599,0 8.333,3.734 8.333,8.333Z" Stroke="#F6E4B9" StrokeThickness="130" StrokeLineCap="Round" StrokeJoin="Round"/>
-						<Path Data="M1058.727,2144.477l552.536,0 M1058.727,2365.492l331.522,0 M1058.727,2918.028l0,165.761 M1252.115,2918.028l0,165.761 M1445.503,2918.028l0,165.761 M1638.89,2918.028l0,165.761" Stroke="#F6E4B9" StrokeThickness="105" StrokeLineCap="Round"/>
-						<Ellipse Canvas.Left="2163.8" Canvas.Top="2254.984" Width="331.522" Height="331.522" Stroke="#F6E4B9" StrokeThickness="105"/>
-					</Canvas>
-				</Viewbox>
+				<Border Background="{DynamicResource RailBrush}" CornerRadius="10" Padding="7">
+					<Image Source="avares://FilmrauschDITSuite/Assets/filmrausch-icon-gold.png" Width="32" Height="32"/>
+				</Border>
 				<StackPanel VerticalAlignment="Center" Spacing="1">
-					<TextBlock Text="FILMRAUSCH" FontSize="20" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="2.5"/>
-					<TextBlock x:Name="VersionSubtitleText" Text="DIT SUITE" FontSize="10.5" Foreground="#71717A" LetterSpacing="1.2"/>
+					<TextBlock Text="FILMRAUSCH" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="2.2"/>
+					<TextBlock x:Name="VersionSubtitleText" Text="DIT SUITE" FontSize="10.5" Foreground="{DynamicResource Tx2Brush}" LetterSpacing="1.2"/>
 				</StackPanel>
 			</StackPanel>
 
 			<!-- Live Status Headline & Subtitle -->
 			<StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="5" Margin="0,12,0,12">
 				<TextBlock x:Name="HeadlineText" Text="Starting Filmrausch DIT Suite..."
-                           FontSize="13.5" FontWeight="SemiBold" Foreground="#E8ECEF" HorizontalAlignment="Center"/>
+                           FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" HorizontalAlignment="Center"/>
 				<TextBlock x:Name="SubtitleText" Text="Initializing projects, hardware bay &amp; sync profiles..."
-                           FontSize="11.5" Foreground="#9EC3E8" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                           FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
 			</StackPanel>
 
 			<!-- Smooth Animated Indeterminate Progress Bar -->
 			<ProgressBar Grid.Row="2" IsIndeterminate="True" Height="5" CornerRadius="3"
-                         Background="#0A1118" Foreground="#DFCA9B"/>
+                         Background="{DynamicResource Bg2Brush}" Foreground="{StaticResource GoldBrush}"/>
 		</Grid>
 	</Border>
 </Window>

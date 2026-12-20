@@ -14,6 +14,26 @@ namespace FilmrauschDITSuite.UI.ViewModels
     {
         // --- APPEARANCE & THEME ENGINE (Board 26 / Phase 0) ---
 
+        [ObservableProperty] private int _settingsHubSectionIndex = 0; // 0=Appearance, 1=General, 2=Verification, 3=Updates
+        public bool IsSettingsAppearanceSection => SettingsHubSectionIndex == 0;
+        public bool IsSettingsGeneralSection => SettingsHubSectionIndex == 1;
+        public bool IsSettingsVerificationSection => SettingsHubSectionIndex == 2;
+        public bool IsSettingsUpdatesSection => SettingsHubSectionIndex == 3;
+
+        partial void OnSettingsHubSectionIndexChanged(int value)
+        {
+            OnPropertyChanged(nameof(IsSettingsAppearanceSection));
+            OnPropertyChanged(nameof(IsSettingsGeneralSection));
+            OnPropertyChanged(nameof(IsSettingsVerificationSection));
+            OnPropertyChanged(nameof(IsSettingsUpdatesSection));
+        }
+
+        [RelayCommand]
+        private void SelectSettingsHubSection(string? indexStr)
+        {
+            if (int.TryParse(indexStr, out int idx)) SettingsHubSectionIndex = idx;
+        }
+
         [ObservableProperty] private ThemeMode _appearanceThemeMode = ThemeMode.Dark;
         [ObservableProperty] private SunScheduleMode _appearanceScheduleMode = SunScheduleMode.AutomaticSun;
         [ObservableProperty] private string _appearanceCitySearch = string.Empty;

@@ -12,26 +12,26 @@
         MinWidth="740" MinHeight="580"
         WindowStartupLocation="CenterOwner"
         CanResize="True"
-        Background="#05080C" Foreground="#E8ECEF">
+        Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}">
 
 	<Window.Styles>
 		<Style Selector="TabItem">
 			<Setter Property="FontSize" Value="12.5"/>
 			<Setter Property="FontWeight" Value="SemiBold"/>
-			<Setter Property="Foreground" Value="#A1A1AA"/>
+			<Setter Property="Foreground" Value="{DynamicResource Tx2Brush}"/>
 			<Setter Property="Padding" Value="14,8"/>
 		</Style>
 		<Style Selector="TabItem:selected">
-			<Setter Property="Foreground" Value="#DFCA9B"/>
+			<Setter Property="Foreground" Value="{DynamicResource GtxBrush}"/>
 		</Style>
 	</Window.Styles>
 
-	<Border Padding="24,20" BorderBrush="#DFCA9B" BorderThickness="1">
+	<Border Padding="24,20" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1">
 		<Grid RowDefinitions="Auto, *, Auto">
 			<StackPanel Grid.Row="0" Spacing="2" Margin="0,0,0,12">
-				<TextBlock Text="{Binding ProjectEditorTitle}" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
+				<TextBlock Text="{Binding ProjectEditorTitle}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}"/>
 				<TextBlock Text="Single source of truth for production metadata, shooting days, folder structure, renaming rules, and auto-proxy delivery."
-                           FontSize="12" Foreground="#71717A"/>
+                           FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 			</StackPanel>
 
 			<TabControl Grid.Row="1" SelectedIndex="{Binding EditProjectSelectedTabIndex}" Background="Transparent" Padding="0">
@@ -44,58 +44,58 @@
 							<!-- Project Name, Numeric Shooting Day & Actual Shoot Date -->
 							<Grid ColumnDefinitions="1.7*, 12, 0.8*, 12, 1.1*">
 								<StackPanel Grid.Column="0" Spacing="5">
-									<TextBlock Text="Project Name" FontSize="12" Foreground="#9EC3E8"/>
-									<TextBox Text="{Binding EditProjectName}" PlaceholderText="e.g., Commercial_BMW_2026" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									<TextBlock Text="Project Name" FontSize="12" Foreground="{DynamicResource BlueBrush}"/>
+									<TextBox Text="{Binding EditProjectName}" PlaceholderText="e.g., Commercial_BMW_2026" Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 								</StackPanel>
 
 								<StackPanel Grid.Column="2" Spacing="5">
-									<TextBlock Text="Active Shoot Day" FontSize="12" Foreground="#9EC3E8"/>
+									<TextBlock Text="Active Shoot Day" FontSize="12" Foreground="{DynamicResource BlueBrush}"/>
 									<NumericUpDown Value="{Binding EditProjectShootDay}" Minimum="1" Maximum="999" Increment="1" FormatString="0"
-                                                   Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+                                                   Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 								</StackPanel>
 
 								<StackPanel Grid.Column="4" Spacing="5">
-									<TextBlock Text="Active Date (YYYY-MM-DD)" FontSize="12" Foreground="#9EC3E8"/>
-									<TextBox Text="{Binding EditProjectShootDayDateIso}" PlaceholderText="2026-12-18" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									<TextBlock Text="Active Date (YYYY-MM-DD)" FontSize="12" Foreground="{DynamicResource BlueBrush}"/>
+									<TextBox Text="{Binding EditProjectShootDayDateIso}" PlaceholderText="2026-12-18" Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 								</StackPanel>
 							</Grid>
 
 							<!-- 3-Column Shooting Days Schedule Table -->
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
 								<StackPanel Spacing="8">
 									<Grid ColumnDefinitions="*, Auto">
 										<StackPanel Grid.Column="0" Spacing="2">
-											<TextBlock Text="SHOOTING DAYS SCHEDULE" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
-											<TextBlock Text="Pre-configure shooting days for {ShootDay}, {ShootDayName}, and Daily PDF Reports." FontSize="11" Foreground="#71717A"/>
+											<TextBlock Text="SHOOTING DAYS SCHEDULE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
+											<TextBlock Text="Pre-configure shooting days for {ShootDay}, {ShootDayName}, and Daily PDF Reports." FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
 										</StackPanel>
 										<Button Grid.Column="1" Content="+ Add Day" Command="{Binding AddProjectShootDayRowCommand}"
-                                                Background="#9EC3E8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,5" CornerRadius="4" VerticalAlignment="Center"/>
+                                                Background="{DynamicResource BbgBrush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource BlueBrush}" BorderThickness="1" FontWeight="Bold" FontSize="11" Padding="12,5" CornerRadius="4" VerticalAlignment="Center"/>
 									</Grid>
 
 									<!-- Table Column Header -->
 									<Grid ColumnDefinitions="120, 10, *, 10, 140, 34" Margin="4,4,4,0">
-										<TextBlock Grid.Column="0" Text="DAY #" FontSize="10" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="0.8"/>
-										<TextBlock Grid.Column="2" Text="TITLE / LOCATION" FontSize="10" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="0.8"/>
-										<TextBlock Grid.Column="4" Text="DATE (OPTIONAL)" FontSize="10" FontWeight="Bold" Foreground="#71717A" LetterSpacing="0.8"/>
+										<TextBlock Grid.Column="0" Text="DAY #" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}" LetterSpacing="0.8"/>
+										<TextBlock Grid.Column="2" Text="TITLE / LOCATION" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}" LetterSpacing="0.8"/>
+										<TextBlock Grid.Column="4" Text="DATE (OPTIONAL)" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Tx2Brush}" LetterSpacing="0.8"/>
 									</Grid>
 
 									<!-- Table Rows -->
 									<ItemsControl ItemsSource="{Binding EditProjectShootDays}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:ShootDayScheduleRow">
-												<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="6,5" Margin="0,0,0,5">
+												<Border Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="4" Padding="6,5" Margin="0,0,0,5">
 													<Grid ColumnDefinitions="114, 10, *, 10, 140, 34">
 														<NumericUpDown Grid.Column="0" Value="{Binding DayNumberValue}" Minimum="1" Maximum="999" Increment="1" FormatString="00"
                                                                        MinWidth="112" HorizontalAlignment="Stretch"
-                                                                       Background="#0A1118" Foreground="#DFCA9B" BorderBrush="#2A2A2A" FontSize="12"/>
+                                                                       Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" FontSize="12"/>
 														<TextBox Grid.Column="2" Text="{Binding Title}" PlaceholderText="e.g., Studio A — Interviews"
-                                                                 Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A" FontSize="12" VerticalAlignment="Center"/>
+                                                                 Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}" FontSize="12" VerticalAlignment="Center"/>
 														<TextBox Grid.Column="4" Text="{Binding DateIso}" PlaceholderText="YYYY-MM-DD"
-                                                                 Background="#0A1118" Foreground="#A1A1AA" BorderBrush="#2A2A2A" FontSize="12" VerticalAlignment="Center"/>
+                                                                 Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource Tx2Brush}" BorderBrush="{DynamicResource LnBrush}" FontSize="12" VerticalAlignment="Center"/>
 														<Button Grid.Column="5" Content="✕"
                                                                 Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).RemoveProjectShootDayRowCommand}"
                                                                 CommandParameter="{Binding}"
-                                                                Background="Transparent" Foreground="#EF4444" FontSize="11.5" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                Background="Transparent" Foreground="{DynamicResource RedBrush}" FontSize="11.5" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 													</Grid>
 												</Border>
 											</DataTemplate>
@@ -107,52 +107,52 @@
 							<!-- Production & Client -->
 							<Grid ColumnDefinitions="*, 14, *">
 								<StackPanel Grid.Column="0" Spacing="5">
-									<TextBlock Text="Production Company" FontSize="12" Foreground="#71717A"/>
-									<TextBox Text="{Binding EditProjectProduction}" PlaceholderText="e.g., Filmrausch Production" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									<TextBlock Text="Production Company" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+									<TextBox Text="{Binding EditProjectProduction}" PlaceholderText="e.g., Filmrausch Production" Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 								</StackPanel>
 
 								<StackPanel Grid.Column="2" Spacing="5">
-									<TextBlock Text="Client" FontSize="12" Foreground="#71717A"/>
-									<TextBox Text="{Binding EditProjectClient}" PlaceholderText="e.g., Client / Agency" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									<TextBlock Text="Client" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+									<TextBox Text="{Binding EditProjectClient}" PlaceholderText="e.g., Client / Agency" Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 								</StackPanel>
 							</Grid>
 
 							<!-- Director & DoP -->
 							<Grid ColumnDefinitions="*, 14, *">
 								<StackPanel Grid.Column="0" Spacing="5">
-									<TextBlock Text="Regisseur / Director" FontSize="12" Foreground="#71717A"/>
-									<TextBox Text="{Binding EditProjectDirector}" PlaceholderText="Director name" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									<TextBlock Text="Regisseur / Director" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+									<TextBox Text="{Binding EditProjectDirector}" PlaceholderText="Director name" Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 								</StackPanel>
 
 								<StackPanel Grid.Column="2" Spacing="5">
-									<TextBlock Text="DoP / Cinematographer" FontSize="12" Foreground="#71717A"/>
-									<TextBox Text="{Binding EditProjectDop}" PlaceholderText="Director of Photography" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									<TextBlock Text="DoP / Cinematographer" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+									<TextBox Text="{Binding EditProjectDop}" PlaceholderText="Director of Photography" Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 								</StackPanel>
 							</Grid>
 
 							<!-- DIT Override & Custom Logo -->
 							<Grid ColumnDefinitions="*, 14, 1.4*">
 								<StackPanel Grid.Column="0" Spacing="5">
-									<TextBlock Text="DIT / Data Wrangler (optional override)" FontSize="12" Foreground="#71717A"/>
-									<TextBox Text="{Binding EditProjectOperator}" PlaceholderText="Uses global operator if empty" Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+									<TextBlock Text="DIT / Data Wrangler (optional override)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+									<TextBox Text="{Binding EditProjectOperator}" PlaceholderText="Uses global operator if empty" Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 								</StackPanel>
 
 								<StackPanel Grid.Column="2" Spacing="5">
-									<TextBlock Text="Custom Report Logo (PNG / JPG — PDF headers)" FontSize="12" Foreground="#71717A"/>
+									<TextBlock Text="Custom Report Logo (PNG / JPG — PDF headers)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 									<Grid ColumnDefinitions="*, Auto, Auto">
-										<TextBox Grid.Column="0" Text="{Binding EditProjectLogoPath}" PlaceholderText="No custom logo..." Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A" Margin="0,0,6,0"/>
-										<Button Grid.Column="1" Content="Browse..." Click="BrowseLogo_Click" Background="#9EC3E8" Foreground="Black" FontWeight="SemiBold" Padding="12,6" CornerRadius="4" Margin="0,0,6,0"/>
-										<Button Grid.Column="2" Content="Clear" Click="ClearLogo_Click" Background="#0A1118" Foreground="#A1A1AA" BorderBrush="#2A2A2A" BorderThickness="1" Padding="10,6" CornerRadius="4"/>
+										<TextBox Grid.Column="0" Text="{Binding EditProjectLogoPath}" PlaceholderText="No custom logo..." Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}" Margin="0,0,6,0"/>
+										<Button Grid.Column="1" Content="Browse..." Click="BrowseLogo_Click" Background="{DynamicResource BbgBrush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource BlueBrush}" BorderThickness="1" FontWeight="SemiBold" Padding="12,6" CornerRadius="4" Margin="0,0,6,0"/>
+										<Button Grid.Column="2" Content="Clear" Click="ClearLogo_Click" Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource Tx2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" Padding="10,6" CornerRadius="4"/>
 									</Grid>
 								</StackPanel>
 							</Grid>
 
 							<!-- Production Notes -->
 							<StackPanel Spacing="5">
-								<TextBlock Text="Production Notes (optional)" FontSize="12" Foreground="#71717A"/>
+								<TextBlock Text="Production Notes (optional)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 								<TextBox Text="{Binding EditProjectNotes}" AcceptsReturn="True" Height="64" TextWrapping="Wrap"
                                          PlaceholderText="Camera package, LUT notes, contact info for PDF reports..."
-                                         Background="#0A1118" Foreground="White" BorderBrush="#2A2A2A"/>
+                                         Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 							</StackPanel>
 						</StackPanel>
 					</ScrollViewer>
@@ -164,22 +164,22 @@
 						<StackPanel Spacing="14" Margin="0,0,6,0">
 
 							<!-- Project Offload Backup Locations & Card Safety -->
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
 								<StackPanel Spacing="10">
 									<Grid ColumnDefinitions="*, Auto">
-										<TextBlock Grid.Column="0" Text="PROJECT BACKUP TARGET DRIVES" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" VerticalAlignment="Center" LetterSpacing="0.8"/>
+										<TextBlock Grid.Column="0" Text="PROJECT BACKUP TARGET DRIVES" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" VerticalAlignment="Center" LetterSpacing="0.8"/>
 										<Button Grid.Column="1" Content="+ Add Backup Drive" Click="BrowseProjectOffloadDest_Click"
-                                                Background="#9EC3E8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,5" CornerRadius="4"/>
+                                                Background="{DynamicResource BbgBrush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource BlueBrush}" BorderThickness="1" FontWeight="Bold" FontSize="11" Padding="12,5" CornerRadius="4"/>
 									</Grid>
 
 									<ItemsControl ItemsSource="{Binding EditProjectOffloadDestinations}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate>
-												<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,5">
+												<Border Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,5">
 													<Grid ColumnDefinitions="*, Auto">
-														<TextBlock Grid.Column="0" Text="{Binding}" FontSize="12" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+														<TextBlock Grid.Column="0" Text="{Binding}" FontSize="12" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 														<Button Grid.Column="1" Content="✕" Click="RemoveProjectOffloadDest_Click" Tag="{Binding}"
-                                                                Background="Transparent" Foreground="#EF4444" FontSize="11" Padding="6,2"/>
+                                                                Background="Transparent" Foreground="{DynamicResource RedBrush}" FontSize="11" Padding="6,2"/>
 													</Grid>
 												</Border>
 											</DataTemplate>
@@ -187,56 +187,56 @@
 									</ItemsControl>
 
 									<StackPanel Spacing="4">
-										<TextBlock Text="Offload Checksum Algorithm" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBlock Text="Offload Checksum Algorithm" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
 										<ComboBox ItemsSource="{Binding VerificationModes}" SelectedItem="{Binding EditProjectOffloadVerificationMode}"
-                                                  HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+                                                  HorizontalAlignment="Stretch" Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}"/>
 									</StackPanel>
 
 									<StackPanel Spacing="4">
-										<TextBlock Text="Verification Mode (Spec B1)" FontSize="11" Foreground="#9EC3E8"/>
+										<TextBlock Text="Verification Mode (Spec B1)" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
 										<StackPanel Orientation="Horizontal" Spacing="16">
-											<RadioButton IsChecked="{Binding IsOffloadVerifyAtEnd}" Content="At end of transfer (inline hash + single-pass verify, easier on HDDs)" Foreground="#E8ECEF" FontSize="11.5"/>
-											<RadioButton IsChecked="{Binding IsOffloadVerifyPerClip}" Content="After each clip" Foreground="#E8ECEF" FontSize="11.5"/>
+											<RadioButton IsChecked="{Binding IsOffloadVerifyAtEnd}" Content="At end of transfer (inline hash + single-pass verify, easier on HDDs)" Foreground="{DynamicResource TxBrush}" FontSize="11.5"/>
+											<RadioButton IsChecked="{Binding IsOffloadVerifyPerClip}" Content="After each clip" Foreground="{DynamicResource TxBrush}" FontSize="11.5"/>
 										</StackPanel>
 									</StackPanel>
 
 									<WrapPanel Orientation="Horizontal">
-										<CheckBox IsChecked="{Binding OffloadSkipExistingVerified}" Content="Skip clips already backed up (per destination)" Foreground="#10B981" FontSize="11.5" Margin="0,0,16,4"/>
-										<CheckBox IsChecked="{Binding OffloadIgnoreHiddenFiles}" Content="Ignore hidden &amp; system files (.DS_Store, Thumbs.db, dot-files)" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,16,4"/>
-										<CheckBox IsChecked="{Binding EditProjectOffloadDoubleVerify}" Content="Double-verify source card" Foreground="#A1A1AA" FontSize="11.5" Margin="0,0,16,4"/>
-										<CheckBox IsChecked="{Binding EditProjectOffloadAutoEject}" Content="Auto-eject card after offload" Foreground="#9EC3E8" FontSize="11.5" Margin="0,0,16,4"/>
-										<CheckBox IsChecked="{Binding EditProjectOffloadFakeFormat}" Content="Parashoot Fake-Format before eject" Foreground="#DFCA9B" FontSize="11.5" Margin="0,0,16,4"/>
-										<CheckBox IsChecked="{Binding EditProjectOffloadRequireTwoTargets}" IsEnabled="{Binding EditProjectOffloadFakeFormat}" Content="Require ≥ 2 verified backups for Fake-Format" Foreground="#10B981" FontSize="11.5" Margin="0,0,16,4"/>
+										<CheckBox IsChecked="{Binding OffloadSkipExistingVerified}" Content="Skip clips already backed up (per destination)" Foreground="{DynamicResource MintBrush}" FontSize="11.5" Margin="0,0,16,4"/>
+										<CheckBox IsChecked="{Binding OffloadIgnoreHiddenFiles}" Content="Ignore hidden &amp; system files (.DS_Store, Thumbs.db, dot-files)" Foreground="{DynamicResource TxBrush}" FontSize="11.5" Margin="0,0,16,4"/>
+										<CheckBox IsChecked="{Binding EditProjectOffloadDoubleVerify}" Content="Double-verify source card" Foreground="{DynamicResource Tx2Brush}" FontSize="11.5" Margin="0,0,16,4"/>
+										<CheckBox IsChecked="{Binding EditProjectOffloadAutoEject}" Content="Auto-eject card after offload" Foreground="{DynamicResource BlueBrush}" FontSize="11.5" Margin="0,0,16,4"/>
+										<CheckBox IsChecked="{Binding EditProjectOffloadFakeFormat}" Content="Parashoot Fake-Format before eject" Foreground="{DynamicResource GtxBrush}" FontSize="11.5" Margin="0,0,16,4"/>
+										<CheckBox IsChecked="{Binding EditProjectOffloadRequireTwoTargets}" IsEnabled="{Binding EditProjectOffloadFakeFormat}" Content="Require ≥ 2 verified backups for Fake-Format" Foreground="{DynamicResource MintBrush}" FontSize="11.5" Margin="0,0,16,4"/>
 										<CheckBox IsChecked="{Binding EditProjectOffloadAllowSubfolderFakeFormat}"
                                                   Content="Allow Fake-Format / Auto-Eject on subfolder offloads (e.g., PRIVATE\M4ROOT\CLIP)"
                                                   ToolTip.Tip="When enabled, offloading a specific camera subfolder (instead of the drive root) will still Fake-Format and/or Auto-Eject the underlying camera card once verified."
-                                                  Foreground="#FBBF24" FontSize="11.5" Margin="0,0,0,4"/>
+                                                  Foreground="{DynamicResource AmbBrush}" FontSize="11.5" Margin="0,0,0,4"/>
 									</WrapPanel>
 								</StackPanel>
 							</Border>
 
 							<!-- Project Folder Structure Template (Mirrored 1:1 on Drives & Cloud!) -->
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
 								<StackPanel Spacing="8">
-									<TextBlock Text="PROJECT FOLDER STRUCTURE TEMPLATE (1:1 LOCAL DRIVES &amp; CLOUD)" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
-									<TextBox Text="{Binding OffloadFolderTemplate}" FontSize="13" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A" Padding="10,7"/>
+									<TextBlock Text="PROJECT FOLDER STRUCTURE TEMPLATE (1:1 LOCAL DRIVES &amp; CLOUD)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
+									<TextBox Text="{Binding OffloadFolderTemplate}" FontSize="13" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}" Padding="10,7"/>
 									<StackPanel Orientation="Horizontal" Spacing="8">
-										<TextBlock Text="LIVE PREVIEW:" FontSize="10" FontWeight="Bold" Foreground="#71717A" VerticalAlignment="Center"/>
-										<TextBlock Text="{Binding OffloadResolvedPreview}" FontSize="12" FontWeight="SemiBold" Foreground="#10B981" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+										<TextBlock Text="LIVE PREVIEW:" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+										<TextBlock Text="{Binding OffloadResolvedPreview}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 									</StackPanel>
 									<WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
-										<Button Content="+ {Project}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Project}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {ShootDay}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDay}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {ShootDayName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDayName}" Background="#05080C" Foreground="#10B981" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {Date}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Date}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {yyyy}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{yyyy}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {yy}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{yy}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {mm}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{mm}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {dd}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{dd}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {Cam}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Cam}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {Roll}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Roll}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {CardName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{CardName}" Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
-										<Button Content="+ {OffloadName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{OffloadName}" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,0,5"/>
+										<Button Content="+ {Project}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Project}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {ShootDay}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDay}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {ShootDayName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{ShootDayName}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource MintBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {Date}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Date}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {yyyy}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{yyyy}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {yy}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{yy}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {mm}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{mm}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {dd}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{dd}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {Cam}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Cam}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {Roll}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{Roll}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {CardName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{CardName}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,5,5"/>
+										<Button Content="+ {OffloadName}" Command="{Binding InsertOffloadTokenCommand}" CommandParameter="{}{OffloadName}" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="10.5" Padding="8,4" CornerRadius="4" Margin="0,0,0,5"/>
 									</WrapPanel>
 								</StackPanel>
 							</Border>
@@ -402,39 +402,39 @@
 				<TabItem Header="Auto-Proxy &amp; Cloud">
 					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
 						<StackPanel Spacing="14" Margin="0,0,6,0">
-							<Border Background="#0A1118" BorderBrush="#10B981" BorderThickness="1" CornerRadius="6" Padding="16">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource MintBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
 								<StackPanel Spacing="14">
 									<CheckBox IsChecked="{Binding OffloadAutoGenerateProxies}"
                                               Content="Automatically generate proxy media after verified card offloads"
-                                              FontSize="13" FontWeight="Bold" Foreground="#10B981"/>
+                                              FontSize="13" FontWeight="Bold" Foreground="{DynamicResource MintBrush}"/>
 
 									<StackPanel Spacing="12" IsEnabled="{Binding OffloadAutoGenerateProxies}">
 										<Grid ColumnDefinitions="1.3*, 12, 1.1*, 12, 0.9*, 12, 0.6*">
 											<StackPanel Grid.Column="0" Spacing="4">
-												<TextBlock Text="Where to Store Proxies" FontSize="11" Foreground="#9EC3E8"/>
-												<ComboBox ItemsSource="{Binding OffloadProxyTargetModeOptions}" SelectedItem="{Binding SelectedOffloadProxyTargetModeOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+												<TextBlock Text="Where to Store Proxies" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
+												<ComboBox ItemsSource="{Binding OffloadProxyTargetModeOptions}" SelectedItem="{Binding SelectedOffloadProxyTargetModeOption}" HorizontalAlignment="Stretch" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 											</StackPanel>
 											<StackPanel Grid.Column="2" Spacing="4">
-												<TextBlock Text="Codec Preset" FontSize="11" Foreground="#9EC3E8"/>
-												<ComboBox ItemsSource="{Binding ProxyCodecOptions}" SelectedItem="{Binding SelectedOffloadProxyCodecOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+												<TextBlock Text="Codec Preset" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
+												<ComboBox ItemsSource="{Binding ProxyCodecOptions}" SelectedItem="{Binding SelectedOffloadProxyCodecOption}" HorizontalAlignment="Stretch" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 											</StackPanel>
 											<StackPanel Grid.Column="4" Spacing="4">
-												<TextBlock Text="Resolution" FontSize="11" Foreground="#9EC3E8"/>
-												<ComboBox ItemsSource="{Binding ProxyResolutionOptions}" SelectedItem="{Binding SelectedOffloadProxyResolutionOption}" HorizontalAlignment="Stretch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+												<TextBlock Text="Resolution" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
+												<ComboBox ItemsSource="{Binding ProxyResolutionOptions}" SelectedItem="{Binding SelectedOffloadProxyResolutionOption}" HorizontalAlignment="Stretch" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 											</StackPanel>
 											<StackPanel Grid.Column="6" Spacing="4">
-												<TextBlock Text="Mbps" FontSize="11" Foreground="#9EC3E8"/>
-												<NumericUpDown Value="{Binding OffloadAutoProxyBitrateMbps}" Minimum="1" Maximum="100" Increment="1" FormatString="0" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+												<TextBlock Text="Mbps" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
+												<NumericUpDown Value="{Binding OffloadAutoProxyBitrateMbps}" Minimum="1" Maximum="100" Increment="1" FormatString="0" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 											</StackPanel>
 										</Grid>
 
-										<Border IsVisible="{Binding IsOffloadProxySelectedBackupsMode}" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12,10">
+										<Border IsVisible="{Binding IsOffloadProxySelectedBackupsMode}" Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10">
 											<StackPanel Spacing="6">
-												<TextBlock Text="SELECT WHICH BACKUP DRIVES RECEIVE PROXIES (TRANSCODED ONCE, MIRRORED INSTANTLY)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+												<TextBlock Text="SELECT WHICH BACKUP DRIVES RECEIVE PROXIES (TRANSCODED ONCE, MIRRORED INSTANTLY)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
 												<ItemsControl ItemsSource="{Binding OffloadProxyTargetChoices}">
 													<ItemsControl.ItemTemplate>
 														<DataTemplate x:DataType="models:OffloadProxyTargetOption">
-															<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding RootPath}" Foreground="#E8ECEF" FontSize="12" Margin="0,0,0,4"/>
+															<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding RootPath}" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,0,4"/>
 														</DataTemplate>
 													</ItemsControl.ItemTemplate>
 												</ItemsControl>
@@ -442,28 +442,28 @@
 										</Border>
 
 										<!-- Multiple Additional / Custom Proxy Locations (always available, even alongside All/Selected Backup Drives!) -->
-										<Border Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="12,10">
+										<Border Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10">
 											<StackPanel Spacing="8">
 												<Grid ColumnDefinitions="*, Auto, Auto">
 													<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-														<TextBlock Text="ADDITIONAL / CUSTOM PROXY LOCATIONS (MULTIPLE ALLOWED)" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
-														<TextBlock Text="Mirrors your Project Folder Structure without copying originals — works standalone OR alongside All/Selected Backup Drives." FontSize="10.5" Foreground="#71717A" TextWrapping="Wrap"/>
+														<TextBlock Text="ADDITIONAL / CUSTOM PROXY LOCATIONS (MULTIPLE ALLOWED)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
+														<TextBlock Text="Mirrors your Project Folder Structure without copying originals — works standalone OR alongside All/Selected Backup Drives." FontSize="10.5" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 													</StackPanel>
-													<CheckBox Grid.Column="1" IsChecked="{Binding OffloadAutoProxyIncludeSubfolder}" Content="\Proxy\ subfolder" Foreground="#A1A1AA" FontSize="11" VerticalAlignment="Center" Margin="10,0,10,0"/>
+													<CheckBox Grid.Column="1" IsChecked="{Binding OffloadAutoProxyIncludeSubfolder}" Content="\Proxy\ subfolder" Foreground="{DynamicResource Tx2Brush}" FontSize="11" VerticalAlignment="Center" Margin="10,0,10,0"/>
 													<Button Grid.Column="2" Content="+ Add Location..." Click="BrowseOffloadAutoProxyLocation_Click"
-                                                            Background="#9EC3E8" Foreground="Black" FontWeight="Bold" FontSize="11" Padding="12,5" CornerRadius="4" VerticalAlignment="Center"/>
+                                                            Background="{DynamicResource BbgBrush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource BlueBrush}" BorderThickness="1" FontWeight="Bold" FontSize="11" Padding="12,5" CornerRadius="4" VerticalAlignment="Center"/>
 												</Grid>
 
 												<ItemsControl ItemsSource="{Binding OffloadAutoProxyAdditionalLocations}">
 													<ItemsControl.ItemTemplate>
 														<DataTemplate>
-															<Border Background="#0A1118" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,5">
+															<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,5">
 																<Grid ColumnDefinitions="*, Auto">
-																	<TextBlock Grid.Column="0" Text="{Binding}" FontSize="12" Foreground="#E8ECEF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+																	<TextBlock Grid.Column="0" Text="{Binding}" FontSize="12" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 																	<Button Grid.Column="1" Content="✕"
                                                                             Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).RemoveOffloadAutoProxyLocationCommand}"
                                                                             CommandParameter="{Binding}"
-                                                                            Background="Transparent" Foreground="#EF4444" FontSize="11.5" Padding="6,2"/>
+                                                                            Background="Transparent" Foreground="{DynamicResource RedBrush}" FontSize="11.5" Padding="6,2"/>
 																</Grid>
 															</Border>
 														</DataTemplate>
@@ -473,21 +473,21 @@
 										</Border>
 
 										<StackPanel Spacing="4">
-											<TextBlock Text="Optional .cube 3D LUT" FontSize="11" Foreground="#9EC3E8"/>
+											<TextBlock Text="Optional .cube 3D LUT" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
 											<Grid ColumnDefinitions="*, Auto">
-												<TextBox Grid.Column="0" Text="{Binding OffloadAutoProxyLutPath}" PlaceholderText="None (keep camera color)" FontSize="12" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
-												<Button Grid.Column="1" Content="Browse LUT..." Click="BrowseOffloadAutoProxyLut_Click" Background="#05080C" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" FontSize="11.5" Padding="12,6" CornerRadius="4" Margin="8,0,0,0"/>
+												<TextBox Grid.Column="0" Text="{Binding OffloadAutoProxyLutPath}" PlaceholderText="None (keep camera color)" FontSize="12" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
+												<Button Grid.Column="1" Content="Browse LUT..." Click="BrowseOffloadAutoProxyLut_Click" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="11.5" Padding="12,6" CornerRadius="4" Margin="8,0,0,0"/>
 											</Grid>
 										</StackPanel>
 
 										<WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-											<CheckBox IsChecked="{Binding OffloadAutoProxyUseGpu}" Content="GPU Acceleration" Foreground="#10B981" FontSize="12" Margin="0,0,16,6"/>
-											<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInTimecode}" Content="Burn-In Timecode" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,6"/>
-											<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInClipName}" Content="Burn-In Clip Name" Foreground="#E8ECEF" FontSize="12" Margin="0,0,16,6"/>
+											<CheckBox IsChecked="{Binding OffloadAutoProxyUseGpu}" Content="GPU Acceleration" Foreground="{DynamicResource MintBrush}" FontSize="12" Margin="0,0,16,6"/>
+											<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInTimecode}" Content="Burn-In Timecode" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,16,6"/>
+											<CheckBox IsChecked="{Binding OffloadAutoProxyBurnInClipName}" Content="Burn-In Clip Name" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,16,6"/>
 										</WrapPanel>
 
 										<!-- Cloud Auto-Upload Guard & Target Folder Selector -->
-										<Border Background="#05080C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="6" Padding="12,10">
+										<Border Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource BlueBrush}" BorderThickness="1" CornerRadius="6" Padding="12,10">
 											<StackPanel Spacing="8">
 												<CheckBox IsChecked="{Binding OffloadAutoProxyQueueToCloud}"
                                                           IsEnabled="{Binding HasAvailableProjectCloudTargets}"
@@ -499,11 +499,11 @@
                                                            FontSize="11" Foreground="#F59E0B" TextWrapping="Wrap"/>
 
 												<StackPanel IsVisible="{Binding OffloadAutoProxyQueueToCloud}" Spacing="5" Margin="20,2,0,0">
-													<TextBlock Text="SELECT CLOUD DELIVERY FOLDER(S) FOR AUTO-UPLOAD:" FontSize="10" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+													<TextBlock Text="SELECT CLOUD DELIVERY FOLDER(S) FOR AUTO-UPLOAD:" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
 													<ItemsControl ItemsSource="{Binding OffloadAutoProxyCloudTargetChoices}">
 														<ItemsControl.ItemTemplate>
 															<DataTemplate x:DataType="models:OffloadProxyTargetOption">
-																<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding LabelOrPath}" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,0,4"/>
+																<CheckBox IsChecked="{Binding IsSelected}" Content="{Binding LabelOrPath}" Foreground="{DynamicResource TxBrush}" FontSize="11.5" Margin="0,0,0,4"/>
 															</DataTemplate>
 														</ItemsControl.ItemTemplate>
 													</ItemsControl>
@@ -511,9 +511,9 @@
 											</StackPanel>
 										</Border>
 
-										<Border Background="#05080C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="6" Padding="10,8">
+										<Border Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource BlueBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8">
 											<TextBlock Text="Tip: Cloud Delivery automatically mirrors your Project Folder Structure 1:1 online (e.g., Dreharbeiten/261218_StudioA/A001/Proxy/clip.mp4). The Proxy queue starts paused so card offloads stay at full speed."
-                                                       FontSize="11" Foreground="#9EC3E8" TextWrapping="Wrap"/>
+                                                       FontSize="11" Foreground="{DynamicResource BlueBrush}" TextWrapping="Wrap"/>
 										</Border>
 									</StackPanel>
 								</StackPanel>
@@ -526,30 +526,30 @@
 				<TabItem Header="Sync &amp; Excludes">
 					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
 						<StackPanel Spacing="14" Margin="0,0,6,0">
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
 								<StackPanel Spacing="8">
-									<TextBlock Text="WATCHDOG BEHAVIOR" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
-									<TextBlock Text="Watchdogs on Project Switch" FontSize="12" Foreground="#9EC3E8"/>
+									<TextBlock Text="WATCHDOG BEHAVIOR" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
+									<TextBlock Text="Watchdogs on Project Switch" FontSize="12" Foreground="{DynamicResource BlueBrush}"/>
 									<ComboBox ItemsSource="{Binding ProjectWatchdogPolicyOptions}" SelectedItem="{Binding EditProjectWatchdogPolicyOption}"
-                                              HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+                                              HorizontalAlignment="Stretch" Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}"/>
 									<TextBlock Text="Controls whether project-linked Sync Watchdogs stay running in the background or pause when you switch to another project."
-                                               FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>
+                                               FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 								</StackPanel>
 							</Border>
 
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
 								<StackPanel Spacing="10">
-									<TextBlock Text="PROJECT FOLDER-SYNC EXCLUDES" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+									<TextBlock Text="PROJECT FOLDER-SYNC EXCLUDES" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
 									<Grid ColumnDefinitions="*, 14, 1.4*">
 										<StackPanel Grid.Column="0" Spacing="5">
-											<TextBlock Text="Exclude Mode" FontSize="12" Foreground="#9EC3E8"/>
+											<TextBlock Text="Exclude Mode" FontSize="12" Foreground="{DynamicResource BlueBrush}"/>
 											<ComboBox ItemsSource="{Binding ProjectExcludeModeOptions}" SelectedItem="{Binding EditProjectExcludeModeOption}"
-                                                      HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+                                                      HorizontalAlignment="Stretch" Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}"/>
 										</StackPanel>
 										<StackPanel Grid.Column="2" Spacing="5">
-											<TextBlock Text="Project Excludes (comma-separated)" FontSize="12" Foreground="#9EC3E8"/>
+											<TextBlock Text="Project Excludes (comma-separated)" FontSize="12" Foreground="{DynamicResource BlueBrush}"/>
 											<TextBox Text="{Binding EditProjectCustomIgnores}" PlaceholderText="e.g., *.tmp, RenderCache (empty + Override = sync everything)"
-                                                     Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+                                                     Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 										</StackPanel>
 									</Grid>
 								</StackPanel>
@@ -562,20 +562,20 @@
 				<TabItem Header="Cameras &amp; Presets">
 					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
 						<StackPanel Spacing="14" Margin="0,0,6,0">
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
 								<StackPanel Spacing="8">
-									<TextBlock Text="CAMERAS — AUTO-FILL SOURCE FOR CAMERA &amp; ROLL" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
-									<TextBlock Text="Known camera = last roll + 1. Typing a new camera on the Offload page starts at 001 and adds it automatically when offload starts." FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>
+									<TextBlock Text="CAMERAS — AUTO-FILL SOURCE FOR CAMERA &amp; ROLL" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
+									<TextBlock Text="Known camera = last roll + 1. Typing a new camera on the Offload page starts at 001 and adds it automatically when offload starts." FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 									<ItemsControl ItemsSource="{Binding EditProjectCameras}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:ProjectCameraMemory">
-												<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
+												<Border Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
 													<Grid ColumnDefinitions="1.2*, 90, 90, 90, 1.4*">
-														<TextBlock Grid.Column="0" Text="{Binding CameraName}" FontSize="12.5" FontWeight="Bold" Foreground="#E8ECEF" VerticalAlignment="Center"/>
-														<TextBlock Grid.Column="1" Text="{Binding LastRollLabel, StringFormat='last {0}'}" FontSize="11.5" Foreground="#A1A1AA" VerticalAlignment="Center"/>
-														<TextBlock Grid.Column="2" Text="{Binding NextRollLabel, StringFormat='next {0}'}" FontSize="11.5" FontWeight="SemiBold" Foreground="#10B981" VerticalAlignment="Center"/>
-														<TextBlock Grid.Column="3" Text="{Binding RollFormatDisplay}" FontSize="11" Foreground="#71717A" VerticalAlignment="Center"/>
-														<TextBlock Grid.Column="4" Text="{Binding LinkedDrivesSummary}" FontSize="11" Foreground="#9EC3E8" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+														<TextBlock Grid.Column="0" Text="{Binding CameraName}" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center"/>
+														<TextBlock Grid.Column="1" Text="{Binding LastRollLabel, StringFormat='last {0}'}" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+														<TextBlock Grid.Column="2" Text="{Binding NextRollLabel, StringFormat='next {0}'}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}" VerticalAlignment="Center"/>
+														<TextBlock Grid.Column="3" Text="{Binding RollFormatDisplay}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+														<TextBlock Grid.Column="4" Text="{Binding LinkedDrivesSummary}" FontSize="11" Foreground="{DynamicResource BlueBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
 													</Grid>
 												</Border>
 											</DataTemplate>
@@ -584,20 +584,20 @@
 								</StackPanel>
 							</Border>
 
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="14">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
 								<StackPanel Spacing="8">
-									<TextBlock Text="DIFFERENCE-ONLY PRESETS (CREATED VIA OVERRIDE...)" FontSize="11" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="0.8"/>
-									<TextBlock Text="Auto-start only runs when preflight is 100% clean: zero conflicts, zero errors, all destinations online." FontSize="11" Foreground="#71717A"/>
+									<TextBlock Text="DIFFERENCE-ONLY PRESETS (CREATED VIA OVERRIDE...)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}" LetterSpacing="0.8"/>
+									<TextBlock Text="Auto-start only runs when preflight is 100% clean: zero conflicts, zero errors, all destinations online." FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
 									<ItemsControl ItemsSource="{Binding EditProjectDiffPresets}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:ProjectOffloadPreset">
-												<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
+												<Border Background="{DynamicResource Bg0Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
 													<Grid ColumnDefinitions="*, Auto">
 														<StackPanel Grid.Column="0" Spacing="2">
-															<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Bold" Foreground="#DFCA9B"/>
-															<TextBlock Text="{Binding SummaryLine}" FontSize="11" Foreground="#A1A1AA"/>
+															<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}"/>
+															<TextBlock Text="{Binding SummaryLine}" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
 														</StackPanel>
-														<CheckBox Grid.Column="1" IsChecked="{Binding AutoStartOnRecognition}" Content="Auto-start" Foreground="#10B981" FontSize="11" VerticalAlignment="Center"/>
+														<CheckBox Grid.Column="1" IsChecked="{Binding AutoStartOnRecognition}" Content="Auto-start" Foreground="{DynamicResource MintBrush}" FontSize="11" VerticalAlignment="Center"/>
 													</Grid>
 												</Border>
 											</DataTemplate>
@@ -613,32 +613,32 @@
 				<TabItem Header="Sharing">
 					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
 						<StackPanel Spacing="14" Margin="0,0,6,0">
-							<Border Background="#0A1118" BorderBrush="#10B981" BorderThickness="1" CornerRadius="6" Padding="14">
+							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource MintBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
 								<StackPanel Spacing="10">
 									<Grid ColumnDefinitions="*, Auto">
 										<StackPanel Grid.Column="0" Spacing="2">
-											<TextBlock Text="SHARE THIS PROJECT (END-TO-END ENCRYPTED)" FontSize="11" FontWeight="Bold" Foreground="#10B981" LetterSpacing="0.8"/>
-											<TextBlock Text="Settings only — never footage. The decryption key lives after # in the URL and never reaches dit.filmrausch-production.com." FontSize="11" Foreground="#A1A1AA" TextWrapping="Wrap"/>
+											<TextBlock Text="SHARE THIS PROJECT (END-TO-END ENCRYPTED)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MintBrush}" LetterSpacing="0.8"/>
+											<TextBlock Text="Settings only — never footage. The decryption key lives after # in the URL and never reaches dit.filmrausch-production.com." FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 										</StackPanel>
 										<Button Grid.Column="1" Content="Create Share Link" Command="{Binding CreateProjectShareLinkCommand}"
                                                 IsEnabled="{Binding IsEditingExistingProject}"
                                                 ToolTip.Tip="Save the new project first before creating a share link."
-                                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="14,7" CornerRadius="5" VerticalAlignment="Center"/>
+                                                Background="{StaticResource GoldBrush}" Foreground="{StaticResource InkBrush}" FontWeight="Bold" FontSize="11.5" Padding="14,7" CornerRadius="5" VerticalAlignment="Center"/>
 									</Grid>
-									<TextBox Text="{Binding EditProjectShareUrl}" IsReadOnly="True" PlaceholderText="Click 'Create Share Link' to generate an E2E encrypted link..." Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A"/>
+									<TextBox Text="{Binding EditProjectShareUrl}" IsReadOnly="True" PlaceholderText="Click 'Create Share Link' to generate an E2E encrypted link..." Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource GtxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 									<Grid ColumnDefinitions="*, 12, *">
 										<StackPanel Grid.Column="0" Spacing="4">
-											<TextBlock Text="Optional Device Alias (encrypted; default anonymous)" FontSize="11" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditProjectDeviceAlias}" PlaceholderText="Leave empty for anonymous (e.g. Device ab12)" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+											<TextBlock Text="Optional Device Alias (encrypted; default anonymous)" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
+											<TextBox Text="{Binding EditProjectDeviceAlias}" PlaceholderText="Leave empty for anonymous (e.g. Device ab12)" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 										</StackPanel>
 										<StackPanel Grid.Column="2" Spacing="4">
-											<TextBlock Text="Extra Password (optional)" FontSize="11" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding EditProjectSharePassword}" PlaceholderText="Optional extra key-wrapping password" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+											<TextBlock Text="Extra Password (optional)" FontSize="11" Foreground="{DynamicResource BlueBrush}"/>
+											<TextBox Text="{Binding EditProjectSharePassword}" PlaceholderText="Optional extra key-wrapping password" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 										</StackPanel>
 									</Grid>
 									<WrapPanel Orientation="Horizontal">
-										<CheckBox IsChecked="{Binding EditProjectShareLiveSync}" Content="Enable Live Delta Sync (SSE + polling fallback)" Foreground="#E8ECEF" FontSize="11.5" Margin="0,0,16,4"/>
-										<CheckBox IsChecked="{Binding EditProjectShareIncludeCardSerials}" Content="Include my own card serials in presets (off by default)" Foreground="#A1A1AA" FontSize="11.5" Margin="0,0,0,4"/>
+										<CheckBox IsChecked="{Binding EditProjectShareLiveSync}" Content="Enable Live Delta Sync (SSE + polling fallback)" Foreground="{DynamicResource TxBrush}" FontSize="11.5" Margin="0,0,16,4"/>
+										<CheckBox IsChecked="{Binding EditProjectShareIncludeCardSerials}" Content="Include my own card serials in presets (off by default)" Foreground="{DynamicResource Tx2Brush}" FontSize="11.5" Margin="0,0,0,4"/>
 									</WrapPanel>
 								</StackPanel>
 							</Border>
@@ -650,29 +650,29 @@
 
 			<!-- Validation & Footer Buttons -->
 			<StackPanel Grid.Row="2" Spacing="10" Margin="0,14,0,0">
-				<Border IsVisible="{Binding HasProjectValidationError}" Background="#291215" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="4" Padding="10,6">
-					<TextBlock Text="{Binding ProjectValidationError}" Foreground="#FCA5A5" FontSize="12"/>
+				<Border IsVisible="{Binding HasProjectValidationError}" Background="{DynamicResource RbgBrush}" BorderBrush="{DynamicResource RedBrush}" BorderThickness="1" CornerRadius="4" Padding="10,6">
+					<TextBlock Text="{Binding ProjectValidationError}" Foreground="{DynamicResource RedBrush}" FontSize="12"/>
 				</Border>
 
 				<Grid ColumnDefinitions="Auto, Auto, *, Auto, Auto">
 					<Button Grid.Column="0" Content="Delete Project" Click="Delete_Click"
                             IsVisible="{Binding CanDeleteEditingProject}"
                             Height="40" Padding="16,0" Margin="0,0,8,0" CornerRadius="4"
-                            Background="#0A1118" Foreground="#EF4444" BorderBrush="#EF4444" BorderThickness="1" VerticalContentAlignment="Center"/>
+                            Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource RedBrush}" BorderBrush="{DynamicResource RedBrush}" BorderThickness="1" VerticalContentAlignment="Center"/>
 
 					<Button Grid.Column="1" Content="Duplicate Project" Click="Duplicate_Click"
                             IsVisible="{Binding IsEditingExistingProject}"
                             ToolTip.Tip="Create a clean copy of this project's settings (new Project ID, no live-sync link)"
                             Height="40" Padding="16,0" CornerRadius="4"
-                            Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" VerticalContentAlignment="Center"/>
+                            Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" VerticalContentAlignment="Center"/>
 
 					<Button Grid.Column="3" Content="Cancel" Click="Cancel_Click"
                             Height="40" Padding="22,0" Margin="0,0,10,0" CornerRadius="4"
-                            Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" VerticalContentAlignment="Center"/>
+                            Background="{DynamicResource Bg1Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource Ln2Brush}" BorderThickness="1" VerticalContentAlignment="Center"/>
 
 					<Button Grid.Column="4" Content="Save Project" Click="Save_Click"
                             Height="40" Padding="24,0" CornerRadius="4"
-                            Background="#DFCA9B" Foreground="Black" FontWeight="Bold" VerticalContentAlignment="Center"/>
+                            Background="{StaticResource GoldBrush}" Foreground="{StaticResource InkBrush}" FontWeight="Bold" VerticalContentAlignment="Center"/>
 				</Grid>
 			</StackPanel>
 		</Grid>
