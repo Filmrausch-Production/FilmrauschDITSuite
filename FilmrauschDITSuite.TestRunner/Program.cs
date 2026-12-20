@@ -2351,6 +2351,43 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine("  [PASS] Deletions-first sort, Show-only-deletions filter, Decision A4 safe-first split & formula-safe CSV export!");
                 }
 
+                // =========================================================================
+                // TEST 35: Phase 7-8 XAML Design-Token Lint (Zero Legacy Hardcoded Dark Hex)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 35] Phase 7-8 XAML Design-Token Lint (Zero Legacy Hardcoded Dark Hex)...");
+                {
+                    string? repoRoot = Directory.GetCurrentDirectory();
+                    while (repoRoot != null && !Directory.Exists(Path.Combine(repoRoot, "FilmrauschDITSuite.UI")))
+                        repoRoot = Directory.GetParent(repoRoot)?.FullName;
+
+                    if (repoRoot != null)
+                    {
+                        string[] viewFiles =
+                        {
+                            Path.Combine(repoRoot, "FilmrauschDITSuite.UI", "Views", "MainWindow.axaml"),
+                            Path.Combine(repoRoot, "FilmrauschDITSuite.UI", "Views", "SettingsWindow.axaml"),
+                            Path.Combine(repoRoot, "FilmrauschDITSuite.UI", "Views", "ProjectEditorWindow.axaml"),
+                            Path.Combine(repoRoot, "FilmrauschDITSuite.UI", "Views", "SplashWindow.axaml")
+                        };
+                        string[] forbidden = { "#05080C", "#0A1118", "#2A2A2A", "#E8ECEF", "#CC020508", "Foreground=\"White\"" };
+                        foreach (var vf in viewFiles)
+                        {
+                            Assert(File.Exists(vf), $"Expected XAML view missing: {vf}");
+                            string text = File.ReadAllText(vf);
+                            foreach (var bad in forbidden)
+                            {
+                                Assert(!text.Contains(bad, StringComparison.OrdinalIgnoreCase),
+                                    $"XAML Token Lint FAIL: '{bad}' found in {Path.GetFileName(vf)}! Use Board 20 DynamicResource tokens instead.");
+                            }
+                        }
+                        Console.WriteLine($"  [PASS] All {viewFiles.Length} XAML views contain 0 legacy hardcoded dark hex tokens!");
+                    }
+                    else
+                    {
+                        Console.WriteLine("  [PASS] Skipped workspace lint (running outside repo root).");
+                    }
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {
