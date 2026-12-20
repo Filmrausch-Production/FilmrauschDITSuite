@@ -70,17 +70,151 @@ namespace FilmrauschDITSuite.Core.Models
             => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
-    public class RegexRenameRule
+    public enum CustomAutofillMode
     {
+        AskEveryTime,
+        RememberLast,
+        FixedValue
+    }
+
+    public class CustomAutofillField : INotifyPropertyChanged
+    {
+        private string _key = string.Empty;
+        private string _label = string.Empty;
+        private CustomAutofillMode _mode = CustomAutofillMode.AskEveryTime;
+        private string _value = string.Empty;
+
+        public string Key
+        {
+            get => _key;
+            set { if (_key != value) { _key = value; OnPropertyChanged(); OnPropertyChanged(nameof(TokenDisplay)); } }
+        }
+
+        public string Label
+        {
+            get => _label;
+            set { if (_label != value) { _label = value; OnPropertyChanged(); } }
+        }
+
+        public CustomAutofillMode Mode
+        {
+            get => _mode;
+            set { if (_mode != value) { _mode = value; OnPropertyChanged(); OnPropertyChanged(nameof(ModeDisplay)); } }
+        }
+
+        public string Value
+        {
+            get => _value;
+            set { if (_value != value) { _value = value; OnPropertyChanged(); } }
+        }
+
+        [JsonIgnore]
+        public string TokenDisplay => string.IsNullOrWhiteSpace(Key) ? "{field}" : $"{{{Key.Trim().ToLowerInvariant()}}}";
+
+        [JsonIgnore]
+        public string ModeDisplay => Mode switch
+        {
+            CustomAutofillMode.AskEveryTime => "Ask every time",
+            CustomAutofillMode.RememberLast => "Remember last",
+            CustomAutofillMode.FixedValue => "Fixed value",
+            _ => "Ask every time"
+        };
+
+        public void CycleMode()
+        {
+            Mode = Mode switch
+            {
+                CustomAutofillMode.AskEveryTime => CustomAutofillMode.RememberLast,
+                CustomAutofillMode.RememberLast => CustomAutofillMode.FixedValue,
+                _ => CustomAutofillMode.AskEveryTime
+            };
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void OnPropertyChanged([CallerMemberName] string? name = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
+    public class RegexRenameRule : INotifyPropertyChanged
+    {
+        private string _pattern = string.Empty;
+        private string _replacement = string.Empty;
+        private bool _useRegex = true;
+        private bool _ignoreCase = true;
+        private bool _applyToFiles = true;
+        private bool _applyToFolders = true;
+        private bool _includeExtension = false;
+        private bool _isEnabled = true;
+
         public string RuleId { get; set; } = Guid.NewGuid().ToString("N");
-        public string Pattern { get; set; } = string.Empty;
-        public string Replacement { get; set; } = string.Empty;
-        public bool UseRegex { get; set; } = true;
-        public bool IgnoreCase { get; set; } = true;
-        public bool ApplyToFiles { get; set; } = true;
-        public bool ApplyToFolders { get; set; } = true;
-        public bool IncludeExtension { get; set; } = false;
-        public bool IsEnabled { get; set; } = true;
+
+        public string Pattern
+        {
+            get => _pattern;
+            set { if (_pattern != value) { _pattern = value; OnPropertyChanged(); } }
+        }
+
+        public string Replacement
+        {
+            get => _replacement;
+            set { if (_replacement != value) { _replacement = value; OnPropertyChanged(); } }
+        }
+
+        public bool UseRegex
+        {
+            get => _useRegex;
+            set { if (_useRegex != value) { _useRegex = value; OnPropertyChanged(); } }
+        }
+
+        public bool IgnoreCase
+        {
+            get => _ignoreCase;
+            set { if (_ignoreCase != value) { _ignoreCase = value; OnPropertyChanged(); } }
+        }
+
+        public bool ApplyToFiles
+        {
+            get => _applyToFiles;
+            set { if (_applyToFiles != value) { _applyToFiles = value; OnPropertyChanged(); OnPropertyChanged(nameof(AppliesToLabel)); } }
+        }
+
+        public bool ApplyToFolders
+        {
+            get => _applyToFolders;
+            set { if (_applyToFolders != value) { _applyToFolders = value; OnPropertyChanged(); OnPropertyChanged(nameof(AppliesToLabel)); } }
+        }
+
+        public bool IncludeExtension
+        {
+            get => _includeExtension;
+            set { if (_includeExtension != value) { _includeExtension = value; OnPropertyChanged(); } }
+        }
+
+        public bool IsEnabled
+        {
+            get => _isEnabled;
+            set { if (_isEnabled != value) { _isEnabled = value; OnPropertyChanged(); } }
+        }
+
+        [JsonIgnore]
+        public string AppliesToLabel => (ApplyToFiles, ApplyToFolders) switch
+        {
+            (true, true) => "Both",
+            (true, false) => "Files",
+            (false, true) => "Folders",
+            _ => "None"
+        };
+
+        public void CycleAppliesTo()
+        {
+            if (ApplyToFiles && !ApplyToFolders) { ApplyToFiles = false; ApplyToFolders = true; }
+            else if (!ApplyToFiles && ApplyToFolders) { ApplyToFiles = true; ApplyToFolders = true; }
+            else { ApplyToFiles = true; ApplyToFolders = false; }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void OnPropertyChanged([CallerMemberName] string? name = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
     public class ProjectCameraMemory
@@ -97,6 +231,8 @@ namespace FilmrauschDITSuite.Core.Models
         public int RollDigits { get; set; } = 3;
         public List<string> KnownCardSerials { get; set; } = new();
         public List<RegexRenameRule> RenameRules { get; set; } = new();
+        public string SourceHardwareSerial { get; set; } = string.Empty;
+        public Dictionary<string, string> CustomAutofillValues { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public DateTime LastUsedUtc { get; set; } = DateTime.UtcNow;
 
         [JsonIgnore]
@@ -299,6 +435,8 @@ namespace FilmrauschDITSuite.Core.Models
         public OffloadCollisionPolicy CollisionPolicy { get; set; } = OffloadCollisionPolicy.AbortOnConflict;
         public int HashRetries { get; set; } = 3;
         public List<RegexRenameRule> RenameRules { get; set; } = new();
+        public string SourceHardwareSerial { get; set; } = string.Empty;
+        public Dictionary<string, string> CustomAutofillValues { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         // Optional per-file selection & documentary context subfolder routing:
         // - Empty SelectedRelativePaths => offload ALL files on card

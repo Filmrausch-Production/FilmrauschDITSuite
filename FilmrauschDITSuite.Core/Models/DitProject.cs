@@ -132,6 +132,7 @@ namespace FilmrauschDITSuite.Core.Models
         }
         public string OffloadFolderTemplate { get; set; } = string.Empty;
         public List<RegexRenameRule> OffloadRenameRules { get; set; } = new();
+        public List<CustomAutofillField> CustomAutofillFields { get; set; } = new();
         public string OffloadVerificationMode { get; set; } = "xxHash3-64 (Next-Gen Ultra-Fast)";
         public OffloadVerificationTiming OffloadVerifyTiming { get; set; } = OffloadVerificationTiming.AtEndOfTransfer;
         public bool OffloadSkipExistingVerified { get; set; } = true;

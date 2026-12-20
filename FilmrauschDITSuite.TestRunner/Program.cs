@@ -2253,6 +2253,61 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine("  [PASS] Hashed OffloadExecutionPlan, Decision A2 offline confirmation, drift invalidation & NTFS collision blocking!");
                 }
 
+                // =========================================================================
+                // TEST 33: Phase 3 Board 25 Compact Rename Placeholders & Custom Autofill
+                //          ({project:2}, {date:YYMMDD}, {camera}, {operator}, {scene}, >240 path guard)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 33] Phase 3 Board 25 Rename Placeholders ({project:2}, {date:YYMMDD}, Custom Autofill)...");
+                {
+                    var ctx = new OffloadRequest
+                    {
+                        ProjectName = "FeldbergFilm",
+                        ShootDayNumber = 27,
+                        ShootDateIso = "2026-12-20",
+                        CameraLabel = "A_BM4KFR",
+                        RollLabel = "027",
+                        OperatorName = "Shiva",
+                        SourceHardwareSerial = "SN998877",
+                        CustomAutofillValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            ["scene"] = "12B",
+                            ["location"] = "Lake"
+                        }
+                    };
+
+                    var rules = new List<RegexRenameRule>
+                    {
+                        new()
+                        {
+                            Pattern = @"^.*$",
+                            Replacement = "{project:2}_{date:YYMMDD}_D{day}_{camera:4}_{scene}_{location}_{nnn1}",
+                            UseRegex = true,
+                            ApplyToFiles = true,
+                            ApplyToFolders = false
+                        }
+                    };
+
+                    var res = RegexRenameEngine.ValidateAndPreview(
+                        new[] { "A_BM4KFR027_C001.braw", "A_BM4KFR027_C002.braw" },
+                        rules, 10, null, ctx);
+
+                    Assert(res.IsValid && res.Previews.Count == 2, $"Expected valid rename preview, got: {res.ErrorMessage}");
+                    Assert(res.Previews[0].RenamedRelativePath == "Fe_261220_D27_A_BM_12B_Lake_001.braw",
+                        $"Unexpected Board 25 rename output: {res.Previews[0].RenamedRelativePath}");
+                    Assert(res.Previews[1].RenamedRelativePath == "Fe_261220_D27_A_BM_12B_Lake_002.braw",
+                        $"Unexpected Board 25 counter output: {res.Previews[1].RenamedRelativePath}");
+
+                    // Overlong >240 char renamed path must be rejected cleanly
+                    var hugeRule = new List<RegexRenameRule>
+                    {
+                        new() { Pattern = @"^.*$", Replacement = new string('X', 250), UseRegex = true, ApplyToFiles = true, ApplyToFolders = false }
+                    };
+                    var hugeRes = RegexRenameEngine.ValidateAndPreview(new[] { "C001.braw" }, hugeRule, 5, null, ctx);
+                    Assert(!hugeRes.IsValid && hugeRes.ErrorMessage.Contains("240"), "Expected >240 char path length rejection.");
+
+                    Console.WriteLine($"  [PASS] Board 25 placeholders ({res.Previews[0].RenamedRelativePath}), Custom Autofill & >240 char guard verified!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

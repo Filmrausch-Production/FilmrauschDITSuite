@@ -71,19 +71,21 @@ namespace FilmrauschDITSuite.IO.Offload
 
             // Rename filename (last segment)
             string fileSeg = segments[^1];
+            string originalClipStem = Path.GetFileNameWithoutExtension(fileSeg);
+            string originalClipExt = Path.GetExtension(fileSeg).TrimStart('.');
             foreach (var rule in activeRules)
             {
                 if (!rule.ApplyToFiles) continue;
 
                 if (rule.IncludeExtension)
                 {
-                    fileSeg = ApplySingleRule(fileSeg, rule, folderCounter, contextLeaf, tokenContext);
+                    fileSeg = ApplySingleRule(fileSeg, rule, folderCounter, contextLeaf, tokenContext, originalClipStem, originalClipExt);
                 }
                 else
                 {
                     string ext = Path.GetExtension(fileSeg);
                     string stem = Path.GetFileNameWithoutExtension(fileSeg);
-                    stem = ApplySingleRule(stem, rule, folderCounter, contextLeaf, tokenContext);
+                    stem = ApplySingleRule(stem, rule, folderCounter, contextLeaf, tokenContext, originalClipStem, originalClipExt);
                     fileSeg = stem + ext;
                 }
             }
@@ -160,6 +162,16 @@ namespace FilmrauschDITSuite.IO.Offload
                         ? probePath
                         : ApplyToRelativePath(srcRel, ruleList, folderCounter: folderIdx, contextFolder: ctx, tokenContext: tokenContext);
 
+                    if (renamed.Length > 240)
+                    {
+                        return (targetBySource, new RenameValidationResult
+                        {
+                            IsValid = false,
+                            ErrorMessage = $"Renamed relative path exceeds safe Windows length (>240 chars): '{renamed}'. Shorten your rename rules.",
+                            Previews = previews
+                        });
+                    }
+
                     if (seenTargets.TryGetValue(renamed, out string? otherSrc))
                     {
                         return (targetBySource, new RenameValidationResult
@@ -225,15 +237,17 @@ namespace FilmrauschDITSuite.IO.Offload
             RegexRenameRule rule,
             int folderCounter,
             string contextLeaf,
-            OffloadRequest? tokenContext)
+            OffloadRequest? tokenContext,
+            string? clipStem = null,
+            string? clipExt = null)
         {
             if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(rule.Pattern))
                 return input;
 
-            // Spec C10: Resolve placeholders in BOTH search & replace BEFORE the regex runs!
+            // Spec C10 & Board 25: Resolve placeholders in BOTH search & replace BEFORE the regex runs!
             // Backreferences ($1, $2) stay intact; literal braces are written as \{.
-            string pattern = ExpandPlaceholders(rule.Pattern, folderCounter, contextLeaf, tokenContext, isRegexPattern: rule.UseRegex);
-            string replacement = ExpandPlaceholders(rule.Replacement ?? string.Empty, folderCounter, contextLeaf, tokenContext, isRegexPattern: false);
+            string pattern = ExpandPlaceholders(rule.Pattern, folderCounter, contextLeaf, tokenContext, isRegexPattern: rule.UseRegex, clipStem, clipExt);
+            string replacement = ExpandPlaceholders(rule.Replacement ?? string.Empty, folderCounter, contextLeaf, tokenContext, isRegexPattern: false, clipStem, clipExt);
 
             if (rule.UseRegex)
             {
@@ -245,9 +259,11 @@ namespace FilmrauschDITSuite.IO.Offload
                 rule.IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         }
 
+        private static readonly Regex ParameterizedTokenRegex = new(@"\{([A-Za-z_][A-Za-z0-9_]*):([^}]+)\}", RegexOptions.Compiled);
+
         /// <summary>
-        /// Expands all folder-structure &amp; counter placeholders ({Project}, {ShootDay}, {ShootDayName},
-        /// {Date}, {yyyy}, {yy}, {mm}, {dd}, {Cam}, {Roll}, {CardName}, {OffloadName}, {nnn1}, {nnn}, {context}).
+        /// Expands all folder-structure, counter, Board 25 length-sliced ({project:2}), date-formatted ({date:YYMMDD}),
+        /// clip ({clip}, {ext}), hardware ({serial}, {operator}), and custom autofill ({scene}, {location}) placeholders.
         /// Supports literal brace escaping via \{.
         /// </summary>
         public static string ExpandPlaceholders(
@@ -255,7 +271,9 @@ namespace FilmrauschDITSuite.IO.Offload
             int folderCounter,
             string contextLeaf,
             OffloadRequest? tokenContext,
-            bool isRegexPattern)
+            bool isRegexPattern,
+            string? clipStem = null,
+            string? clipExt = null)
         {
             if (string.IsNullOrEmpty(template) || !template.Contains('{'))
                 return template;
@@ -275,9 +293,23 @@ namespace FilmrauschDITSuite.IO.Offload
             r = r.Replace("{context}", contextLeaf, StringComparison.OrdinalIgnoreCase);
             r = r.Replace("{folder}", contextLeaf, StringComparison.OrdinalIgnoreCase);
 
+            string EscapeIfRegex(string val) => isRegexPattern ? Regex.Escape(val) : val;
+
+            // Build unified token value map (supports both simple {token} and sliced {token:N} / {date:YYMMDD})
+            DateTime dt = (tokenContext != null && DateTime.TryParse(tokenContext.ShootDateIso, out var parsed)) ? parsed : DateTime.Now;
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["clip"] = clipStem ?? string.Empty,
+                ["ext"] = clipExt ?? string.Empty,
+                ["date"] = dt.ToString("yyyy-MM-dd"),
+                ["yyyy"] = dt.ToString("yyyy"),
+                ["yy"] = dt.ToString("yy"),
+                ["mm"] = dt.ToString("MM"),
+                ["dd"] = dt.ToString("dd")
+            };
+
             if (tokenContext != null)
             {
-                DateTime dt = DateTime.TryParse(tokenContext.ShootDateIso, out var parsed) ? parsed : DateTime.Now;
                 string cardName = string.Empty;
                 try
                 {
@@ -290,20 +322,59 @@ namespace FilmrauschDITSuite.IO.Offload
                 }
                 catch { }
 
-                string EscapeIfRegex(string val) => isRegexPattern ? Regex.Escape(val) : val;
+                map["project"] = tokenContext.ProjectName ?? string.Empty;
+                map["shootday"] = tokenContext.ShootDayNumber.ToString("D2");
+                map["day"] = tokenContext.ShootDayNumber.ToString("D2");
+                map["shootdayname"] = tokenContext.ShootDayName ?? string.Empty;
+                map["cam"] = tokenContext.CameraLabel ?? string.Empty;
+                map["camera"] = tokenContext.CameraLabel ?? string.Empty;
+                map["roll"] = tokenContext.RollLabel ?? string.Empty;
+                map["cardname"] = cardName;
+                map["offloadname"] = tokenContext.CustomOffloadName ?? string.Empty;
+                map["operator"] = tokenContext.OperatorName ?? string.Empty;
+                map["serial"] = !string.IsNullOrWhiteSpace(tokenContext.SourceHardwareSerial)
+                    ? tokenContext.SourceHardwareSerial
+                    : (tokenContext.SourceVolumeSerial ?? string.Empty);
 
-                r = r.Replace("{Project}", EscapeIfRegex(tokenContext.ProjectName ?? string.Empty), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{ShootDay}", EscapeIfRegex(tokenContext.ShootDayNumber.ToString("D2")), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{ShootDayName}", EscapeIfRegex(tokenContext.ShootDayName ?? string.Empty), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{Date}", EscapeIfRegex(dt.ToString("yyyy-MM-dd")), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{yyyy}", EscapeIfRegex(dt.ToString("yyyy")), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{yy}", EscapeIfRegex(dt.ToString("yy")), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{mm}", EscapeIfRegex(dt.ToString("MM")), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{dd}", EscapeIfRegex(dt.ToString("dd")), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{Cam}", EscapeIfRegex(tokenContext.CameraLabel ?? string.Empty), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{Roll}", EscapeIfRegex(tokenContext.RollLabel ?? string.Empty), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{CardName}", EscapeIfRegex(cardName), StringComparison.OrdinalIgnoreCase);
-                r = r.Replace("{OffloadName}", EscapeIfRegex(tokenContext.CustomOffloadName ?? string.Empty), StringComparison.OrdinalIgnoreCase);
+                if (tokenContext.CustomAutofillValues != null)
+                {
+                    foreach (var kv in tokenContext.CustomAutofillValues)
+                    {
+                        if (!string.IsNullOrWhiteSpace(kv.Key))
+                            map[kv.Key.Trim()] = kv.Value ?? string.Empty;
+                    }
+                }
+            }
+
+            // 1. Parameterized tokens: {date:YYMMDD} and {project:2} (length slicing)
+            r = ParameterizedTokenRegex.Replace(r, m =>
+            {
+                string key = m.Groups[1].Value;
+                string arg = m.Groups[2].Value.Trim();
+
+                if (key.Equals("date", StringComparison.OrdinalIgnoreCase))
+                {
+                    string netFmt = arg
+                        .Replace("YYYY", "yyyy", StringComparison.Ordinal)
+                        .Replace("YY", "yy", StringComparison.Ordinal)
+                        .Replace("DD", "dd", StringComparison.Ordinal);
+                    try { return EscapeIfRegex(dt.ToString(netFmt)); }
+                    catch { return EscapeIfRegex(dt.ToString("yyyy-MM-dd")); }
+                }
+
+                if (int.TryParse(arg, out int maxLen) && maxLen > 0 && map.TryGetValue(key, out var rawVal))
+                {
+                    string sliced = rawVal.Length > maxLen ? rawVal.Substring(0, maxLen) : rawVal;
+                    return EscapeIfRegex(sliced);
+                }
+
+                return m.Value;
+            });
+
+            // 2. Simple {token} replacements
+            foreach (var kv in map)
+            {
+                r = r.Replace("{" + kv.Key + "}", EscapeIfRegex(kv.Value), StringComparison.OrdinalIgnoreCase);
             }
 
             // Restore escaped literal braces (\{ -> \{ in regex pattern so regex doesn't treat it as a quantifier; { in replacement/plain)

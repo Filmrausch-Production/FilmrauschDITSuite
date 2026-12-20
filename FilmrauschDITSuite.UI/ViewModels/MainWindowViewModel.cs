@@ -1330,6 +1330,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectExcludeModeOption = ProjectExcludeModeOptions[0];
             EditProjectWatchdogPolicyOption = ProjectWatchdogPolicyOptions[0];
             SyncProjectEditorV12State(null);
+            SyncCustomAutofillFieldsFromProject(null);
 
             RequestOpenProjectEditor?.Invoke();
         }
@@ -1437,6 +1438,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 _ => ProjectWatchdogPolicyOptions[0]
             };
             SyncProjectEditorV12State(ActiveProject);
+            SyncCustomAutofillFieldsFromProject(ActiveProject);
 
             RequestOpenProjectEditor?.Invoke();
         }
@@ -1491,6 +1493,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.OffloadDestinationVolumeSerials = offloadSerials;
                     existing.OffloadFolderTemplate = OffloadFolderTemplate?.Trim() ?? string.Empty;
                     existing.OffloadRenameRules = OffloadRenameRules.ToList();
+                    existing.CustomAutofillFields = EditCustomAutofillFields.ToList();
                     existing.OffloadVerificationMode = EditProjectOffloadVerificationMode;
                     existing.OffloadVerifyTiming = OffloadVerificationTiming;
                     existing.OffloadSkipExistingVerified = OffloadSkipExistingVerified;
@@ -1535,6 +1538,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 OffloadDestinationVolumeSerials = offloadSerials,
                 OffloadFolderTemplate = OffloadFolderTemplate?.Trim() ?? string.Empty,
                 OffloadRenameRules = OffloadRenameRules.ToList(),
+                CustomAutofillFields = EditCustomAutofillFields.ToList(),
                 OffloadVerificationMode = EditProjectOffloadVerificationMode,
                 OffloadVerifyTiming = OffloadVerificationTiming,
                 OffloadSkipExistingVerified = OffloadSkipExistingVerified,
