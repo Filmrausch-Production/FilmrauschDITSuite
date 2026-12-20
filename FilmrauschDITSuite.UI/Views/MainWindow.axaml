@@ -363,45 +363,61 @@
 
 			<!-- COLUMN 1: COLLAPSIBLE HARDWARE PANEL (300px expanded <-> 64px icon strip) -->
 			<Panel Grid.Column="1">
-				<!-- Collapsed 64px Hardware Icon Strip -->
-				<Border IsVisible="{Binding IsHardwarePanelCollapsed}" Width="64" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,0,1,0" Padding="8,14">
-					<Grid RowDefinitions="Auto, *, Auto">
-						<Button Grid.Row="0" Content="»" ToolTip.Tip="Expand Hardware panel"
+				<!-- Collapsed 64px Hardware Rail (Rich compact tiles: status dot, letter, 6-char name, free-space bar & full tooltip) -->
+				<Border IsVisible="{Binding IsHardwarePanelCollapsed}" Width="66" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,0,1,0" Padding="7,12">
+					<Grid RowDefinitions="Auto, *">
+						<Button Grid.Row="0" Content="»" ToolTip.Tip="Expand hardware panel"
                                 Command="{Binding ToggleHardwarePanelCommand}"
-                                Classes="btn-secondary btn-sm" Width="38" Height="32" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                                Classes="btn-secondary btn-sm" Width="48" Height="30" Padding="0" HorizontalAlignment="Center" Margin="0,0,0,10"/>
 
 						<ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
 							<StackPanel Spacing="6" HorizontalAlignment="Center">
+								<!-- Active Project Drives (gold marker) -->
 								<ItemsControl ItemsSource="{Binding ProjectVolumes}">
 									<ItemsControl.ItemTemplate>
 										<DataTemplate x:DataType="models:VolumeEntity">
 											<Button Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleHardwarePanelCommand}"
-                                                    ToolTip.Tip="{Binding DisplayName}"
-                                                    Width="44" Height="36" Margin="0,0,0,6" Padding="0"
+                                                    ToolTip.Tip="{Binding CollapsedTooltipText}"
+                                                    Width="50" Margin="0,0,0,6" Padding="4,5"
                                                     Background="{DynamicResource GbgBrush}" BorderBrush="{StaticResource GoldBrush}" BorderThickness="1" CornerRadius="8">
-												<TextBlock Text="{Binding LastKnownLetter}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" HorizontalAlignment="Center"/>
+												<StackPanel Spacing="3" HorizontalAlignment="Stretch">
+													<StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center">
+														<Ellipse Width="6" Height="6" Fill="{Binding CollapsedStatusDotColor}" VerticalAlignment="Center"/>
+														<TextBlock Text="{Binding LastKnownLetter}" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}"/>
+													</StackPanel>
+													<TextBlock Text="{Binding ShortCompactName}" FontSize="9.5" Foreground="{DynamicResource TxBrush}" HorizontalAlignment="Center" TextTrimming="None"/>
+													<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="3" Foreground="{StaticResource GoldBrush}" Background="{DynamicResource Bg1Brush}" CornerRadius="2"/>
+												</StackPanel>
 											</Button>
 										</DataTemplate>
 									</ItemsControl.ItemTemplate>
 								</ItemsControl>
+
+								<!-- Hairline divider between Project and Other drives -->
+								<Border IsVisible="{Binding HasProjectVolumes}" Height="1" Background="{DynamicResource Ln2Brush}" Margin="6,2,6,4"/>
+
+								<!-- Other Mounted Drives -->
 								<ItemsControl ItemsSource="{Binding PrimaryVolumes}">
 									<ItemsControl.ItemTemplate>
 										<DataTemplate x:DataType="models:VolumeEntity">
 											<Button Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).ToggleHardwarePanelCommand}"
-                                                    ToolTip.Tip="{Binding DisplayName}"
-                                                    Width="44" Height="36" Margin="0,0,0,6" Padding="0"
+                                                    ToolTip.Tip="{Binding CollapsedTooltipText}"
+                                                    Width="50" Margin="0,0,0,6" Padding="4,5"
                                                     Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8">
-												<TextBlock Text="{Binding LastKnownLetter}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" HorizontalAlignment="Center"/>
+												<StackPanel Spacing="3" HorizontalAlignment="Stretch">
+													<StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center">
+														<Ellipse Width="6" Height="6" Fill="{Binding CollapsedStatusDotColor}" VerticalAlignment="Center"/>
+														<TextBlock Text="{Binding LastKnownLetter}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}"/>
+													</StackPanel>
+													<TextBlock Text="{Binding ShortCompactName}" FontSize="9.5" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Center" TextTrimming="None"/>
+													<ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercentage}" Height="3" Foreground="{DynamicResource MintBrush}" Background="{DynamicResource Bg1Brush}" CornerRadius="2"/>
+												</StackPanel>
 											</Button>
 										</DataTemplate>
 									</ItemsControl.ItemTemplate>
 								</ItemsControl>
 							</StackPanel>
 						</ScrollViewer>
-
-						<Button Grid.Row="2" Content="↻" ToolTip.Tip="Rescan drives"
-                                Command="{Binding RefreshWorkspaceCommand}"
-                                Classes="btn-ghost btn-sm" Width="38" Height="32" HorizontalAlignment="Center"/>
 					</Grid>
 				</Border>
 
@@ -427,9 +443,9 @@
 						<!-- Scrollable Grouped Drives -->
 						<ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Padding="12,12,12,10">
 							<StackPanel Spacing="6">
-								<!-- Group 1: Active Project Drives / Backup Targets -->
+								<!-- Group 1: Active project drives -->
 								<StackPanel IsVisible="{Binding HasProjectVolumes}" Spacing="6" Margin="0,0,0,8">
-									<TextBlock Text="ACTIVE PROJECT DRIVES" Classes="section-label" Margin="2,0,0,2"/>
+									<TextBlock Text="Active project drives" Classes="section-label" Margin="2,0,0,2"/>
 									<ItemsControl ItemsSource="{Binding ProjectVolumes}" ItemTemplate="{StaticResource VolumeCardTemplate}"/>
 								</StackPanel>
 

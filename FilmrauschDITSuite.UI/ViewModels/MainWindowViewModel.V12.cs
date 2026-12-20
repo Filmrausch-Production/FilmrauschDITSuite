@@ -92,15 +92,23 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
         public void PartitionHardwareBayVolumes()
         {
-            CloudVolumes.Clear();
-            SystemVolumes.Clear();
+            var groups = HardwareBayPartitioner.Partition(ActiveVolumes);
+
+            ProjectVolumes.Clear();
+            foreach (var v in groups.ProjectVolumes) ProjectVolumes.Add(v);
+
             PrimaryVolumes.Clear();
-            foreach (var v in ActiveVolumes)
-            {
-                if (v.IsVirtualDrive) CloudVolumes.Add(v);
-                else if (v.IsSystemDrive) SystemVolumes.Add(v);
-                else PrimaryVolumes.Add(v);
-            }
+            foreach (var v in groups.OtherVolumes) PrimaryVolumes.Add(v);
+
+            CloudVolumes.Clear();
+            foreach (var v in groups.CloudVolumes) CloudVolumes.Add(v);
+
+            SystemVolumes.Clear();
+            foreach (var v in groups.SystemVolumes) SystemVolumes.Add(v);
+
+            HasProjectVolumes = ProjectVolumes.Count > 0;
+            OtherVolumesHeader = HasProjectVolumes ? "Other mounted drives" : "Mounted drives";
+
             OnPropertyChanged(nameof(CloudDrivesHeader));
             OnPropertyChanged(nameof(HasCloudVolumes));
             OnPropertyChanged(nameof(HasSystemVolumes));

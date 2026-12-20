@@ -279,6 +279,44 @@ namespace FilmrauschDITSuite.Core.Models
             }
         }
 
+        [JsonIgnore]
+        public string ShortCompactName
+        {
+            get
+            {
+                string name = (DisplayName ?? string.Empty).Trim();
+                if (name.Length <= 6) return name;
+                return name.Substring(0, 6);
+            }
+        }
+
+        [JsonIgnore]
+        public string CollapsedStatusDotColor =>
+            IsBusyInTransfer ? "#F5B14C"
+            : UsedPercentage >= 95 ? "#FF8A8A"
+            : "#34D399";
+
+        [JsonIgnore]
+        public string CollapsedTooltipText
+        {
+            get
+            {
+                var parts = new List<string>
+                {
+                    $"{LastKnownLetter} {DisplayName}",
+                    HardwareSubtext,
+                    StorageText
+                };
+                if (IsUsedInActiveProject && !string.IsNullOrWhiteSpace(ProjectUsageBadge))
+                    parts.Add($"Active project: {ProjectUsageBadge}");
+                if (HasRoleTag)
+                    parts.Add($"Role: {RoleTag}");
+                if (IsBusyInTransfer)
+                    parts.Add("Status: Active transfer in progress");
+                return string.Join("\n", parts);
+            }
+        }
+
         public bool IsHidden
         {
             get => _isHidden;

@@ -2393,6 +2393,96 @@ namespace FilmrauschDITSuite.TestRunner
                     }
                 }
 
+                // =========================================================================
+                // TEST 36: Section 9 Hardware Bay Deduplication (Zero Duplicate Disks)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 36] Section 9 Hardware Bay Deduplication (Zero Duplicate Physical Disks)...");
+                {
+                    var sampleDisks = new List<VolumeEntity>
+                    {
+                        new() { LastKnownLetter = @"E:\", HardwareName = "FR-PROJEKTE", Serial = "DD564198841B6", PhysicalDiskSerial = "DD564198841B6", IsUsedInActiveProject = true },
+                        // Duplicate entry with same physical serial must NEVER appear twice!
+                        new() { LastKnownLetter = @"E:\", HardwareName = "FR-PROJEKTE", Serial = "DD564198841B6", PhysicalDiskSerial = "DD564198841B6", IsUsedInActiveProject = false },
+                        new() { LastKnownLetter = @"D:\", HardwareName = "Filmrausch", Serial = "6479_A76F_B000", PhysicalDiskSerial = "6479_A76F_B000", IsUsedInActiveProject = false },
+                        new() { LastKnownLetter = @"F:\", HardwareName = "A_BM4KFR027", Serial = "D49101CT0SNKY6", PhysicalDiskSerial = "D49101CT0SNKY6", IsUsedInActiveProject = false },
+                        new() { LastKnownLetter = @"G:\", HardwareName = "Google Drive", Serial = "CLOUD-G", IsVirtualDrive = true },
+                        new() { LastKnownLetter = @"C:\", HardwareName = "Local Disk", Serial = "SYS-C" }
+                    };
+
+                    var groups = HardwareBayPartitioner.Partition(sampleDisks);
+                    Assert(groups.ProjectVolumes.Count == 1 && groups.ProjectVolumes[0].LastKnownLetter == @"E:\", "E: FR-PROJEKTE must appear in ProjectVolumes.");
+                    Assert(!groups.OtherVolumes.Any(v => v.EffectiveHardwareId == "DD564198841B6"), "E: FR-PROJEKTE must NEVER also appear in OtherVolumes!");
+                    Assert(groups.OtherVolumes.Count == 2, $"Expected 2 other physical drives (D:, F:), got {groups.OtherVolumes.Count}");
+                    Assert(groups.CloudVolumes.Count == 1 && groups.SystemVolumes.Count == 1, "Expected 1 cloud + 1 system volume.");
+
+                    var allShownKeys = groups.ProjectVolumes.Concat(groups.OtherVolumes).Concat(groups.CloudVolumes).Concat(groups.SystemVolumes)
+                        .Select(HardwareBayPartitioner.GetUniqueDiskKey).ToList();
+                    Assert(allShownKeys.Count == allShownKeys.Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                        "Duplicate physical disk key found across Hardware Bay groups!");
+                    Console.WriteLine("  [PASS] Every physical disk appears strictly once across Project / Other / Cloud / System groups!");
+                }
+
+                // =========================================================================
+                // TEST 37: Section 7 Byte-Weighted Combined Progress & Monotonic ETA Service
+                // =========================================================================
+                Console.WriteLine("\n[TEST 37] Section 7 Byte-Weighted Combined Progress (10GB@50% + 90GB@10% = 14%) & Monotonic ETA...");
+                {
+                    const long GB = 1024L * 1024L * 1024L;
+                    var tracker = new MonotonicEtaTracker();
+                    var t0 = DateTimeOffset.UtcNow;
+
+                    // 10 GB (50% done = 5 GB) + 90 GB (10% done = 9 GB) => 14 GB / 100 GB = 14% (NOT 30%!)
+                    var jobs = new List<JobTelemetrySnapshot>
+                    {
+                        new("j1", "Small Offload", "Copying", 5 * GB, 10 * GB, 200.0, IsPaused: false, IsScanning: false, 1, 2),
+                        new("j2", "Large Sync", "Copying", 9 * GB, 90 * GB, 300.0, IsPaused: false, IsScanning: false, 2, 20)
+                    };
+                    var r1 = CombinedProgressCalculator.Compute(jobs, tracker, t0);
+                    Assert(Math.Abs(r1.CombinedPercentage - 14.0) < 0.05, $"Expected 14.0% combined, got {r1.CombinedPercentage:F2}%");
+                    Assert(Math.Abs(r1.CombinedSpeedMBps - 500.0) < 0.01, $"Expected 500 MB/s combined, got {r1.CombinedSpeedMBps}");
+                    Assert(r1.EtaLabel == "calculating", $"Expected 'calculating' during warm-up, got '{r1.EtaLabel}'");
+
+                    // After warm-up (+2s), ETA should compute smoothly for 86 GB remaining at 500 MB/s (~176s -> ~3 min)
+                    var r2 = CombinedProgressCalculator.Compute(jobs, tracker, t0.AddSeconds(2.5));
+                    Assert(r2.Remaining.HasValue && r2.EtaLabel.Contains("min left"), $"Expected readable min ETA, got '{r2.EtaLabel}'");
+
+                    // Pausing job 2 removes its 300 MB/s speed, keeps its 90 GB in total, and reports "1 paused"
+                    var pausedJobs = new List<JobTelemetrySnapshot>
+                    {
+                        jobs[0],
+                        jobs[1] with { IsPaused = true, SpeedMBps = 0 }
+                    };
+                    var rPaused = CombinedProgressCalculator.Compute(pausedJobs, tracker, t0.AddSeconds(4.0));
+                    Assert(Math.Abs(rPaused.CombinedSpeedMBps - 200.0) < 0.01, "Paused job must be excluded from combined speed.");
+                    Assert(rPaused.TotalBytesWork == 100 * GB, "Paused job bytes must remain in total work.");
+                    Assert(rPaused.StatusHintLabel.Contains("1 paused"), $"Expected '1 paused' hint, got '{rPaused.StatusHintLabel}'");
+
+                    // Adding a scanning job (TotalBytes=0) must NOT jump percentage to 0% or 100%
+                    var withScanning = new List<JobTelemetrySnapshot>(jobs)
+                    {
+                        new("j3", "Scanning Card", "Scanning", 0, 0, 0, IsPaused: false, IsScanning: true, 0, 0)
+                    };
+                    var rScan = CombinedProgressCalculator.Compute(withScanning, tracker, t0.AddSeconds(5.5));
+                    Assert(Math.Abs(rScan.CombinedPercentage - 14.0) < 0.05, "Scanning job must not distort combined percentage!");
+                    Assert(rScan.StatusHintLabel.Contains("1 scanning"), "Scanning job must report '1 scanning' hint.");
+
+                    // Monotonic constant-throughput check: ETA must decrease smoothly without large jumps
+                    var mono = new MonotonicEtaTracker();
+                    double prevSec = double.MaxValue;
+                    for (int s = 0; s < 8; s++)
+                    {
+                        long rem = (100 - s * 5) * 100L * 1024L * 1024L;
+                        var (eta, _, _) = mono.Update(rem, 500.0 * 1048576.0, false, false, t0.AddSeconds(s * 1.2));
+                        if (eta.HasValue)
+                        {
+                            Assert(eta.Value.TotalSeconds <= prevSec + 0.01, $"ETA jumped upward under constant throughput: {prevSec:F1}s -> {eta.Value.TotalSeconds:F1}s");
+                            prevSec = eta.Value.TotalSeconds;
+                        }
+                    }
+
+                    Console.WriteLine("  [PASS] 14% byte-weighted combined bar, paused/scanning guards & smooth monotonic ETA verified!");
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {
