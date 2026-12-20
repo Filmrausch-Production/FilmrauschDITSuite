@@ -73,11 +73,11 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
-        private void RemoveProjectOffloadDest_Click(object? sender, RoutedEventArgs e)
+        private async void RemoveProjectOffloadDest_Click(object? sender, RoutedEventArgs e)
         {
             if (DataContext is MainWindowViewModel vm && sender is Button { Tag: string path })
             {
-                vm.RemoveProjectOffloadDestinationCommand.Execute(path);
+                await vm.RemoveProjectOffloadDestinationCommand.ExecuteAsync(path);
             }
         }
 
@@ -138,9 +138,18 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
-        private void Delete_Click(object? sender, RoutedEventArgs e)
+        private async void Delete_Click(object? sender, RoutedEventArgs e)
         {
-            if (DataContext is MainWindowViewModel vm && vm.TryDeleteEditingProject())
+            if (DataContext is not MainWindowViewModel vm) return;
+            string projName = string.IsNullOrWhiteSpace(vm.EditProjectName) ? "this project" : vm.EditProjectName.Trim();
+            bool ok = await ConfirmActionDialog.ShowAsync(
+                $"Delete project \"{projName}\"?",
+                $"This permanently removes the project configuration, cameras, roll counters, shooting days, and presets for \"{projName}\".\n\nFootage and reports already on your drives will NOT be deleted.",
+                "Delete Project",
+                requireTypedText: projName,
+                explicitOwner: this);
+
+            if (ok && vm.TryDeleteEditingProject())
             {
                 Close();
             }

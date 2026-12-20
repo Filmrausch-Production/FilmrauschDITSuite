@@ -110,9 +110,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void RemoveCustomAutofillField(CustomAutofillField? field)
+        private async System.Threading.Tasks.Task RemoveCustomAutofillFieldAsync(CustomAutofillField? field)
         {
             if (field == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                $"Remove custom field {field.TokenDisplay}?",
+                $"Remove custom autofill field {field.TokenDisplay} from this project?",
+                "Remove");
+            if (!ok) return;
             EditCustomAutofillFields.Remove(field);
             RefreshCompactRenameLivePreview();
         }

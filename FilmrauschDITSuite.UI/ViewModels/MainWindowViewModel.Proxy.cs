@@ -123,9 +123,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void RemoveOffloadAutoProxyLocation(string? path)
+        private async Task RemoveOffloadAutoProxyLocationAsync(string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                "Remove custom proxy location?",
+                $"Remove '{path}' from this project's auto-proxy locations?\n\nExisting proxy files on disk will not be deleted.",
+                "Remove");
+            if (!ok) return;
+
             var match = OffloadAutoProxyAdditionalLocations.FirstOrDefault(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
             if (match != null) OffloadAutoProxyAdditionalLocations.Remove(match);
         }
@@ -855,9 +861,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void DeleteProxyWatchFolder(ProxyWatchFolder? folder)
+        private async Task DeleteProxyWatchFolderAsync(ProxyWatchFolder? folder)
         {
             if (folder == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                $"Remove proxy watch folder \"{folder.Name}\"?",
+                $"Stop watching '{folder.SourceFolderPath}' and remove this watch folder?\n\nExisting clips and proxies on disk will not be deleted.",
+                "Remove");
+            if (!ok) return;
+
             lock (_allProxyWatchFolders) { _allProxyWatchFolders.Remove(folder); }
             _stateManager.SaveProxyWatchFolders(_allProxyWatchFolders);
             RefreshVisibleProxyWatchFolders();

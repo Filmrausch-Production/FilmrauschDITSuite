@@ -1385,9 +1385,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void RemoveProjectShootDayRow(ShootDayScheduleRow? row)
+        private async Task RemoveProjectShootDayRowAsync(ShootDayScheduleRow? row)
         {
-            if (row != null) EditProjectShootDays.Remove(row);
+            if (row == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                $"Remove Shoot Day {row.DayNumber:D2}?",
+                $"Remove Shoot Day {row.DayNumber:D2} ({row.Title}) from this project's schedule?",
+                "Remove");
+            if (ok) EditProjectShootDays.Remove(row);
         }
 
         [RelayCommand]
@@ -2112,9 +2117,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void RemovePeerFolder(string? path)
+        private async Task RemovePeerFolderAsync(string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                "Remove synced folder?",
+                $"Remove '{path}' from this Sync Profile?\n\nExisting files in the folder will not be deleted.",
+                "Remove");
+            if (!ok) return;
+
             var match = EditorPeerPaths.FirstOrDefault(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
             if (match != null) EditorPeerPaths.Remove(match);
         }
@@ -2354,9 +2365,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void DeleteProfile(SyncProfile? profile)
+        private async Task DeleteProfileAsync(SyncProfile? profile)
         {
             if (profile == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                $"Delete Sync Profile \"{profile.Name}\"?",
+                $"Stop Watchdog and permanently delete Sync Profile \"{profile.Name}\"?\n\nExisting files in the synced folders will not be deleted.",
+                "Delete Profile");
+            if (!ok) return;
 
             _watchdogManager.StopWatchdog(profile.SyncID);
             profile.IsWatchdogActive = false;
@@ -3367,9 +3383,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void DeleteHistoryRecord(TransferRecord? record)
+        private async Task DeleteHistoryRecordAsync(TransferRecord? record)
         {
             if (record == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                "Delete transfer history record?",
+                $"Permanently delete the history log entry for \"{record.JobName}\"?\n\nCopied footage on your drives will not be affected.",
+                "Delete Record");
+            if (!ok) return;
+
             string recordId = record.RecordId;
             string jobName = record.JobName;
 
@@ -3581,9 +3603,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void RemoveProjectOffloadDestination(string? path)
+        private async Task RemoveProjectOffloadDestinationAsync(string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                "Remove backup target?",
+                $"Remove '{path}' from this project's backup targets?\n\nExisting files on the drive will not be deleted.",
+                "Remove");
+            if (!ok) return;
+
             var match = EditProjectOffloadDestinations.FirstOrDefault(d => string.Equals(d, path, StringComparison.OrdinalIgnoreCase));
             if (match != null) EditProjectOffloadDestinations.Remove(match);
         }
@@ -3836,11 +3864,18 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void RemoveRegexRenameRule(RegexRenameRule? rule)
+        private async Task RemoveRegexRenameRuleAsync(RegexRenameRule? rule)
         {
             if (rule == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                "Delete rename rule?",
+                $"Remove rename rule \"/{rule.Pattern}/ → {rule.Replacement}\"?",
+                "Delete Rule");
+            if (!ok) return;
+
             OffloadRenameRules.Remove(rule);
             OnPropertyChanged(nameof(OffloadRenameRulesBadgeText));
+            RefreshCompactRenameLivePreview();
             _ = RunOffloadPreFlightAsync();
         }
 
@@ -3954,10 +3989,16 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void DeleteSelectedOffloadPreset()
+        private async Task DeleteSelectedOffloadPresetAsync()
         {
             if (SelectedOffloadPreset == null) return;
             string name = SelectedOffloadPreset.Name;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                $"Delete preset \"{name}\"?",
+                $"Permanently delete Offload Preset \"{name}\"?",
+                "Delete Preset");
+            if (!ok) return;
+
             _allOffloadPresets.Remove(SelectedOffloadPreset);
             SelectedOffloadPreset = null;
             _stateManager.SaveOffloadPresets(_allOffloadPresets);
@@ -4115,9 +4156,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void RemoveOffloadDestination(string? rootPath)
+        private async Task RemoveOffloadDestinationAsync(string? rootPath)
         {
             if (string.IsNullOrWhiteSpace(rootPath)) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                "Remove backup destination?",
+                $"Remove '{rootPath}' from active offload destinations?\n\nExisting files on the drive will not be deleted.",
+                "Remove");
+            if (!ok) return;
+
             var match = OffloadDestinationRoots.FirstOrDefault(d => string.Equals(d, rootPath, StringComparison.OrdinalIgnoreCase));
             if (match != null)
             {
@@ -4759,6 +4806,12 @@ namespace FilmrauschDITSuite.UI.ViewModels
         private async Task DisconnectRcloneAccountAsync(string? remoteName)
         {
             if (string.IsNullOrWhiteSpace(remoteName)) return;
+            bool confirmed = await Views.ConfirmActionDialog.ShowAsync(
+                $"Disconnect cloud account \"{remoteName}\"?",
+                $"Sign out and remove saved OAuth tokens for \"{remoteName}\"?\n\nFiles already uploaded to the cloud will not be deleted.",
+                "Disconnect");
+            if (!confirmed) return;
+
             var (ok, msg) = await _rcloneService.RemoveRemoteAsync(remoteName);
             await RefreshRcloneStatusAsync();
             if (string.Equals(EditCloudRcloneRemote, remoteName, StringComparison.OrdinalIgnoreCase))
@@ -4987,9 +5040,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void DeleteCloudTarget(CloudDeliveryTarget? target)
+        private async Task DeleteCloudTargetAsync(CloudDeliveryTarget? target)
         {
             if (target == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                $"Delete Cloud Target \"{target.Name}\"?",
+                $"Remove Cloud Delivery target \"{target.Name}\"?\n\nFiles already uploaded to the cloud will not be deleted.",
+                "Delete Target");
+            if (!ok) return;
+
             _allCloudTargets.Remove(target);
             _stateManager.SaveCloudTargets(_allCloudTargets);
             RebuildCloudTargetsList();
@@ -5199,9 +5258,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void RemoveCloudItem(CloudUploadItem? item)
+        private async Task RemoveCloudItemAsync(CloudUploadItem? item)
         {
             if (item == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                "Remove queued upload?",
+                $"Remove '{item.FileName}' from the Cloud Delivery queue?",
+                "Remove");
+            if (!ok) return;
+
             if (item.Status == CloudUploadStatus.Uploading) _cloudActiveCts?.Cancel();
             lock (_cloudQueueLock) { CloudUploadQueue.Remove(item); }
             PersistCloudQueue();

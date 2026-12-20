@@ -414,9 +414,15 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void ForgetVolumeRecognition(VolumeEntity? vol)
+        private async Task ForgetVolumeRecognitionAsync(VolumeEntity? vol)
         {
             if (vol == null) return;
+            bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                $"Forget drive \"{vol.DisplayName}\"?",
+                $"Forget automatic recognition and linked camera/preset for {vol.LastKnownLetter} ({vol.ShortHardwareId})?",
+                "Forget Drive");
+            if (!ok) return;
+
             _volumeManager.ForgetVolumeRecognition(vol);
             ShowGlobalStatus($"Forgot automatic recognition for {vol.LastKnownLetter} ({vol.ShortHardwareId}).");
         }

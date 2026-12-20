@@ -1,0 +1,37 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FilmrauschDITSuite.UI.Views.ConfirmActionDialog"
+        Icon="/Assets/filmrausch.ico"
+        Title="Confirm Action"
+        Width="480"
+        SizeToContent="Height"
+        MinHeight="200"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Bg0Brush}"
+        Foreground="{DynamicResource TxBrush}">
+
+	<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource RedBrush}" BorderThickness="1.5" CornerRadius="12" Padding="24">
+		<StackPanel Spacing="14">
+			<StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+				<Border Classes="chip-red" Padding="8,3" VerticalAlignment="Center">
+					<TextBlock Text="CONFIRM" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource RedBrush}"/>
+				</Border>
+				<TextBlock x:Name="TitleText" Text="Confirm deletion?" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+			</StackPanel>
+
+			<TextBlock x:Name="MessageText" Text="Are you sure you want to remove this item?" FontSize="12.5" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap" LineHeight="19"/>
+
+			<!-- Optional typed-name safety box (used for high-impact deletes like Delete Project) -->
+			<StackPanel x:Name="TypedConfirmPanel" IsVisible="False" Spacing="6">
+				<TextBlock x:Name="TypedConfirmPrompt" Text="Type the name to confirm:" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource RedBrush}"/>
+				<TextBox x:Name="TypedConfirmBox" Classes="field" PlaceholderText="Type exact name..."/>
+			</StackPanel>
+
+			<StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,6,0,0">
+				<Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" Classes="btn-secondary" Padding="18,9" IsCancel="True"/>
+				<Button x:Name="ConfirmButton" Content="Delete" Click="Confirm_Click" Classes="btn-danger" Padding="18,9"/>
+			</StackPanel>
+		</StackPanel>
+	</Border>
+</Window>
