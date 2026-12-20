@@ -3,8 +3,10 @@
 ##
 ## Get latest from `dotnet new gitignore`
 
-# dotenv files
+# dotenv files & local runtime logs
 .env
+.env.*
+preview_*.txt
 
 # User-specific files
 *.rsuser
