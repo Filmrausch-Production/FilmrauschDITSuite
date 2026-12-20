@@ -136,30 +136,52 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
         }
 
+        private string _lastNotifiedUpdateVersion = string.Empty;
+
         private async Task RunQuietStartupUpdateCheckAsync()
         {
-            await Task.Delay(5000);
-            var res = await _updateService.CheckForUpdatesOnlyAsync();
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!string.IsNullOrWhiteSpace(res.ChangelogText))
-                {
-                    PendingUpdateChangelog = res.ChangelogText;
-                    PendingUpdateReleaseDate = res.ReleaseDateDisplay;
-                    PendingUpdateReleaseUrl = res.ReleaseUrl;
-                }
+            var token = _lifetimeCts.Token;
+            // Initial automatic check shortly after startup (3s), then re-check every 4 hours while running
+            try { await Task.Delay(3000, token); } catch (OperationCanceledException) { return; }
 
-                if (res.UpdateAvailable && !string.IsNullOrEmpty(res.TargetVersion))
+            while (!token.IsCancellationRequested)
+            {
+                try
                 {
-                    PendingUpdateVersion = res.TargetVersion;
-                    IsAppUpdateAvailable = true;
-                    IsAppUpdateReady = res.UpdateDownloaded;
-                    AppUpdateReadyLabel = res.UpdateDownloaded
-                        ? $"Update Ready (v{res.TargetVersion}) — Review Changelog & Install"
-                        : $"Update Available (v{res.TargetVersion}) — Review Changelog before downloading";
-                    SettingsUpdateStatusText = res.StatusMessage;
+                    var res = await _updateService.CheckForUpdatesOnlyAsync();
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(res.ChangelogText))
+                        {
+                            PendingUpdateChangelog = res.ChangelogText;
+                            PendingUpdateReleaseDate = res.ReleaseDateDisplay;
+                            PendingUpdateReleaseUrl = res.ReleaseUrl;
+                        }
+
+                        if (res.UpdateAvailable && !string.IsNullOrEmpty(res.TargetVersion))
+                        {
+                            PendingUpdateVersion = res.TargetVersion;
+                            IsAppUpdateAvailable = true;
+                            IsAppUpdateReady = res.UpdateDownloaded;
+                            AppUpdateReadyLabel = res.UpdateDownloaded
+                                ? $"Update Ready (v{res.TargetVersion}) — Review Changelog & Install"
+                                : $"Update Available (v{res.TargetVersion}) — Review Changelog & Update";
+                            SettingsUpdateStatusText = res.StatusMessage;
+
+                            // Notify user once per newly detected version (in-app status bar + tray notification if minimized)
+                            if (!string.Equals(_lastNotifiedUpdateVersion, res.TargetVersion, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _lastNotifiedUpdateVersion = res.TargetVersion;
+                                ShowGlobalStatus($"New version v{res.TargetVersion} is available — click the Update bar below to view the changelog and update.");
+                                BackgroundNotificationRequested?.Invoke($"Filmrausch DIT Suite v{res.TargetVersion} is available! Open the app to review the changelog and update.");
+                            }
+                        }
+                    });
                 }
-            });
+                catch { }
+
+                try { await Task.Delay(TimeSpan.FromHours(4), token); } catch (OperationCanceledException) { return; }
+            }
         }
 
         // --- MANUAL FAKE-FORMAT CONFIRMATION OVERLAY ---

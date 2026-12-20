@@ -93,15 +93,20 @@ namespace FilmrauschDITSuite.UI.Services
             if (!_manager.IsInstalled)
             {
                 var (latestTag, dateDisp, notes, url) = await FetchReleaseNotesAsync(null);
+                string? cleanLatest = latestTag?.TrimStart('v', 'V');
+                bool newerPublicRelease = IsRemoteVersionNewer(cleanLatest, CurrentVersionDisplay);
+
                 string status = string.IsNullOrWhiteSpace(latestTag)
                     ? $"Running portable/preview build ({CurrentVersionDisplay}) — install via Setup.exe to enable automatic delta updates."
-                    : $"Running preview build ({CurrentVersionDisplay}). Latest public release: {latestTag}.";
+                    : (newerPublicRelease
+                        ? $"New release {latestTag} is available (currently running {CurrentVersionDisplay})."
+                        : $"Running preview/portable build ({CurrentVersionDisplay}). Latest public release: {latestTag}.");
 
                 return new UpdateCheckResult(
                     Success: true,
-                    UpdateAvailable: false,
+                    UpdateAvailable: newerPublicRelease,
                     UpdateDownloaded: false,
-                    TargetVersion: latestTag?.TrimStart('v'),
+                    TargetVersion: cleanLatest,
                     ReleaseDateDisplay: dateDisp,
                     ChangelogText: notes,
                     ReleaseUrl: url,
@@ -236,6 +241,18 @@ namespace FilmrauschDITSuite.UI.Services
                 message = $"Failed to apply update: {ex.Message}";
                 return false;
             }
+        }
+
+        private static bool IsRemoteVersionNewer(string? remoteVerStr, string currentVerDisplay)
+        {
+            if (string.IsNullOrWhiteSpace(remoteVerStr)) return false;
+            string curClean = (currentVerDisplay ?? string.Empty).TrimStart('v', 'V').Split('-', '+')[0];
+            string remClean = remoteVerStr.TrimStart('v', 'V').Split('-', '+')[0];
+            if (Version.TryParse(remClean, out var remVer) && Version.TryParse(curClean, out var curVer))
+            {
+                return remVer > curVer;
+            }
+            return false;
         }
 
         private static async Task<(string? Tag, string DateDisplay, string Notes, string Url)> FetchReleaseNotesAsync(string? version)
