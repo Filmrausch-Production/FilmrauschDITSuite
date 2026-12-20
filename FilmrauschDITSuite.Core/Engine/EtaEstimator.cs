@@ -66,21 +66,60 @@ namespace FilmrauschDITSuite.Core.Engine
         }
 
         /// <summary>
-        /// Formats a duration cleanly for DIT HUD badges (e.g. "ETA 12s", "ETA 4m 18s", "ETA 1h 05m").
+        /// Formats a duration using Windows-style progressive rounding so longer transfers never
+        /// jitter with noisy seconds/minutes:
+        /// &lt;5s -&gt; "&lt; 5s" | 5-15s -&gt; 5s | 15-60s -&gt; 10s | 1-10m -&gt; 1m | 10-60m -&gt; 5m |
+        /// 1-3h -&gt; 15m | 3-8h -&gt; 30m | &gt;=8h -&gt; 1h.
         /// </summary>
         public static string FormatEta(TimeSpan? remaining, bool includePrefix = true)
         {
             if (!remaining.HasValue) return includePrefix ? "ETA --" : "--";
-            var ts = remaining.Value;
-            if (ts.TotalSeconds < 1) return includePrefix ? "ETA <1s" : "<1s";
+            double totalSec = Math.Max(0, remaining.Value.TotalSeconds);
 
             string core;
-            if (ts.TotalHours >= 1)
-                core = $"{(int)ts.TotalHours}h {ts.Minutes:D2}m";
-            else if (ts.TotalMinutes >= 1)
-                core = $"{ts.Minutes}m {ts.Seconds:D2}s";
-            else
-                core = $"{Math.Max(1, (int)Math.Ceiling(ts.TotalSeconds))}s";
+            if (totalSec < 5.0)
+            {
+                core = "< 5s";
+            }
+            else if (totalSec < 15.0)
+            {
+                int s = (int)(Math.Round(totalSec / 5.0) * 5);
+                core = $"~{Math.Max(5, s)}s";
+            }
+            else if (totalSec < 55.0)
+            {
+                int s = (int)(Math.Round(totalSec / 10.0) * 10);
+                core = $"~{s}s";
+            }
+            else if (totalSec < 600.0) // < 10 min -> nearest 1 min
+            {
+                int m = Math.Max(1, (int)Math.Round(totalSec / 60.0));
+                core = $"~{m} min";
+            }
+            else if (totalSec < 3600.0) // 10 - 60 min -> nearest 5 min
+            {
+                int m = (int)(Math.Round((totalSec / 60.0) / 5.0) * 5);
+                core = m >= 60 ? "~1h" : $"~{Math.Max(10, m)} min";
+            }
+            else if (totalSec < 10800.0) // 1 - 3 hours -> nearest 15 min
+            {
+                int roundedMin = (int)(Math.Round((totalSec / 60.0) / 15.0) * 15);
+                int h = roundedMin / 60;
+                int m = roundedMin % 60;
+                core = m == 0 ? $"~{h}h" : $"~{h}h {m:D2}m";
+            }
+            else if (totalSec < 28800.0) // 3 - 8 hours -> nearest 30 min
+            {
+                int roundedMin = (int)(Math.Round((totalSec / 60.0) / 30.0) * 30);
+                int h = roundedMin / 60;
+                int m = roundedMin % 60;
+                core = m == 0 ? $"~{h}h" : $"~{h}h {m:D2}m";
+            }
+            else // >= 8 hours -> nearest 1 hour
+            {
+                int h = Math.Max(8, (int)Math.Round(totalSec / 3600.0));
+                core = $"~{h}h";
+            }
 
             return includePrefix ? $"ETA {core}" : core;
         }

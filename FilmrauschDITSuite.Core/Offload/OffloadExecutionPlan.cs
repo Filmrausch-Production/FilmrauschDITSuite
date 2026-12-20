@@ -371,9 +371,7 @@ namespace FilmrauschDITSuite.Core.Offload
 
         public static string FormatDuration(TimeSpan ts)
         {
-            if (ts.TotalSeconds < 60) return $"~{Math.Max(1, (int)Math.Round(ts.TotalSeconds))}s";
-            if (ts.TotalMinutes < 60) return $"~{(int)Math.Ceiling(ts.TotalMinutes)} min";
-            return $"~{(int)ts.TotalHours}h {ts.Minutes:D2}m";
+            return EtaEstimator.FormatEta(ts, includePrefix: false);
         }
     }
 }

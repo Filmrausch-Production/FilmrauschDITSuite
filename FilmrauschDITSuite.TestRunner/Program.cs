@@ -1476,9 +1476,14 @@ namespace FilmrauschDITSuite.TestRunner
                     // 25% done in 10s => ~30s remaining
                     var eta1 = est.UpdateAndEstimate(250, 1000, TimeSpan.FromSeconds(10));
                     Assert(eta1.HasValue && Math.Abs(eta1.Value.TotalSeconds - 30.0) < 0.5, $"Expected ~30s ETA, got {eta1}");
-                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(12)) == "ETA 12s", "FormatEta seconds mismatch");
-                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(258)) == "ETA 4m 18s", "FormatEta minutes mismatch");
-                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(3900)) == "ETA 1h 05m", "FormatEta hours mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(3)) == "ETA < 5s", "FormatEta <5s mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(12)) == "ETA ~10s", "FormatEta 5-15s mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(34)) == "ETA ~30s", "FormatEta 15-55s mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromSeconds(258)) == "ETA ~4 min", "FormatEta 1-10m mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromMinutes(23)) == "ETA ~25 min", "FormatEta 10-60m mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromMinutes(73)) == "ETA ~1h 15m", "FormatEta 1-3h mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromMinutes(205)) == "ETA ~3h 30m", "FormatEta 3-8h mismatch");
+                    Assert(EtaEstimator.FormatEta(TimeSpan.FromHours(9.4)) == "ETA ~9h", "FormatEta >=8h mismatch");
                     Assert(EtaEstimator.FormatEta(null) == "ETA --", "FormatEta null mismatch");
 
                     // CloudUploadItem live ETA from SizeBytes, BytesUploaded & SpeedMBps
@@ -1491,7 +1496,7 @@ namespace FilmrauschDITSuite.TestRunner
                     };
                     Assert(cloudItem.EstimatedRemaining.HasValue && Math.Abs(cloudItem.EstimatedRemaining.Value.TotalSeconds - 6.0) < 0.2,
                         $"Unexpected CloudUploadItem ETA: {cloudItem.EstimatedRemaining}");
-                    Assert(cloudItem.SpeedText.Contains("ETA 6s"), $"Unexpected CloudUploadItem SpeedText: {cloudItem.SpeedText}");
+                    Assert(cloudItem.SpeedText.Contains("ETA ~5s"), $"Unexpected CloudUploadItem SpeedText: {cloudItem.SpeedText}");
 
                     Console.WriteLine("      -> PASS: Smoothed EtaEstimator, formatting & live Cloud/Proxy ETA calculations verified!");
                 }
