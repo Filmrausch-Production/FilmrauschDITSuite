@@ -1,12 +1,15 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <!-- Base Typography -->
+  <!-- Unified Typography: Inter everywhere except .mono / .field-mono (Section 5) -->
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
     <Setter Property="Background" Value="{DynamicResource Bg0Brush}"/>
+  </Style>
+  <Style Selector="TextBox, ComboBox, Button, CheckBox, RadioButton, NumericUpDown, TabItem, MenuItem">
+    <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
   </Style>
 
   <Style Selector="TextBlock.page-title">

@@ -218,8 +218,8 @@
 							<!-- Project Folder Structure Template (Mirrored 1:1 on Drives & Cloud!) -->
 							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
 								<StackPanel Spacing="8">
-									<TextBlock Text="PROJECT FOLDER STRUCTURE TEMPLATE (1:1 LOCAL DRIVES &amp; CLOUD)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="0.8"/>
-									<TextBox Text="{Binding OffloadFolderTemplate}" FontSize="13" Background="{DynamicResource Bg0Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}" Padding="10,7"/>
+									<TextBlock Text="Folder structure template (1:1 local drives &amp; cloud)" Classes="card-title"/>
+									<TextBox Text="{Binding OffloadFolderTemplate}" Classes="field-mono" FontSize="12.5" TextWrapping="Wrap"/>
 									<StackPanel Orientation="Horizontal" Spacing="8">
 										<TextBlock Text="LIVE PREVIEW:" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
 										<TextBlock Text="{Binding OffloadResolvedPreview}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
@@ -241,55 +241,53 @@
 								</StackPanel>
 							</Border>
 
-							<!-- BOARD 25: COMPACT 2-COLUMN RENAME RULES EDITOR & CUSTOM AUTOFILL -->
-							<Border Classes="card">
-								<Grid ColumnDefinitions="1.4*, 16, *">
+							<!-- SECTIONS 1–4: FULL-WIDTH STACKED RENAME RULES, PLACEHOLDER CHIPS, NEVER-TRUNCATE LIVE PREVIEW & CUSTOM AUTOFILL -->
+							<StackPanel Spacing="14">
 
-									<!-- LEFT COLUMN: Single-Line 40px Rule Table + Placeholder Chips -->
-									<StackPanel Grid.Column="0" Spacing="10">
+								<!-- 1. RENAME RULES CARD (Full-Width, Auto-Wrapping Find & Replace — Never Clips Patterns!) -->
+								<Border Classes="card">
+									<StackPanel Spacing="10">
 										<Grid ColumnDefinitions="*, Auto">
-											<StackPanel Grid.Column="0" Spacing="1">
+											<StackPanel Grid.Column="0" Spacing="2">
 												<TextBlock Text="Rename rules" Classes="card-title"/>
-												<TextBlock Text="Placeholders resolve before regex. Supports {project:2} slicing and {date:YYMMDD}." FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+												<TextBlock Text="Placeholders resolve before regex. Supports {project:2} slicing and {date:YYMMDD}." FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 											</StackPanel>
-											<Button Grid.Column="1" Content="↻ Refresh" Command="{Binding RefreshCompactRenameLivePreviewCommand}" Classes="btn-ghost btn-sm" VerticalAlignment="Center"/>
+											<Button Grid.Column="1" Content="Refresh preview" Command="{Binding RefreshCompactRenameLivePreviewCommand}" Classes="btn-secondary btn-sm" VerticalAlignment="Center"/>
 										</Grid>
 
-										<!-- Column Header -->
-										<Grid ColumnDefinitions="28, *, 18, *, 68, 30" Margin="4,0">
-											<TextBlock Grid.Column="0" Text="On" FontSize="10" Foreground="{DynamicResource Tx2Brush}"/>
-											<TextBlock Grid.Column="1" Text="Find (regex)" FontSize="10" Foreground="{DynamicResource Tx2Brush}"/>
-											<TextBlock Grid.Column="3" Text="Replace with" FontSize="10" Foreground="{DynamicResource Tx2Brush}"/>
-											<TextBlock Grid.Column="4" Text="Applies" FontSize="10" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Center"/>
+										<Grid ColumnDefinitions="32, *, 22, *, 82, 34" Margin="4,0">
+											<TextBlock Grid.Column="0" Text="On" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBlock Grid.Column="1" Text="Find (regex)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBlock Grid.Column="3" Text="Replace with" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBlock Grid.Column="4" Text="Applies" FontSize="12" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Center"/>
 										</Grid>
 
-										<!-- Single-Line 40px Compact Rule Rows -->
 										<ItemsControl ItemsSource="{Binding OffloadRenameRules}">
 											<ItemsControl.ItemTemplate>
 												<DataTemplate x:DataType="models:RegexRenameRule">
-													<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="7" Padding="6,4" Margin="0,0,0,6" Height="40">
-														<Grid ColumnDefinitions="28, *, 18, *, 68, 30">
+													<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,0,0,8">
+														<Grid ColumnDefinitions="32, *, 22, *, 82, 34">
 															<CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0"/>
-															<TextBox Grid.Column="1" Text="{Binding Pattern}" PlaceholderText="Find..." Classes="field-mono" FontSize="11.5" Padding="7,4" VerticalAlignment="Center"/>
+															<TextBox Grid.Column="1" Text="{Binding Pattern}" PlaceholderText="Find pattern..." Classes="field-mono" FontSize="12.5" TextWrapping="Wrap" Padding="9,6" VerticalAlignment="Center"/>
 															<TextBlock Grid.Column="2" Text="→" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-															<TextBox Grid.Column="3" Text="{Binding Replacement}" PlaceholderText="Replace..." Classes="field-mono" FontSize="11.5" Padding="7,4" VerticalAlignment="Center"/>
+															<TextBox Grid.Column="3" Text="{Binding Replacement}" PlaceholderText="Replace with..." Classes="field-mono" FontSize="12.5" TextWrapping="Wrap" Padding="9,6" VerticalAlignment="Center"/>
 															<Button Grid.Column="4" Content="{Binding AppliesToLabel}"
                                                                     ToolTip.Tip="Click to cycle: Files → Folders → Both"
                                                                     Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).CycleRenameRuleAppliesToCommand}"
                                                                     CommandParameter="{Binding}"
-                                                                    Classes="btn-secondary btn-sm" Margin="6,0,2,0" Padding="6,3" FontSize="10.5" HorizontalAlignment="Stretch"/>
+                                                                    Classes="btn-secondary btn-sm" Margin="8,0,4,0" Padding="8,5" FontSize="12" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
 															<Button Grid.Column="5" Content="⋮" ToolTip.Tip="Rule options (Regex, Ignore Case, .ext, Move, Delete)"
-                                                                    Classes="btn-ghost btn-sm" Width="26" Height="28" Padding="0" HorizontalAlignment="Center">
+                                                                    Classes="btn-ghost btn-sm" Width="28" Height="30" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Center">
 																<Button.Flyout>
 																	<Flyout Placement="BottomEdgeAlignedRight">
-																		<StackPanel Spacing="6" Width="170">
-																			<CheckBox IsChecked="{Binding UseRegex}" Content="Use Regex" FontSize="11.5"/>
-																			<CheckBox IsChecked="{Binding IgnoreCase}" Content="Ignore Case" FontSize="11.5"/>
-																			<CheckBox IsChecked="{Binding IncludeExtension}" Content="Include .ext" FontSize="11.5"/>
+																		<StackPanel Spacing="6" Width="175">
+																			<CheckBox IsChecked="{Binding UseRegex}" Content="Use Regex" FontSize="12"/>
+																			<CheckBox IsChecked="{Binding IgnoreCase}" Content="Ignore Case" FontSize="12"/>
+																			<CheckBox IsChecked="{Binding IncludeExtension}" Content="Include .ext" FontSize="12"/>
 																			<Border Height="1" Background="{DynamicResource LnBrush}" Margin="0,2"/>
 																			<Button Content="↑ Move up" Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).MoveRenameRuleUpCommand}" CommandParameter="{Binding}" Classes="btn-ghost btn-sm" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
 																			<Button Content="↓ Move down" Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).MoveRenameRuleDownCommand}" CommandParameter="{Binding}" Classes="btn-ghost btn-sm" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
-																			<Button Content="✕ Delete rule" Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).RemoveRegexRenameRuleCommand}" CommandParameter="{Binding}" Classes="btn-danger btn-sm" HorizontalAlignment="Stretch"/>
+																			<Button Content="Delete rule" Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).RemoveRegexRenameRuleCommand}" CommandParameter="{Binding}" Classes="btn-danger btn-sm" HorizontalAlignment="Stretch"/>
 																		</StackPanel>
 																	</Flyout>
 																</Button.Flyout>
@@ -300,13 +298,16 @@
 											</ItemsControl.ItemTemplate>
 										</ItemsControl>
 
-										<!-- Slim + Add rule button -->
-										<Button Content="+ Add rule" Command="{Binding AddRegexRenameRuleCommand}"
-                                                Classes="btn-secondary btn-sm" HorizontalAlignment="Stretch"/>
+										<!-- Non-blocking partial-match hint (Section 3) -->
+										<Border IsVisible="{Binding HasRenamePartialMatchHint}" Background="{DynamicResource AbgBrush}" BorderBrush="{DynamicResource AmbBrush}" BorderThickness="1" CornerRadius="7" Padding="10,7">
+											<TextBlock Text="{Binding RenamePartialMatchHint}" FontSize="12" Foreground="{DynamicResource AmbBrush}" TextWrapping="Wrap"/>
+										</Border>
 
-										<!-- Clickable Placeholder Chips -->
-										<StackPanel Spacing="5" Margin="0,2,0,0">
-											<TextBlock Text="INSERT PLACEHOLDER" Classes="section-label"/>
+										<Button Content="+ Add rule" Command="{Binding AddRegexRenameRuleCommand}" Classes="btn-secondary btn-sm" HorizontalAlignment="Left" Padding="14,6"/>
+
+										<!-- 2. PLACEHOLDER CHIPS DIRECTLY UNDER RULES (Same styling as folder template) -->
+										<StackPanel Spacing="6" Margin="0,6,0,0">
+											<TextBlock Text="Insert placeholder into replacement" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Tx2Brush}"/>
 											<ItemsControl ItemsSource="{Binding RenamePlaceholderChips}">
 												<ItemsControl.ItemsPanel>
 													<ItemsPanelTemplate>
@@ -318,82 +319,116 @@
 														<Button Content="{Binding}"
                                                                 Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).InsertRenamePlaceholderCommand}"
                                                                 CommandParameter="{Binding}"
-                                                                Classes="btn-secondary btn-sm" Margin="0,0,5,5" Padding="8,3" FontFamily="{StaticResource MonoFontFamily}" FontSize="10.5"/>
+                                                                Classes="btn-secondary btn-sm" Margin="0,0,6,6" Padding="9,4" FontFamily="{DynamicResource MonoFontFamily}" FontSize="12"/>
 													</DataTemplate>
 												</ItemsControl.ItemTemplate>
 											</ItemsControl>
 										</StackPanel>
 									</StackPanel>
+								</Border>
 
-									<!-- RIGHT COLUMN: Live Preview + Custom Autofill -->
-									<StackPanel Grid.Column="2" Spacing="12">
-										<!-- Live Preview Card -->
-										<Border Classes="card-raised" Padding="12">
-											<StackPanel Spacing="8">
-												<TextBlock Text="LIVE PREVIEW" Classes="section-label"/>
-												<TextBox Text="{Binding RenamePreviewTryName}" PlaceholderText="Try a name… (e.g. A027_C001.braw)" Classes="field-mono" FontSize="11.5"/>
-
-												<WrapPanel Orientation="Horizontal">
-													<Border Classes="chip-mint" Margin="0,0,6,4">
-														<TextBlock Text="{Binding RenamePreviewMatchedCount, StringFormat='{}{0} matched'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}"/>
-													</Border>
-													<Border IsVisible="{Binding HasRenamePreviewCollisions}" Classes="chip-red" Margin="0,0,6,4">
-														<TextBlock Text="{Binding RenamePreviewCollisionCount, StringFormat='{}{0} collision'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource RedBrush}"/>
-													</Border>
-													<Border Classes="chip" Margin="0,0,6,4">
-														<TextBlock Text="{Binding RenamePreviewUnchangedCount, StringFormat='{}{0} unchanged'}" FontSize="10" Foreground="{DynamicResource Tx2Brush}"/>
-													</Border>
-												</WrapPanel>
-
-												<Border IsVisible="{Binding HasRenamePreviewError}" Background="{DynamicResource RbgBrush}" BorderBrush="{DynamicResource RedBrush}" BorderThickness="1" CornerRadius="6" Padding="8,5">
-													<TextBlock Text="{Binding RenamePreviewErrorText}" FontSize="11" Foreground="{DynamicResource RedBrush}" TextWrapping="Wrap"/>
+								<!-- 3. FULL-WIDTH LIVE PREVIEW (NEVER TRUNCATED — Full Wrapped Monospace Before → After!) -->
+								<Border Classes="card">
+									<StackPanel Spacing="10">
+										<Grid ColumnDefinitions="*, Auto">
+											<StackPanel Grid.Column="0" Spacing="2">
+												<TextBlock Text="Live preview" Classes="card-title"/>
+												<TextBlock Text="Exact rename output — new file names always wrap in full and are never truncated." FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+											</StackPanel>
+											<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+												<Border Classes="chip-mint">
+													<TextBlock Text="{Binding RenamePreviewMatchedCount, StringFormat='{}{0} matched'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}"/>
 												</Border>
-
-												<ItemsControl ItemsSource="{Binding CompactRenamePreviewRows}">
-													<ItemsControl.ItemTemplate>
-														<DataTemplate x:DataType="offload:RenamePreviewItem">
-															<TextBlock Text="{Binding DisplayArrow}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource MintBrush}" TextTrimming="CharacterEllipsis" Margin="0,2"/>
-														</DataTemplate>
-													</ItemsControl.ItemTemplate>
-												</ItemsControl>
+												<Border IsVisible="{Binding HasRenamePreviewCollisions}" Classes="chip-red">
+													<TextBlock Text="{Binding RenamePreviewCollisionCount, StringFormat='{}{0} collision'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource RedBrush}"/>
+												</Border>
+												<Border Classes="chip">
+													<TextBlock Text="{Binding RenamePreviewUnchangedCount, StringFormat='{}{0} unchanged'}" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+												</Border>
 											</StackPanel>
+										</Grid>
+
+										<Grid ColumnDefinitions="*, Auto">
+											<TextBox Grid.Column="0" Text="{Binding RenamePreviewTryName}" PlaceholderText="Try a name… (e.g. A_BM4KFR027_07240455_C001.braw)" Classes="field-mono" FontSize="12.5" Margin="0,0,12,0"/>
+											<CheckBox Grid.Column="1" IsChecked="{Binding RenamePreviewHideUnchanged}" Content="Hide unchanged" FontSize="12" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center"/>
+										</Grid>
+
+										<Border IsVisible="{Binding HasRenamePreviewError}" Background="{DynamicResource RbgBrush}" BorderBrush="{DynamicResource RedBrush}" BorderThickness="1" CornerRadius="7" Padding="10,7">
+											<TextBlock Text="{Binding RenamePreviewErrorText}" FontSize="12" Foreground="{DynamicResource RedBrush}" TextWrapping="Wrap"/>
 										</Border>
 
-										<!-- Custom Autofill Fields Card (Board 25) -->
-										<Border Classes="card-raised" Padding="12">
-											<StackPanel Spacing="8">
-												<TextBlock Text="CUSTOM AUTOFILL" Classes="section-label"/>
-												<ItemsControl ItemsSource="{Binding EditCustomAutofillFields}">
-													<ItemsControl.ItemTemplate>
-														<DataTemplate x:DataType="models:CustomAutofillField">
-															<Grid ColumnDefinitions="Auto, *, Auto, Auto" Margin="0,0,0,5">
-																<Border Grid.Column="0" Classes="chip-gold" Margin="0,0,6,0" VerticalAlignment="Center">
-																	<TextBlock Text="{Binding TokenDisplay}" Classes="mono" FontSize="10" Foreground="{DynamicResource GtxBrush}"/>
-																</Border>
-																<TextBox Grid.Column="1" Text="{Binding Value}" PlaceholderText="Value..." Classes="field" FontSize="11" Padding="6,3" Margin="0,0,6,0"/>
-																<Button Grid.Column="2" Content="{Binding ModeDisplay}"
-                                                                        ToolTip.Tip="Click to cycle: Ask every time → Remember last → Fixed value"
-                                                                        Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).CycleCustomAutofillModeCommand}"
-                                                                        CommandParameter="{Binding}"
-                                                                        Classes="btn-secondary btn-sm" FontSize="10" Padding="6,3" Margin="0,0,4,0"/>
-																<Button Grid.Column="3" Content="✕"
-                                                                        Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).RemoveCustomAutofillFieldCommand}"
-                                                                        CommandParameter="{Binding}"
-                                                                        Classes="btn-ghost btn-sm" Padding="5,2"/>
-															</Grid>
-														</DataTemplate>
-													</ItemsControl.ItemTemplate>
-												</ItemsControl>
+										<!-- Column Headers: Before | → | After | Status -->
+										<Grid ColumnDefinitions="*, 26, *, 90" Margin="8,2,8,0">
+											<TextBlock Grid.Column="0" Text="Before" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBlock Grid.Column="2" Text="After (full name)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBlock Grid.Column="3" Text="Status" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Right"/>
+										</Grid>
 
-												<Grid ColumnDefinitions="*, Auto">
-													<TextBox Grid.Column="0" Text="{Binding NewAutofillFieldKey}" PlaceholderText="New key (e.g. take, unit)..." Classes="field-mono" FontSize="11" Padding="6,4" Margin="0,0,6,0"/>
-													<Button Grid.Column="1" Content="+ Add field" Command="{Binding AddCustomAutofillFieldCommand}" Classes="btn-secondary btn-sm"/>
-												</Grid>
-											</StackPanel>
-										</Border>
+										<ItemsControl ItemsSource="{Binding CompactRenamePreviewRows}">
+											<ItemsControl.ItemTemplate>
+												<DataTemplate x:DataType="offload:RenamePreviewItem">
+													<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="7" Padding="10,8" Margin="0,0,0,6">
+														<Grid ColumnDefinitions="*, 26, *, 90">
+															<TextBlock Grid.Column="0" Text="{Binding OriginalRelativePath}" Classes="mono" FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+															<TextBlock Grid.Column="1" Text="→" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+															<TextBlock Grid.Column="2" Text="{Binding RenamedRelativePath}" Classes="mono" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+															<Border Grid.Column="3" Classes="chip" HorizontalAlignment="Right" VerticalAlignment="Center">
+																<TextBlock Text="{Binding IsChanged, StringFormat='{}{0}'}" IsVisible="False"/>
+															</Border>
+															<TextBlock Grid.Column="3" Text="Renamed" IsVisible="{Binding IsChanged}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+															<TextBlock Grid.Column="3" Text="Unchanged" IsVisible="{Binding !IsChanged}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+														</Grid>
+													</Border>
+												</DataTemplate>
+											</ItemsControl.ItemTemplate>
+										</ItemsControl>
+
+										<Button IsVisible="{Binding ShowRenamePreviewExpandAllButton}" Content="{Binding RenamePreviewExpandAllLabel}"
+                                                Command="{Binding ExpandAllRenamePreviewRowsCommand}" Classes="btn-secondary btn-sm" HorizontalAlignment="Left"/>
 									</StackPanel>
-								</Grid>
-							</Border>
+								</Border>
+
+								<!-- 4. SELF-EXPLANATORY CUSTOM AUTOFILL (Section 4) -->
+								<Border Classes="card">
+									<StackPanel Spacing="10">
+										<StackPanel Spacing="2">
+											<TextBlock Text="Custom autofill" Classes="card-title"/>
+											<TextBlock Text="Fields you define yourself. Each becomes a placeholder like {scene} that you can use in the folder template and in rename rules."
+                                                       FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
+										</StackPanel>
+
+										<ItemsControl ItemsSource="{Binding EditCustomAutofillFields}">
+											<ItemsControl.ItemTemplate>
+												<DataTemplate x:DataType="models:CustomAutofillField">
+													<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="7" Padding="10,7" Margin="0,0,0,6">
+														<Grid ColumnDefinitions="Auto, 1.1*, Auto, *, Auto">
+															<Border Grid.Column="0" Classes="chip-gold" Margin="0,0,10,0" VerticalAlignment="Center">
+																<TextBlock Text="{Binding TokenDisplay}" Classes="mono" FontSize="12" Foreground="{DynamicResource GtxBrush}"/>
+															</Border>
+															<TextBox Grid.Column="1" Text="{Binding Value}" PlaceholderText="Default value..." Classes="field" FontSize="12" Padding="8,5" Margin="0,0,10,0"/>
+															<Button Grid.Column="2" Content="{Binding ModeDisplay}"
+                                                                    ToolTip.Tip="Click to cycle: Ask every time → Remember last → Fixed value"
+                                                                    Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).CycleCustomAutofillModeCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Classes="btn-secondary btn-sm" FontSize="12" Padding="10,5" Margin="0,0,10,0"/>
+															<TextBlock Grid.Column="3" Text="{Binding UsedInDisplay}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
+															<Button Grid.Column="4" Content="Remove"
+                                                                    Command="{Binding #ProjectWindow.((vm:MainWindowViewModel)DataContext).RemoveCustomAutofillFieldCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Classes="btn-ghost btn-sm"/>
+														</Grid>
+													</Border>
+												</DataTemplate>
+											</ItemsControl.ItemTemplate>
+										</ItemsControl>
+
+										<Grid ColumnDefinitions="*, Auto">
+											<TextBox Grid.Column="0" Text="{Binding NewAutofillFieldKey}" PlaceholderText="New field name (e.g. scene, take, unit)..." Classes="field-mono" FontSize="12" Padding="9,6" Margin="0,0,8,0"/>
+											<Button Grid.Column="1" Content="+ Add field" Command="{Binding AddCustomAutofillFieldCommand}" Classes="btn-secondary btn-sm"/>
+										</Grid>
+									</StackPanel>
+								</Border>
+							</StackPanel>
 						</StackPanel>
 					</ScrollViewer>
 				</TabItem>

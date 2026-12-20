@@ -83,6 +83,14 @@ namespace FilmrauschDITSuite.Core.Models
         private string _label = string.Empty;
         private CustomAutofillMode _mode = CustomAutofillMode.AskEveryTime;
         private string _value = string.Empty;
+        private string _usedInDisplay = "Not used yet";
+
+        [JsonIgnore]
+        public string UsedInDisplay
+        {
+            get => _usedInDisplay;
+            set { if (_usedInDisplay != value) { _usedInDisplay = value; OnPropertyChanged(); } }
+        }
 
         public string Key
         {

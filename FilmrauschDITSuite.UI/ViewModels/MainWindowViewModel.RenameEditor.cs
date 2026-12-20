@@ -18,10 +18,21 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private int _renamePreviewCollisionCount;
         [ObservableProperty] private int _renamePreviewUnchangedCount;
         [ObservableProperty] private string _renamePreviewErrorText = string.Empty;
+        [ObservableProperty] private string _renamePartialMatchHint = string.Empty;
+        [ObservableProperty] private bool _renamePreviewHideUnchanged;
+        [ObservableProperty] private bool _renamePreviewCollisionsOnly;
+        [ObservableProperty] private bool _renamePreviewShowAll;
+        [ObservableProperty] private int _renamePreviewTotalCount;
         [ObservableProperty] private string _newAutofillFieldKey = string.Empty;
 
         public bool HasRenamePreviewError => !string.IsNullOrWhiteSpace(RenamePreviewErrorText);
+        public bool HasRenamePartialMatchHint => !string.IsNullOrWhiteSpace(RenamePartialMatchHint);
         public bool HasRenamePreviewCollisions => RenamePreviewCollisionCount > 0;
+        public bool ShowRenamePreviewExpandAllButton => !RenamePreviewShowAll && RenamePreviewTotalCount > 50;
+        public string RenamePreviewExpandAllLabel => $"Show all {RenamePreviewTotalCount}";
+
+        public ObservableCollection<CustomAutofillField> ActiveAskEveryTimeAutofillFields { get; } = new();
+        public bool HasActiveAskEveryTimeAutofillFields => ActiveAskEveryTimeAutofillFields.Count > 0;
 
         public ObservableCollection<RenamePreviewItem> CompactRenamePreviewRows { get; } = new();
         public ObservableCollection<CustomAutofillField> EditCustomAutofillFields { get; } = new();
@@ -33,9 +44,25 @@ namespace FilmrauschDITSuite.UI.ViewModels
         };
 
         partial void OnRenamePreviewTryNameChanged(string value) => RefreshCompactRenameLivePreview();
+        partial void OnRenamePreviewHideUnchangedChanged(bool value) => RefreshCompactRenameLivePreview();
+        partial void OnRenamePreviewCollisionsOnlyChanged(bool value) => RefreshCompactRenameLivePreview();
+        partial void OnRenamePreviewShowAllChanged(bool value)
+        {
+            OnPropertyChanged(nameof(ShowRenamePreviewExpandAllButton));
+            RefreshCompactRenameLivePreview();
+        }
+        partial void OnRenamePreviewTotalCountChanged(int value)
+        {
+            OnPropertyChanged(nameof(ShowRenamePreviewExpandAllButton));
+            OnPropertyChanged(nameof(RenamePreviewExpandAllLabel));
+        }
 
         partial void OnRenamePreviewErrorTextChanged(string value) => OnPropertyChanged(nameof(HasRenamePreviewError));
+        partial void OnRenamePartialMatchHintChanged(string value) => OnPropertyChanged(nameof(HasRenamePartialMatchHint));
         partial void OnRenamePreviewCollisionCountChanged(int value) => OnPropertyChanged(nameof(HasRenamePreviewCollisions));
+
+        [RelayCommand]
+        private void ExpandAllRenamePreviewRows() => RenamePreviewShowAll = true;
 
         [RelayCommand]
         private void CycleRenameRuleAppliesTo(RegexRenameRule? rule)
@@ -175,15 +202,59 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 CustomAutofillValues = customVals
             };
 
-            var result = RegexRenameEngine.ValidateAndPreview(sampleNames, OffloadRenameRules.ToList(), 20, null, tokenCtx);
+            int previewLimit = RenamePreviewShowAll ? 5000 : 50;
+            var result = RegexRenameEngine.ValidateAndPreview(sampleNames, OffloadRenameRules.ToList(), previewLimit, null, tokenCtx);
+
+            var filtered = result.Previews.AsEnumerable();
+            if (RenamePreviewHideUnchanged) filtered = filtered.Where(p => p.IsChanged);
 
             CompactRenamePreviewRows.Clear();
-            foreach (var item in result.Previews) CompactRenamePreviewRows.Add(item);
+            foreach (var item in filtered) CompactRenamePreviewRows.Add(item);
 
+            RenamePreviewTotalCount = sampleNames.Count;
             RenamePreviewMatchedCount = result.Previews.Count(p => p.IsChanged);
             RenamePreviewUnchangedCount = result.Previews.Count(p => !p.IsChanged);
             RenamePreviewCollisionCount = !result.IsValid && result.ErrorMessage.Contains("collision", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             RenamePreviewErrorText = result.IsValid ? string.Empty : result.ErrorMessage;
+
+            // Section 3: Non-blocking hint when a regex pattern only matches part of the name (leaving the tail intact)
+            bool hasPartialPattern = OffloadRenameRules.Any(r =>
+                r.IsEnabled && r.UseRegex && !string.IsNullOrWhiteSpace(r.Pattern) &&
+                r.Pattern.StartsWith("^") && !r.Pattern.EndsWith("$") && !r.Pattern.Contains(".*") && !r.Pattern.Contains(".+"));
+            RenamePartialMatchHint = hasPartialPattern && RenamePreviewMatchedCount > 0
+                ? "Pattern matches only part of the name; the rest is kept. Add .* or $ to replace the whole name."
+                : string.Empty;
+
+            // Update "Used in: ..." references for Custom Autofill fields (Section 4)
+            UpdateCustomAutofillUsageLabels();
+        }
+
+        private void UpdateCustomAutofillUsageLabels()
+        {
+            ActiveAskEveryTimeAutofillFields.Clear();
+            foreach (var f in EditCustomAutofillFields)
+            {
+                var places = new List<string>();
+                string tok = f.TokenDisplay;
+                if (!string.IsNullOrWhiteSpace(OffloadFolderTemplate) &&
+                    OffloadFolderTemplate.Contains(tok, StringComparison.OrdinalIgnoreCase))
+                {
+                    places.Add("folder template");
+                }
+                for (int i = 0; i < OffloadRenameRules.Count; i++)
+                {
+                    var r = OffloadRenameRules[i];
+                    if ((r.Pattern?.Contains(tok, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (r.Replacement?.Contains(tok, StringComparison.OrdinalIgnoreCase) == true))
+                    {
+                        places.Add($"Rule {i + 1}");
+                    }
+                }
+                f.UsedInDisplay = places.Count > 0 ? $"Used in: {string.Join(", ", places)}" : "Not used yet";
+                if (f.Mode == CustomAutofillMode.AskEveryTime)
+                    ActiveAskEveryTimeAutofillFields.Add(f);
+            }
+            OnPropertyChanged(nameof(HasActiveAskEveryTimeAutofillFields));
         }
 
         public void SyncCustomAutofillFieldsFromProject(DitProject? project)

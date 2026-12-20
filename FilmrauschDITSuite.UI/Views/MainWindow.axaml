@@ -731,28 +731,22 @@
 													</StackPanel>
 												</Border>
 
-												<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="6" MaxHeight="220">
-													<ListBox ItemsSource="{Binding FilteredOffloadSelectableFiles}" Background="Transparent" BorderThickness="0">
-														<ListBox.Styles>
-															<Style Selector="ListBoxItem">
-																<Setter Property="Padding" Value="0"/>
-																<Setter Property="Background" Value="Transparent"/>
-															</Style>
-														</ListBox.Styles>
-														<ListBox.ItemTemplate>
+												<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="6">
+													<ItemsControl ItemsSource="{Binding FilteredOffloadSelectableFiles}">
+														<ItemsControl.ItemTemplate>
 															<DataTemplate x:DataType="models:OffloadSelectableFile">
-																<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,4">
-																	<Grid ColumnDefinitions="Auto, 1.3*, 68, 1.1*, 1.4*">
+																<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,5">
+																	<Grid ColumnDefinitions="Auto, 1.35*, 76, 1*, 1.45*">
 																		<CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-																		<TextBlock Grid.Column="1" Text="{Binding RelativePath}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding RelativePath}"/>
-																		<TextBlock Grid.Column="2" Text="{Binding SizeDisplay}" FontSize="10.5" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,10,0"/>
-																		<TextBox Grid.Column="3" Text="{Binding ContextFolder}" PlaceholderText="Context subfolder..." Classes="field" FontSize="11" Padding="6,3" Margin="0,0,10,0"/>
-																		<TextBlock Grid.Column="4" Text="{Binding PreviewTargetPath, StringFormat='→ {0}'}" FontSize="11" Foreground="{DynamicResource MintBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding PreviewTargetPath}"/>
+																		<TextBlock Grid.Column="1" Text="{Binding RelativePath}" Classes="mono" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
+																		<TextBlock Grid.Column="2" Text="{Binding SizeDisplay}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,10,0"/>
+																		<TextBox Grid.Column="3" Text="{Binding ContextFolder}" PlaceholderText="Context subfolder..." Classes="field" FontSize="12" Padding="7,4" Margin="0,0,10,0" VerticalAlignment="Center"/>
+																		<TextBlock Grid.Column="4" Text="{Binding PreviewTargetPath, StringFormat='→ {0}'}" Classes="mono" FontSize="12" Foreground="{DynamicResource MintBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
 																	</Grid>
 																</Border>
 															</DataTemplate>
-														</ListBox.ItemTemplate>
-													</ListBox>
+														</ItemsControl.ItemTemplate>
+													</ItemsControl>
 												</Border>
 											</StackPanel>
 
@@ -2863,7 +2857,7 @@
 											<Border Grid.Column="0" Background="{DynamicResource Bg2Brush}" BorderBrush="{Binding ActionColor}" BorderThickness="1" CornerRadius="999" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center">
 												<TextBlock Text="{Binding ActionBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding ActionColor}"/>
 											</Border>
-											<TextBlock Grid.Column="1" Text="{Binding RelativePath}" Classes="mono" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0"/>
+											<TextBlock Grid.Column="1" Text="{Binding RelativePath}" Classes="mono" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,0"/>
 											<TextBlock Grid.Column="2" Text="{Binding RouteSummary}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" HorizontalAlignment="Right"/>
 											<TextBlock Grid.Column="3" Text="{Binding SizeText}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0"/>
 										</Grid>
@@ -3009,9 +3003,9 @@
 											<DataTemplate x:DataType="coreOffload:OffloadPlanRenameRow">
 												<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="9,6" Margin="0,0,0,4">
 													<Grid ColumnDefinitions="*, Auto, *, Auto">
-														<TextBlock Grid.Column="0" Text="{Binding OriginalName}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+														<TextBlock Grid.Column="0" Text="{Binding OriginalName}" Classes="mono" FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
 														<TextBlock Grid.Column="1" Text="→" Foreground="{DynamicResource Tx2Brush}" Margin="8,0" VerticalAlignment="Center"/>
-														<TextBlock Grid.Column="2" Text="{Binding NewName}" Classes="mono" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+														<TextBlock Grid.Column="2" Text="{Binding NewName}" Classes="mono" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
 														<Border Grid.Column="3" Classes="chip" Margin="8,0,0,0" VerticalAlignment="Center">
 															<TextBlock Text="{Binding RuleLabel}" FontSize="10" Foreground="{DynamicResource Tx2Brush}"/>
 														</Border>
