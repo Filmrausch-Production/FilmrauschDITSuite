@@ -4,104 +4,336 @@
         x:Class="FilmrauschDITSuite.UI.Views.SettingsWindow"
         x:DataType="vm:MainWindowViewModel"
         Icon="/Assets/filmrausch.ico"
-        Title="Filmrausch DIT Suite — Global Settings"
-        Width="700" Height="640"
-        MinWidth="620" MinHeight="520"
+        Title="Filmrausch DIT Suite — Settings"
+        Width="780" Height="700"
+        MinWidth="660" MinHeight="560"
         WindowStartupLocation="CenterOwner"
         CanResize="True"
-        Background="#05080C" Foreground="#E8ECEF">
+        Background="{DynamicResource Bg0Brush}"
+        Foreground="{DynamicResource TxBrush}">
 
 	<Window.Styles>
 		<Style Selector="TabItem">
 			<Setter Property="FontSize" Value="12.5"/>
 			<Setter Property="FontWeight" Value="SemiBold"/>
-			<Setter Property="Foreground" Value="#A1A1AA"/>
+			<Setter Property="Foreground" Value="{DynamicResource Tx2Brush}"/>
 			<Setter Property="Padding" Value="14,8"/>
 		</Style>
 		<Style Selector="TabItem:selected">
-			<Setter Property="Foreground" Value="#DFCA9B"/>
+			<Setter Property="Foreground" Value="{DynamicResource GtxBrush}"/>
 		</Style>
 	</Window.Styles>
 
-	<Border Padding="24,20" BorderBrush="#DFCA9B" BorderThickness="1">
+	<Border Padding="24,20" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1">
 		<Grid RowDefinitions="Auto, *, Auto">
 			<StackPanel Grid.Row="0" Spacing="2" Margin="0,0,0,12">
-				<TextBlock Text="GLOBAL SUITE SETTINGS" FontSize="18" FontWeight="Bold" Foreground="#DFCA9B"/>
-				<TextBlock Text="Workstation-wide defaults across all projects, Sync Profiles, and Daily PDF Reports." FontSize="12" Foreground="#71717A"/>
+				<TextBlock Text="Global Suite Settings" Classes="page-title"/>
+				<TextBlock Text="Appearance, workstation defaults, verification rules, and software updates." Classes="page-subtitle"/>
 			</StackPanel>
 
 			<TabControl Grid.Row="1" Background="Transparent" Padding="0">
 
-				<!-- TAB 1: GENERAL -->
+				<!-- TAB 1: APPEARANCE (Board 26) -->
+				<TabItem Header="Appearance">
+					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+						<StackPanel Spacing="14" Margin="0,0,6,8">
+
+							<!-- 4 Visual Theme Cards -->
+							<Border Classes="card">
+								<StackPanel Spacing="12">
+									<StackPanel Spacing="2">
+										<TextBlock Text="Theme" Classes="card-title"/>
+										<TextBlock Text="Switch between Light, Dark, Follow Windows, or automatic By sun — applies immediately without restart."
+                                                   FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
+									</StackPanel>
+
+									<Grid ColumnDefinitions="*, 10, *, 10, *, 10, *">
+										<!-- Light Card -->
+										<Button Grid.Column="0" Classes="theme-card" Classes.selected="{Binding IsThemeLightSelected}"
+                                                Command="{Binding SelectThemeModeCommand}" CommandParameter="Light">
+											<StackPanel Spacing="8">
+												<Border Height="44" CornerRadius="6" Background="#F2F0EA" BorderBrush="#CDC6B4" BorderThickness="1" ClipToBounds="True">
+													<Grid ColumnDefinitions="14, *">
+														<Border Grid.Column="0" Background="#0F1A2B"/>
+														<StackPanel Grid.Column="1" Margin="6,6" Spacing="4">
+															<Border Height="6" Width="46" HorizontalAlignment="Left" CornerRadius="2" Background="#0F1A2B"/>
+															<Border Height="14" CornerRadius="3" Background="#FFFFFF" BorderBrush="#E4DFD3" BorderThickness="1"/>
+														</StackPanel>
+													</Grid>
+												</Border>
+												<StackPanel Spacing="1">
+													<TextBlock Text="Light" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TxBrush}"/>
+													<TextBlock Text="Warm studio paper" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+												</StackPanel>
+											</StackPanel>
+										</Button>
+
+										<!-- Dark Card -->
+										<Button Grid.Column="2" Classes="theme-card" Classes.selected="{Binding IsThemeDarkSelected}"
+                                                Command="{Binding SelectThemeModeCommand}" CommandParameter="Dark">
+											<StackPanel Spacing="8">
+												<Border Height="44" CornerRadius="6" Background="#070B11" BorderBrush="#2C3A50" BorderThickness="1" ClipToBounds="True">
+													<Grid ColumnDefinitions="14, *">
+														<Border Grid.Column="0" Background="#0A1220"/>
+														<StackPanel Grid.Column="1" Margin="6,6" Spacing="4">
+															<Border Height="6" Width="46" HorizontalAlignment="Left" CornerRadius="2" Background="#E8EDF5"/>
+															<Border Height="14" CornerRadius="3" Background="#0C121B" BorderBrush="#1F2A3B" BorderThickness="1"/>
+														</StackPanel>
+													</Grid>
+												</Border>
+												<StackPanel Spacing="1">
+													<TextBlock Text="Dark" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TxBrush}"/>
+													<TextBlock Text="Edit suite &amp; set" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+												</StackPanel>
+											</StackPanel>
+										</Button>
+
+										<!-- Follow Windows Card -->
+										<Button Grid.Column="4" Classes="theme-card" Classes.selected="{Binding IsThemeFollowWindowsSelected}"
+                                                Command="{Binding SelectThemeModeCommand}" CommandParameter="FollowWindows">
+											<StackPanel Spacing="8">
+												<Border Height="44" CornerRadius="6" BorderBrush="{DynamicResource Ln2Brush}" BorderThickness="1" ClipToBounds="True">
+													<Grid ColumnDefinitions="*, *">
+														<Border Grid.Column="0" Background="#F2F0EA"/>
+														<Border Grid.Column="1" Background="#070B11"/>
+													</Grid>
+												</Border>
+												<StackPanel Spacing="1">
+													<TextBlock Text="Follow Windows" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TxBrush}"/>
+													<TextBlock Text="Matches OS setting" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+												</StackPanel>
+											</StackPanel>
+										</Button>
+
+										<!-- By Sun Card -->
+										<Button Grid.Column="6" Classes="theme-card" Classes.selected="{Binding IsThemeBySunSelected}"
+                                                Command="{Binding SelectThemeModeCommand}" CommandParameter="BySun">
+											<StackPanel Spacing="8">
+												<Border Height="44" CornerRadius="6" BorderBrush="{DynamicResource Ln2Brush}" BorderThickness="1" ClipToBounds="True">
+													<Grid ColumnDefinitions="*, 1.4*, *">
+														<Border Grid.Column="0" Background="#0A1220"/>
+														<Border Grid.Column="1" Background="#F7ECD0"/>
+														<Border Grid.Column="2" Background="#0A1220"/>
+													</Grid>
+												</Border>
+												<StackPanel Spacing="1">
+													<TextBlock Text="By sun" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TxBrush}"/>
+													<TextBlock Text="Sunrise &amp; sunset" FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+												</StackPanel>
+											</StackPanel>
+										</Button>
+									</Grid>
+								</StackPanel>
+							</Border>
+
+							<!-- Schedule Card (Board 26) -->
+							<Border Classes="card" IsVisible="{Binding IsThemeBySunSelected}">
+								<StackPanel Spacing="12">
+									<Grid ColumnDefinitions="*, Auto">
+										<TextBlock Grid.Column="0" Text="Schedule" Classes="card-title" VerticalAlignment="Center"/>
+										<Border Grid.Column="1" Classes="chip-gold">
+											<TextBlock Text="{Binding AppearanceScheduleSummary}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}"/>
+										</Border>
+									</Grid>
+
+									<StackPanel Orientation="Horizontal" Spacing="20">
+										<RadioButton GroupName="SunScheduleMode" Content="Sunrise and sunset (automatic)"
+                                                     IsChecked="{Binding IsScheduleAutomaticSun}" Foreground="{DynamicResource TxBrush}"/>
+										<RadioButton GroupName="SunScheduleMode" Content="Fixed times"
+                                                     IsChecked="{Binding IsScheduleFixedTimes}" Foreground="{DynamicResource TxBrush}"/>
+									</StackPanel>
+
+									<!-- Automatic Solar Controls -->
+									<StackPanel Spacing="10" IsVisible="{Binding IsScheduleAutomaticSun}">
+										<Grid ColumnDefinitions="*, 12, 1.3*">
+											<StackPanel Grid.Column="0" Spacing="4">
+												<TextBlock Text="Filter city" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
+												<TextBox Text="{Binding AppearanceCitySearch}" Classes="field" PlaceholderText="Search offline city list..."/>
+											</StackPanel>
+											<StackPanel Grid.Column="2" Spacing="4">
+												<TextBlock Text="Location (bundled offline table)" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
+												<ComboBox ItemsSource="{Binding FilteredAppearanceCities}" SelectedItem="{Binding AppearanceSelectedCity}"
+                                                          Classes="field" HorizontalAlignment="Stretch" IsEnabled="{Binding !AppearanceUseCustomCoordinates}"/>
+											</StackPanel>
+										</Grid>
+
+										<CheckBox IsChecked="{Binding AppearanceUseCustomCoordinates}" Content="Use custom coordinates (latitude / longitude)"
+                                                  Foreground="{DynamicResource Tx2Brush}" FontSize="12"/>
+
+										<Grid ColumnDefinitions="*, 12, *" IsVisible="{Binding AppearanceUseCustomCoordinates}">
+											<StackPanel Grid.Column="0" Spacing="4">
+												<TextBlock Text="Latitude" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
+												<TextBox Text="{Binding AppearanceLatitudeText}" Classes="field-mono" PlaceholderText="53.3636"/>
+											</StackPanel>
+											<StackPanel Grid.Column="2" Spacing="4">
+												<TextBlock Text="Longitude" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
+												<TextBox Text="{Binding AppearanceLongitudeText}" Classes="field-mono" PlaceholderText="13.0638"/>
+											</StackPanel>
+										</Grid>
+
+										<Grid ColumnDefinitions="*, 12, *">
+											<StackPanel Grid.Column="0" Spacing="4">
+												<TextBlock Text="Light starts: sunrise offset (min)" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
+												<ComboBox ItemsSource="{Binding AppearanceOffsetChoices}" SelectedItem="{Binding AppearanceSunriseOffsetMinutes}"
+                                                          Classes="field" HorizontalAlignment="Stretch"/>
+											</StackPanel>
+											<StackPanel Grid.Column="2" Spacing="4">
+												<TextBlock Text="Dark starts: sunset offset (min)" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
+												<ComboBox ItemsSource="{Binding AppearanceOffsetChoices}" SelectedItem="{Binding AppearanceSunsetOffsetMinutes}"
+                                                          Classes="field" HorizontalAlignment="Stretch"/>
+											</StackPanel>
+										</Grid>
+									</StackPanel>
+
+									<!-- Fixed Times Controls -->
+									<Grid ColumnDefinitions="*, 12, *" IsVisible="{Binding IsScheduleFixedTimes}">
+										<StackPanel Grid.Column="0" Spacing="4">
+											<TextBlock Text="Light starts at (HH:mm)" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBox Text="{Binding AppearanceFixedLightStart}" Classes="field-mono" PlaceholderText="07:00"/>
+										</StackPanel>
+										<StackPanel Grid.Column="2" Spacing="4">
+											<TextBlock Text="Dark starts at (HH:mm)" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBox Text="{Binding AppearanceFixedDarkStart}" Classes="field-mono" PlaceholderText="20:00"/>
+										</StackPanel>
+									</Grid>
+
+									<!-- 24h Visual Timeline Bar (Board 26) -->
+									<Border Classes="card-raised" Padding="12">
+										<StackPanel Spacing="6">
+											<Grid ColumnDefinitions="*, Auto, *">
+												<TextBlock Grid.Column="0" Text="00:00" FontSize="10.5" Classes="mono" Foreground="{DynamicResource Tx2Brush}"/>
+												<TextBlock Grid.Column="1" Text="{Binding AppearanceNowLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}"/>
+												<TextBlock Grid.Column="2" Text="24:00" FontSize="10.5" Classes="mono" HorizontalAlignment="Right" Foreground="{DynamicResource Tx2Brush}"/>
+											</Grid>
+
+											<Canvas Height="18" Width="460" HorizontalAlignment="Center">
+												<StackPanel Orientation="Horizontal" Canvas.Left="0" Canvas.Top="3" Height="12">
+													<Border Width="{Binding AppearanceNightBeforeWidth}" Height="12" CornerRadius="6,0,0,6" Background="#0F1A2B"/>
+													<Border Width="{Binding AppearanceDaySpanWidth}" Height="12" Background="#E3C98F"/>
+													<Border Width="{Binding AppearanceNightAfterWidth}" Height="12" CornerRadius="0,6,6,0" Background="#0F1A2B"/>
+												</StackPanel>
+												<!-- Current time marker -->
+												<Border Canvas.Left="{Binding AppearanceNowMarkerLeft}" Canvas.Top="0"
+                                                        Width="4" Height="18" CornerRadius="2" Background="#FF8A8A"/>
+											</Canvas>
+
+											<Grid ColumnDefinitions="*, *">
+												<TextBlock Grid.Column="0" Text="{Binding AppearanceLightStartLabel, StringFormat='☀ Light from {0}'}"
+                                                           FontSize="11" Foreground="{DynamicResource Tx2Brush}"/>
+												<TextBlock Grid.Column="1" Text="{Binding AppearanceDarkStartLabel, StringFormat='☾ Dark from {0}'}"
+                                                           FontSize="11" HorizontalAlignment="Right" Foreground="{DynamicResource Tx2Brush}"/>
+											</Grid>
+										</StackPanel>
+									</Border>
+								</StackPanel>
+							</Border>
+
+							<!-- Manual Header Switch Policy & Options -->
+							<Border Classes="card">
+								<StackPanel Spacing="10">
+									<TextBlock Text="Header theme switch &amp; options" Classes="card-title"/>
+									<StackPanel Spacing="6">
+										<RadioButton GroupName="HeaderSwitchPolicy"
+                                                     Content="Keep my manual header choice until the next scheduled switch"
+                                                     IsChecked="{Binding IsHeaderPolicyTemporary}"
+                                                     Foreground="{DynamicResource TxBrush}" FontSize="12"/>
+										<RadioButton GroupName="HeaderSwitchPolicy"
+                                                     Content="Manual header choice switches permanently to a fixed theme"
+                                                     IsChecked="{Binding IsHeaderPolicyFixed}"
+                                                     Foreground="{DynamicResource TxBrush}" FontSize="12"/>
+									</StackPanel>
+
+									<Border Height="1" Background="{DynamicResource LnBrush}" Margin="0,4"/>
+
+									<CheckBox IsChecked="{Binding AppearanceTitleBarFollowsTheme}"
+                                              Content="Windows title bar follows the theme"
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
+									<CheckBox IsChecked="{Binding AppearanceSwitchWithoutRestart}"
+                                              Content="Switch theme immediately without restart"
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
+									<CheckBox IsChecked="{Binding AppearancePdfReportsAlwaysLight}"
+                                              Content="Daily PDF reports always use light print layout"
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
+									<CheckBox IsChecked="{Binding AppearanceHigherContrast}"
+                                              Content="Higher contrast (stronger borders and secondary text)"
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
+								</StackPanel>
+							</Border>
+
+						</StackPanel>
+					</ScrollViewer>
+				</TabItem>
+
+				<!-- TAB 2: GENERAL -->
 				<TabItem Header="General">
 					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
-						<StackPanel Spacing="12" Margin="0,0,4,0">
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
+						<StackPanel Spacing="12" Margin="0,0,6,0">
+							<Border Classes="card">
 								<StackPanel Spacing="12">
-									<TextBlock Text="OPERATOR &amp; WORKSPACE BEHAVIOR" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+									<TextBlock Text="OPERATOR &amp; WORKSPACE BEHAVIOR" Classes="section-label"/>
 
 									<StackPanel Spacing="5">
-										<TextBlock Text="Default DIT / Operator Name (used when a project does not set an override)" FontSize="12" Foreground="#9EC3E8"/>
-										<TextBox Text="{Binding SettingsOperatorName}" PlaceholderText="e.g., Shiva Rauch" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										<TextBlock Text="Default DIT / Operator Name (used when a project does not set an override)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+										<TextBox Text="{Binding SettingsOperatorName}" PlaceholderText="e.g., Shiva Rauch" Classes="field"/>
 									</StackPanel>
 
 									<CheckBox IsChecked="{Binding SettingsKeepWatchdogsOnSwitch}"
                                               Content="Keep project-linked Watchdogs active in the background when switching projects"
-                                              Foreground="#E8ECEF" FontSize="12"/>
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
 									<CheckBox IsChecked="{Binding SettingsRequireSyncConfirmation}"
                                               Content="Require Dry-Run confirmation before EVERY sync (including Watchdog auto-syncs)"
-                                              Foreground="#DFCA9B" FontSize="12"/>
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
 									<CheckBox IsChecked="{Binding SettingsEnableAudioChimes}"
                                               Content="Play audio chime when an offload or sync completes / encounters an error"
-                                              Foreground="#E8ECEF" FontSize="12"/>
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
 									<CheckBox IsChecked="{Binding SettingsCloseMinimizes}"
                                               Content="Minimize to System Tray when closing window (keeps Watchdog syncs running in background)"
-                                              Foreground="#9EC3E8" FontSize="12"/>
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
 									<CheckBox IsChecked="{Binding SettingsRunOnWindowsStartup}"
                                               Content="Launch automatically in background on Windows startup (runs enabled Watchdog syncs)"
-                                              Foreground="#DFCA9B" FontSize="12"/>
+                                              Foreground="{DynamicResource TxBrush}" FontSize="12"/>
 									<TextBlock Text="Global (project-independent) Watchdogs always stay active. Individual projects can override this in Project Settings."
-                                               FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>
+                                               FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 								</StackPanel>
 							</Border>
 						</StackPanel>
 					</ScrollViewer>
 				</TabItem>
 
-				<!-- TAB 2: VERIFICATION & FILTERS -->
+				<!-- TAB 3: VERIFICATION & FILTERS -->
 				<TabItem Header="Verification &amp; Filters">
 					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
-						<StackPanel Spacing="12" Margin="0,0,4,0">
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
+						<StackPanel Spacing="12" Margin="0,0,6,0">
+							<Border Classes="card">
 								<StackPanel Spacing="12">
-									<TextBlock Text="VERIFICATION &amp; SCANNER RULES" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
+									<TextBlock Text="VERIFICATION &amp; SCANNER RULES" Classes="section-label"/>
 
 									<Grid ColumnDefinitions="1.8*, 12, *, 12, 1.1*">
 										<StackPanel Grid.Column="0" Spacing="5">
-											<TextBlock Text="Default Checksum Algorithm" FontSize="12" Foreground="#9EC3E8"/>
+											<TextBlock Text="Default Checksum Algorithm" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 											<ComboBox ItemsSource="{Binding VerificationModes}" SelectedItem="{Binding SettingsDefaultHashAlgo}"
-                                                      HorizontalAlignment="Stretch" Background="#05080C" BorderBrush="#2A2A2A"/>
+                                                      HorizontalAlignment="Stretch" Classes="field"/>
 										</StackPanel>
 
 										<StackPanel Grid.Column="2" Spacing="5">
-											<TextBlock Text="Hash Retry Limit" FontSize="12" Foreground="#9EC3E8"/>
-											<TextBox Text="{Binding SettingsHashRetries}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+											<TextBlock Text="Hash Retry Limit" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBox Text="{Binding SettingsHashRetries}" Classes="field"/>
 										</StackPanel>
 
 										<StackPanel Grid.Column="4" Spacing="5">
-											<TextBlock Text="Proxy Bitrate Limit (Mbps)" FontSize="12" Foreground="#9EC3E8" ToolTip.Tip="Ambiguous .mov/.mp4 clips at or below this bitrate are classified as Proxies; above as Heavy Media"/>
-											<TextBox Text="{Binding SettingsBitrateThreshold}" PlaceholderText="12" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+											<TextBlock Text="Proxy Bitrate Limit (Mbps)" FontSize="12" Foreground="{DynamicResource Tx2Brush}" ToolTip.Tip="Ambiguous .mov/.mp4 clips at or below this bitrate are classified as Proxies; above as Heavy Media"/>
+											<TextBox Text="{Binding SettingsBitrateThreshold}" PlaceholderText="12" Classes="field"/>
 										</StackPanel>
 									</Grid>
 
 									<StackPanel Spacing="5">
-										<TextBlock Text="Global Ignored Files &amp; Folders (comma-separated)" FontSize="12" Foreground="#9EC3E8"/>
-										<TextBox Text="{Binding SettingsGlobalIgnores}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										<TextBlock Text="Global Ignored Files &amp; Folders (comma-separated)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+										<TextBox Text="{Binding SettingsGlobalIgnores}" Classes="field"/>
 									</StackPanel>
 
 									<StackPanel Spacing="5">
-										<TextBlock Text="Heavy Cinema RAW Extensions (comma-separated)" FontSize="12" Foreground="#9EC3E8"/>
-										<TextBox Text="{Binding SettingsHeavyExts}" Background="#05080C" Foreground="White" BorderBrush="#2A2A2A"/>
+										<TextBlock Text="Heavy Cinema RAW Extensions (comma-separated)" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+										<TextBox Text="{Binding SettingsHeavyExts}" Classes="field"/>
 									</StackPanel>
 								</StackPanel>
 							</Border>
@@ -109,49 +341,46 @@
 					</ScrollViewer>
 				</TabItem>
 
-				<!-- TAB 3: UPDATES & MAINTENANCE -->
+				<!-- TAB 4: UPDATES & MAINTENANCE -->
 				<TabItem Header="Updates &amp; Maintenance">
 					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
-						<StackPanel Spacing="12" Margin="0,0,4,0">
+						<StackPanel Spacing="12" Margin="0,0,6,0">
 							<!-- Software Updates -->
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
+							<Border Classes="card">
 								<StackPanel Spacing="10">
 									<Grid ColumnDefinitions="*, Auto, Auto, Auto">
 										<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
-											<TextBlock Text="{Binding AppVersionDisplay, StringFormat='SOFTWARE UPDATES  ({0})'}" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
-											<TextBlock Text="{Binding SettingsUpdateStatusText}" FontSize="11.5" Foreground="#9EC3E8" TextWrapping="Wrap"/>
+											<TextBlock Text="{Binding AppVersionDisplay, StringFormat='SOFTWARE UPDATES ({0})'}" Classes="section-label"/>
+											<TextBlock Text="{Binding SettingsUpdateStatusText}" FontSize="12" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
 										</StackPanel>
 										<Button Grid.Column="1" Content="Check for Updates"
                                                 Command="{Binding CheckForUpdatesManuallyCommand}"
                                                 IsEnabled="{Binding !IsCheckingForUpdates}"
-                                                Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1"
-                                                FontSize="11.5" FontWeight="SemiBold" Padding="12,7" CornerRadius="5" VerticalAlignment="Center"/>
+                                                Classes="btn-secondary btn-sm" VerticalAlignment="Center"/>
 										<Button Grid.Column="2" Content="Download Update"
                                                 IsVisible="{Binding IsAppUpdateAvailable}"
                                                 IsEnabled="{Binding !IsDownloadingUpdate}"
                                                 Command="{Binding DownloadPendingUpdateCommand}"
-                                                Background="#0C1F33" Foreground="#9EC3E8" BorderBrush="#38BDF8" BorderThickness="1"
-                                                FontWeight="Bold" FontSize="11.5" Padding="12,7" CornerRadius="5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                Classes="btn-secondary btn-sm" Margin="8,0,0,0" VerticalAlignment="Center"/>
 										<Button Grid.Column="3" Content="Restart &amp; Install"
                                                 IsVisible="{Binding IsAppUpdateReady}"
                                                 IsEnabled="{Binding CanInstallUpdateNow}"
                                                 Command="{Binding RestartAndInstallUpdateCommand}"
-                                                Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11.5"
-                                                Padding="12,7" CornerRadius="5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                Classes="btn-primary btn-sm" Margin="8,0,0,0" VerticalAlignment="Center"/>
 									</Grid>
 
 									<ProgressBar IsVisible="{Binding IsDownloadingUpdate}" Minimum="0" Maximum="100" Value="{Binding UpdateDownloadProgress}"
-                                                 Height="5" Foreground="#DFCA9B" Background="#05080C" CornerRadius="3"/>
+                                                 Height="5" Foreground="{StaticResource GoldBrush}" Background="{DynamicResource Bg2Brush}" CornerRadius="3"/>
 
-									<Border IsVisible="{Binding HasPendingUpdateChangelog}" Background="#05080C" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="5" Padding="10">
+									<Border IsVisible="{Binding HasPendingUpdateChangelog}" Classes="card-raised" Padding="12">
 										<StackPanel Spacing="6">
 											<Grid ColumnDefinitions="*, Auto">
-												<TextBlock Grid.Column="0" Text="{Binding UpdateHeaderComparison, StringFormat='CHANGELOG  •  {0}'}" FontSize="10.5" FontWeight="Bold" Foreground="#DFCA9B" VerticalAlignment="Center"/>
+												<TextBlock Grid.Column="0" Text="{Binding UpdateHeaderComparison, StringFormat='CHANGELOG • {0}'}" Classes="section-label" VerticalAlignment="Center"/>
 												<Button Grid.Column="1" Content="Open on GitHub" Command="{Binding OpenUpdateReleaseOnGitHubCommand}"
-                                                        Background="Transparent" Foreground="#9EC3E8" FontSize="10.5" Padding="6,2"/>
+                                                        Classes="btn-ghost btn-sm"/>
 											</Grid>
-											<ScrollViewer MaxHeight="190">
-												<TextBlock Text="{Binding PendingUpdateChangelog}" FontSize="11.5" Foreground="#E8ECEF" TextWrapping="Wrap" LineHeight="17"/>
+											<ScrollViewer MaxHeight="200">
+												<TextBlock Text="{Binding PendingUpdateChangelog}" FontSize="12" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap" LineHeight="18"/>
 											</ScrollViewer>
 										</StackPanel>
 									</Border>
@@ -159,17 +388,16 @@
 							</Border>
 
 							<!-- Storage Housekeeping -->
-							<Border Background="#0A1118" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="6" Padding="16">
+							<Border Classes="card">
 								<Grid ColumnDefinitions="*, Auto">
 									<StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center" Margin="0,0,12,0">
-										<TextBlock Text="STORAGE HOUSEKEEPING &amp; CACHE CLEANUP" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
-										<TextBlock Text="{Binding HousekeepingStatusText}" FontSize="11.5" Foreground="#9EC3E8" TextWrapping="Wrap"/>
+										<TextBlock Text="STORAGE HOUSEKEEPING &amp; CACHE CLEANUP" Classes="section-label"/>
+										<TextBlock Text="{Binding HousekeepingStatusText}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 									</StackPanel>
 									<Button Grid.Column="1" Content="Clean Cache &amp; Temp"
                                             Command="{Binding RunManualHousekeepingCommand}"
                                             IsEnabled="{Binding !IsRunningHousekeeping}"
-                                            Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1"
-                                            FontSize="11.5" FontWeight="SemiBold" Padding="12,7" CornerRadius="5" VerticalAlignment="Center"/>
+                                            Classes="btn-secondary btn-sm" VerticalAlignment="Center"/>
 								</Grid>
 							</Border>
 						</StackPanel>
@@ -179,13 +407,11 @@
 			</TabControl>
 
 			<!-- Pinned Action Buttons -->
-			<Grid Grid.Row="2" ColumnDefinitions="*, *" Margin="0,14,0,0">
-				<Button Grid.Column="0" Content="Cancel" Click="Cancel_Click" Height="40" Margin="0,0,10,0"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                        Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" CornerRadius="4"/>
-				<Button Grid.Column="1" Content="Save Settings" Click="Save_Click" Height="40" Margin="10,0,0,0"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                        Background="#DFCA9B" Foreground="Black" FontWeight="Bold" CornerRadius="4"/>
+			<Grid Grid.Row="2" ColumnDefinitions="*, 12, *" Margin="0,14,0,0">
+				<Button Grid.Column="0" Content="Cancel" Click="Cancel_Click" Height="40"
+                        HorizontalAlignment="Stretch" Classes="btn-secondary"/>
+				<Button Grid.Column="2" Content="Save Settings" Click="Save_Click" Height="40"
+                        HorizontalAlignment="Stretch" Classes="btn-primary"/>
 			</Grid>
 		</Grid>
 	</Border>

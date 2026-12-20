@@ -1,0 +1,149 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Shared brand accent & typography tokens -->
+  <Color x:Key="BrandGoldColor">#E3C98F</Color>
+  <Color x:Key="BrandGoldHoverColor">#EDD7A5</Color>
+  <Color x:Key="BrandGoldPressedColor">#D2B474</Color>
+  <Color x:Key="BrandInkColor">#1A1407</Color>
+
+  <SolidColorBrush x:Key="GoldBrush" Color="{StaticResource BrandGoldColor}"/>
+  <SolidColorBrush x:Key="GoldHoverBrush" Color="{StaticResource BrandGoldHoverColor}"/>
+  <SolidColorBrush x:Key="GoldPressedBrush" Color="{StaticResource BrandGoldPressedColor}"/>
+  <SolidColorBrush x:Key="InkBrush" Color="{StaticResource BrandInkColor}"/>
+
+  <!-- Override FluentTheme OS accent with Filmrausch Studio Gold -->
+  <Color x:Key="SystemAccentColor">#E3C98F</Color>
+  <Color x:Key="SystemAccentColorLight1">#EDD7A5</Color>
+  <Color x:Key="SystemAccentColorLight2">#F5E6C2</Color>
+  <Color x:Key="SystemAccentColorDark1">#D2B474</Color>
+
+  <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#E3C98F"/>
+  <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#EDD7A5"/>
+  <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#D2B474"/>
+  <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#E3C98F"/>
+  <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#EDD7A5"/>
+  <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#1A1407"/>
+  <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#1A1407"/>
+  <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#1A1407"/>
+
+  <FontFamily x:Key="UiFontFamily">Inter, Segoe UI, sans-serif</FontFamily>
+  <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, monospace</FontFamily>
+
+  <!-- Canonical Board 20 Dark & Light Theme Dictionaries -->
+  <ResourceDictionary.ThemeDictionaries>
+
+    <!-- DARK THEME (Default on-set / edit suite) -->
+    <ResourceDictionary x:Key="Dark">
+      <Color x:Key="Bg0Color">#070B11</Color>
+      <Color x:Key="Bg1Color">#0C121B</Color>
+      <Color x:Key="Bg2Color">#111A28</Color>
+      <Color x:Key="FldColor">#080D15</Color>
+      <Color x:Key="LnColor">#1F2A3B</Color>
+      <Color x:Key="Ln2Color">#2C3A50</Color>
+      <Color x:Key="TxColor">#E8EDF5</Color>
+      <Color x:Key="Tx2Color">#97A3B8</Color>
+
+      <Color x:Key="GtxColor">#E3C98F</Color>
+      <Color x:Key="GbgColor">#2A2210</Color>
+      <Color x:Key="MintColor">#34D399</Color>
+      <Color x:Key="MbgColor">#0B2A21</Color>
+      <Color x:Key="BlueColor">#7CC0FF</Color>
+      <Color x:Key="BbgColor">#0D2236</Color>
+      <Color x:Key="AmbColor">#F5B14C</Color>
+      <Color x:Key="AbgColor">#2E2009</Color>
+      <Color x:Key="RedColor">#FF8A8A</Color>
+      <Color x:Key="RbgColor">#331212</Color>
+
+      <Color x:Key="RailColor">#0A1220</Color>
+      <Color x:Key="RailTxColor">#AEB9CC</Color>
+      <Color x:Key="RailHoverColor">#132036</Color>
+      <Color x:Key="RailActiveBgColor">#231F16</Color>
+      <Color x:Key="ModalScrimColor">#B803060A</Color>
+
+      <SolidColorBrush x:Key="Bg0Brush" Color="{StaticResource Bg0Color}"/>
+      <SolidColorBrush x:Key="Bg1Brush" Color="{StaticResource Bg1Color}"/>
+      <SolidColorBrush x:Key="Bg2Brush" Color="{StaticResource Bg2Color}"/>
+      <SolidColorBrush x:Key="FldBrush" Color="{StaticResource FldColor}"/>
+      <SolidColorBrush x:Key="LnBrush" Color="{StaticResource LnColor}"/>
+      <SolidColorBrush x:Key="Ln2Brush" Color="{StaticResource Ln2Color}"/>
+      <SolidColorBrush x:Key="TxBrush" Color="{StaticResource TxColor}"/>
+      <SolidColorBrush x:Key="Tx2Brush" Color="{StaticResource Tx2Color}"/>
+
+      <SolidColorBrush x:Key="GtxBrush" Color="{StaticResource GtxColor}"/>
+      <SolidColorBrush x:Key="GbgBrush" Color="{StaticResource GbgColor}"/>
+      <SolidColorBrush x:Key="MintBrush" Color="{StaticResource MintColor}"/>
+      <SolidColorBrush x:Key="MbgBrush" Color="{StaticResource MbgColor}"/>
+      <SolidColorBrush x:Key="BlueBrush" Color="{StaticResource BlueColor}"/>
+      <SolidColorBrush x:Key="BbgBrush" Color="{StaticResource BbgColor}"/>
+      <SolidColorBrush x:Key="AmbBrush" Color="{StaticResource AmbColor}"/>
+      <SolidColorBrush x:Key="AbgBrush" Color="{StaticResource AbgColor}"/>
+      <SolidColorBrush x:Key="RedBrush" Color="{StaticResource RedColor}"/>
+      <SolidColorBrush x:Key="RbgBrush" Color="{StaticResource RbgColor}"/>
+
+      <SolidColorBrush x:Key="RailBrush" Color="{StaticResource RailColor}"/>
+      <SolidColorBrush x:Key="RailTxBrush" Color="{StaticResource RailTxColor}"/>
+      <SolidColorBrush x:Key="RailHoverBrush" Color="{StaticResource RailHoverColor}"/>
+      <SolidColorBrush x:Key="RailActiveBgBrush" Color="{StaticResource RailActiveBgColor}"/>
+      <SolidColorBrush x:Key="ModalScrimBrush" Color="{StaticResource ModalScrimColor}"/>
+    </ResourceDictionary>
+
+    <!-- LIGHT THEME (Warm studio paper — daylight / outdoor cart) -->
+    <ResourceDictionary x:Key="Light">
+      <Color x:Key="Bg0Color">#F2F0EA</Color>
+      <Color x:Key="Bg1Color">#FFFFFF</Color>
+      <Color x:Key="Bg2Color">#F8F6F1</Color>
+      <Color x:Key="FldColor">#FFFFFF</Color>
+      <Color x:Key="LnColor">#E4DFD3</Color>
+      <Color x:Key="Ln2Color">#CDC6B4</Color>
+      <Color x:Key="TxColor">#0F1A2B</Color>
+      <Color x:Key="Tx2Color">#566174</Color>
+
+      <Color x:Key="GtxColor">#7A5A10</Color>
+      <Color x:Key="GbgColor">#F7ECD0</Color>
+      <Color x:Key="MintColor">#0A7A53</Color>
+      <Color x:Key="MbgColor">#DFF3EA</Color>
+      <Color x:Key="BlueColor">#17609F</Color>
+      <Color x:Key="BbgColor">#E1EDF9</Color>
+      <Color x:Key="AmbColor">#935300</Color>
+      <Color x:Key="AbgColor">#FBECCD</Color>
+      <Color x:Key="RedColor">#B3261E</Color>
+      <Color x:Key="RbgColor">#FBE3E0</Color>
+
+      <!-- Left Navigation Rail stays always-navy in Light mode (Board 22) -->
+      <Color x:Key="RailColor">#0F1A2B</Color>
+      <Color x:Key="RailTxColor">#B9C4D6</Color>
+      <Color x:Key="RailHoverColor">#1B2A42</Color>
+      <Color x:Key="RailActiveBgColor">#28241A</Color>
+      <Color x:Key="ModalScrimColor">#880F1A2B</Color>
+
+      <SolidColorBrush x:Key="Bg0Brush" Color="{StaticResource Bg0Color}"/>
+      <SolidColorBrush x:Key="Bg1Brush" Color="{StaticResource Bg1Color}"/>
+      <SolidColorBrush x:Key="Bg2Brush" Color="{StaticResource Bg2Color}"/>
+      <SolidColorBrush x:Key="FldBrush" Color="{StaticResource FldColor}"/>
+      <SolidColorBrush x:Key="LnBrush" Color="{StaticResource LnColor}"/>
+      <SolidColorBrush x:Key="Ln2Brush" Color="{StaticResource Ln2Color}"/>
+      <SolidColorBrush x:Key="TxBrush" Color="{StaticResource TxColor}"/>
+      <SolidColorBrush x:Key="Tx2Brush" Color="{StaticResource Tx2Color}"/>
+
+      <SolidColorBrush x:Key="GtxBrush" Color="{StaticResource GtxColor}"/>
+      <SolidColorBrush x:Key="GbgBrush" Color="{StaticResource GbgColor}"/>
+      <SolidColorBrush x:Key="MintBrush" Color="{StaticResource MintColor}"/>
+      <SolidColorBrush x:Key="MbgBrush" Color="{StaticResource MbgColor}"/>
+      <SolidColorBrush x:Key="BlueBrush" Color="{StaticResource BlueColor}"/>
+      <SolidColorBrush x:Key="BbgBrush" Color="{StaticResource BbgColor}"/>
+      <SolidColorBrush x:Key="AmbBrush" Color="{StaticResource AmbColor}"/>
+      <SolidColorBrush x:Key="AbgBrush" Color="{StaticResource AbgColor}"/>
+      <SolidColorBrush x:Key="RedBrush" Color="{StaticResource RedColor}"/>
+      <SolidColorBrush x:Key="RbgBrush" Color="{StaticResource RbgColor}"/>
+
+      <SolidColorBrush x:Key="RailBrush" Color="{StaticResource RailColor}"/>
+      <SolidColorBrush x:Key="RailTxBrush" Color="{StaticResource RailTxColor}"/>
+      <SolidColorBrush x:Key="RailHoverBrush" Color="{StaticResource RailHoverColor}"/>
+      <SolidColorBrush x:Key="RailActiveBgBrush" Color="{StaticResource RailActiveBgColor}"/>
+      <SolidColorBrush x:Key="ModalScrimBrush" Color="{StaticResource ModalScrimColor}"/>
+    </ResourceDictionary>
+
+  </ResourceDictionary.ThemeDictionaries>
+
+</ResourceDictionary>

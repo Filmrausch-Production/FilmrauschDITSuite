@@ -1,3 +1,5 @@
+using FilmrauschDITSuite.Core.Theming;
+
 namespace FilmrauschDITSuite.Core.Models
 {
     public enum ExcludeRuleMode
@@ -30,5 +32,8 @@ namespace FilmrauschDITSuite.Core.Models
         public double CloudBandwidthLimitMBps { get; set; } = 0; // 0 = Unlimited
         public string GoogleOAuthClientId { get; set; } = string.Empty;
         public string GoogleOAuthClientSecret { get; set; } = string.Empty;
+
+        // v1.2 UI/UX Redesign: Appearance & Automatic Theme Schedule
+        public ThemeSettings Theme { get; set; } = new();
     }
 }

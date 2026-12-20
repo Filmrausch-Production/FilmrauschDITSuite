@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
+using FilmrauschDITSuite.Core.Theming;
 using FilmrauschDITSuite.Hardware;
 using FilmrauschDITSuite.IO;
 using FilmrauschDITSuite.IO.Cloud;
@@ -99,7 +100,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                 if (!string.IsNullOrWhiteSpace(res.ChangelogText))
                 {
-                    PendingUpdateChangelog = res.ChangelogText;
+                    PendingUpdateChangelog = ChangelogFormatter.FormatForDisplay(res.ChangelogText);
                     PendingUpdateReleaseDate = res.ReleaseDateDisplay;
                     PendingUpdateReleaseUrl = res.ReleaseUrl;
                 }
@@ -153,7 +154,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     {
                         if (!string.IsNullOrWhiteSpace(res.ChangelogText))
                         {
-                            PendingUpdateChangelog = res.ChangelogText;
+                            PendingUpdateChangelog = ChangelogFormatter.FormatForDisplay(res.ChangelogText);
                             PendingUpdateReleaseDate = res.ReleaseDateDisplay;
                             PendingUpdateReleaseUrl = res.ReleaseUrl;
                         }
@@ -775,6 +776,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
             SettingsUpdateStatusText = $"Current version: {AppVersionDisplay}";
 
             LoadGlobalSettingsAndProjects();
+            LoadAppearanceSettingsIntoEditor(_stateManager.LoadSettings().Theme);
+            AppThemeService.Instance.ThemeChanged += _ => Dispatcher.UIThread.Post(RefreshHeaderThemeSwitchState);
 
             _pipelineManager.QueueChanged += () => Dispatcher.UIThread.Post(() =>
             {
@@ -1651,6 +1654,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             SettingsBitrateThreshold = string.IsNullOrWhiteSpace(settings.BitrateThreshold) ? "12" : settings.BitrateThreshold;
             SettingsGlobalIgnores = settings.GlobalIgnores;
             SettingsHeavyExts = settings.HeavyExts;
+            LoadAppearanceSettingsIntoEditor(settings.Theme);
 
             RequestOpenSettings?.Invoke();
         }
@@ -1673,8 +1677,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 : "12";
             settings.GlobalIgnores = SettingsGlobalIgnores?.Trim() ?? string.Empty;
             settings.HeavyExts = SettingsHeavyExts?.Trim() ?? string.Empty;
+            settings.Theme = BuildThemeSettingsFromEditor();
 
             _stateManager.SaveSettings(settings);
+            AppThemeService.Instance.ApplySettings(settings.Theme);
+            RefreshHeaderThemeSwitchState();
             OperatorName = settings.OperatorName;
             ShowProfilesBanner("Saved global suite settings.");
         }

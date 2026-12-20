@@ -2379,7 +2379,7 @@
                                     Background="#05080C" Foreground="#E8ECEF" BorderBrush="#2A2A2A" BorderThickness="1"
                                     FontSize="12" Padding="14,8" CornerRadius="5"/>
 							<Button Content="Send" Command="{Binding SubmitAnonymousFeedbackCommand}" IsVisible="{Binding !FeedbackSendFailed}"
-                                    IsEnabled="{Binding !IsSendingFeedback}"
+                                    IsEnabled="{Binding CanSubmitFeedback}"
                                     Background="#DFCA9B" Foreground="Black" FontWeight="Bold"
                                     FontSize="12" Padding="18,8" CornerRadius="5"/>
 						</StackPanel>

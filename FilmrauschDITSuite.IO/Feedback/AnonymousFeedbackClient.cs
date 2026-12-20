@@ -58,7 +58,9 @@ namespace FilmrauschDITSuite.IO.Feedback
         {
             var sb = new StringBuilder();
             sb.AppendLine($"category: {payload.Category}");
-            string msgPreview = payload.Message.Length > 120 ? payload.Message.Substring(0, 120) + "…" : payload.Message;
+            string msgPreview = string.IsNullOrWhiteSpace(payload.Message)
+                ? "(empty — enter at least 5 characters)"
+                : (payload.Message.Length > 120 ? payload.Message.Substring(0, 120) + "…" : payload.Message);
             sb.AppendLine($"message: {msgPreview}");
             sb.AppendLine($"contact: {(string.IsNullOrWhiteSpace(payload.Contact) ? "(none)" : payload.Contact)}");
             if (payload.TechnicalInfo != null)

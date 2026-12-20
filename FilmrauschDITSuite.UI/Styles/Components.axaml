@@ -1,0 +1,257 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Base Typography -->
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource Bg0Brush}"/>
+  </Style>
+
+  <Style Selector="TextBlock.page-title">
+    <Setter Property="FontSize" Value="22"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+  </Style>
+
+  <Style Selector="TextBlock.page-subtitle">
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="Foreground" Value="{DynamicResource Tx2Brush}"/>
+  </Style>
+
+  <Style Selector="TextBlock.card-title">
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+  </Style>
+
+  <Style Selector="TextBlock.section-label">
+    <Setter Property="FontSize" Value="11"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource Tx2Brush}"/>
+    <Setter Property="LetterSpacing" Value="0.6"/>
+  </Style>
+
+  <Style Selector="TextBlock.mono">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}"/>
+  </Style>
+
+  <!-- Cards & Surfaces (Board 20: 10px card radius, 1px hairline border) -->
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource Bg1Brush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LnBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="16"/>
+  </Style>
+
+  <Style Selector="Border.card-raised">
+    <Setter Property="Background" Value="{DynamicResource Bg2Brush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LnBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="14"/>
+  </Style>
+
+  <Style Selector="Border.modal-card">
+    <Setter Property="Background" Value="{DynamicResource Bg1Brush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ln2Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="12"/>
+  </Style>
+
+  <!-- Buttons (Board 20: 8px button radius, high-contrast ink on gold for primary) -->
+  <Style Selector="Button.btn-primary">
+    <Setter Property="Background" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="Padding" Value="16,9"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.btn-primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GoldHoverBrush}"/>
+    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+  </Style>
+  <Style Selector="Button.btn-primary:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource GoldPressedBrush}"/>
+    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+  </Style>
+  <Style Selector="Button.btn-primary:disabled /template/ ContentPresenter">
+    <Setter Property="Opacity" Value="0.45"/>
+  </Style>
+
+  <Style Selector="Button.btn-secondary">
+    <Setter Property="Background" Value="{DynamicResource Bg2Brush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ln2Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Padding" Value="14,8"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.btn-secondary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Bg1Brush}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+  </Style>
+
+  <Style Selector="Button.btn-ghost">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Tx2Brush}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Padding" Value="10,7"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.btn-ghost:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Bg2Brush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+  </Style>
+
+  <Style Selector="Button.btn-danger">
+    <Setter Property="Background" Value="{DynamicResource RbgBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource RedBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource RedBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Padding" Value="14,8"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+
+  <Style Selector="Button.btn-sm">
+    <Setter Property="Padding" Value="10,5"/>
+    <Setter Property="FontSize" Value="11.5"/>
+    <Setter Property="CornerRadius" Value="6"/>
+  </Style>
+
+  <!-- Inputs & Selects (Board 20: 7px radius) -->
+  <Style Selector="TextBox.field">
+    <Setter Property="Background" Value="{DynamicResource FldBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ln2Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="7"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="Padding" Value="10,7"/>
+  </Style>
+
+  <Style Selector="TextBox.field-mono">
+    <Setter Property="Background" Value="{DynamicResource FldBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ln2Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="7"/>
+    <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Padding" Value="10,7"/>
+  </Style>
+
+  <Style Selector="ComboBox.field">
+    <Setter Property="Background" Value="{DynamicResource FldBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ln2Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="7"/>
+    <Setter Property="FontSize" Value="12.5"/>
+  </Style>
+
+  <!-- Semantic Status Chips (Board 20: pill radius 999) -->
+  <Style Selector="Border.chip">
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="9,3"/>
+    <Setter Property="Background" Value="{DynamicResource Bg2Brush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LnBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="Border.chip-gold">
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="9,3"/>
+    <Setter Property="Background" Value="{DynamicResource GbgBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GtxBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="Border.chip-mint">
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="9,3"/>
+    <Setter Property="Background" Value="{DynamicResource MbgBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource MintBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="Border.chip-blue">
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="9,3"/>
+    <Setter Property="Background" Value="{DynamicResource BbgBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BlueBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="Border.chip-amb">
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="9,3"/>
+    <Setter Property="Background" Value="{DynamicResource AbgBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AmbBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="Border.chip-red">
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="9,3"/>
+    <Setter Property="Background" Value="{DynamicResource RbgBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource RedBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+
+  <!-- Keyboard shortcut hint pill -->
+  <Style Selector="Border.kbd">
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="5,1"/>
+    <Setter Property="Background" Value="{DynamicResource Bg2Brush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ln2Brush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+
+  <!-- Theme Selection Card (Board 26) -->
+  <Style Selector="Button.theme-card">
+    <Setter Property="Background" Value="{DynamicResource Bg1Brush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LnBrush}"/>
+    <Setter Property="BorderThickness" Value="1.5"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="12"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.theme-card:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Bg2Brush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ln2Brush}"/>
+  </Style>
+  <Style Selector="Button.theme-card.selected">
+    <Setter Property="Background" Value="{DynamicResource GbgBrush}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+  </Style>
+  <Style Selector="Button.theme-card.selected:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GbgBrush}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
+  </Style>
+
+</Styles>

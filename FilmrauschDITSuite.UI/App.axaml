@@ -3,7 +3,6 @@
              x:Class="FilmrauschDITSuite.UI.App"
              xmlns:local="using:FilmrauschDITSuite.UI"
              RequestedThemeVariant="Dark">
-	<!-- "Dark" ensures standard controls use dark mode defaults -->
 
 	<Application.DataTemplates>
 		<local:ViewLocator/>
@@ -11,29 +10,22 @@
 
 	<Application.Styles>
 		<FluentTheme />
+		<StyleInclude Source="avares://FilmrauschDITSuite/Styles/Components.axaml"/>
 	</Application.Styles>
 
 	<Application.Resources>
-		<!-- Override Fluent Theme Accent from OS Red to Filmrausch Studio Gold -->
-		<Color x:Key="SystemAccentColor">#DFCA9B</Color>
-		<Color x:Key="SystemAccentColorLight1">#E9D9B5</Color>
-		<Color x:Key="SystemAccentColorLight2">#F2E7CE</Color>
-		<Color x:Key="SystemAccentColorDark1">#C8AE74</Color>
-		<SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked">#DFCA9B</SolidColorBrush>
-		<SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver">#E9D9B5</SolidColorBrush>
-		<SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed">#C8AE74</SolidColorBrush>
-		<SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked">#DFCA9B</SolidColorBrush>
-		<SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver">#E9D9B5</SolidColorBrush>
-		<SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked">#05080C</SolidColorBrush>
-		<SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver">#05080C</SolidColorBrush>
-		<SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed">#05080C</SolidColorBrush>
+		<ResourceDictionary>
+			<ResourceDictionary.MergedDictionaries>
+				<ResourceInclude Source="avares://FilmrauschDITSuite/Styles/DesignTokens.axaml"/>
+			</ResourceDictionary.MergedDictionaries>
 
-		<!-- Cinematic Dark Theme Colors -->
-		<SolidColorBrush x:Key="CinematicBackground">#141414</SolidColorBrush>
-		<SolidColorBrush x:Key="CinematicPanel">#202020</SolidColorBrush>
-		<SolidColorBrush x:Key="CinematicGold">#DFCA9B</SolidColorBrush>
-		<SolidColorBrush x:Key="CinematicBlue">#0C6AC9</SolidColorBrush>
-		<SolidColorBrush x:Key="CinematicText">#EAEAEA</SolidColorBrush>
-		<SolidColorBrush x:Key="CinematicMuted">#888888</SolidColorBrush>
+			<!-- Legacy aliases kept temporarily during phased migration -->
+			<SolidColorBrush x:Key="CinematicBackground" Color="#070B11"/>
+			<SolidColorBrush x:Key="CinematicPanel" Color="#0C121B"/>
+			<SolidColorBrush x:Key="CinematicGold" Color="#E3C98F"/>
+			<SolidColorBrush x:Key="CinematicBlue" Color="#7CC0FF"/>
+			<SolidColorBrush x:Key="CinematicText" Color="#E8EDF5"/>
+			<SolidColorBrush x:Key="CinematicMuted" Color="#97A3B8"/>
+		</ResourceDictionary>
 	</Application.Resources>
 </Application>

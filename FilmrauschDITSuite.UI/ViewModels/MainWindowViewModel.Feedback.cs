@@ -112,7 +112,18 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private string _feedbackExactPreview = string.Empty;
 
         partial void OnSelectedFeedbackCategoryChanged(string value) => RefreshFeedbackExactPreview();
-        partial void OnFeedbackDescriptionChanged(string value) => RefreshFeedbackExactPreview();
+        partial void OnFeedbackDescriptionChanged(string value)
+        {
+            RefreshFeedbackExactPreview();
+            OnPropertyChanged(nameof(CanSubmitFeedback));
+        }
+
+        partial void OnIsSendingFeedbackChanged(bool value) => OnPropertyChanged(nameof(CanSubmitFeedback));
+
+        public bool CanSubmitFeedback =>
+            !IsSendingFeedback &&
+            !string.IsNullOrWhiteSpace(FeedbackDescription) &&
+            FeedbackDescription.Trim().Length >= 5;
         partial void OnFeedbackContactChanged(string value) => RefreshFeedbackExactPreview();
         partial void OnFeedbackIncludeDiagnosticsChanged(bool value) => RefreshFeedbackExactPreview();
 

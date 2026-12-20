@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
+using FilmrauschDITSuite.Core.Theming;
 using FilmrauschDITSuite.Core.Security;
 using FilmrauschDITSuite.Core.Sharing;
 using FilmrauschDITSuite.Hardware;
@@ -2078,6 +2079,109 @@ namespace FilmrauschDITSuite.TestRunner
                     Assert(fbOk.Success && !string.IsNullOrWhiteSpace(fbOk.FeedbackId), "Anonymous feedback POST failed");
 
                     Console.WriteLine("      -> PASS: All E8 client-server contract checks (Ed25519, roles, 409 merge, revocation, 413, SSE & feedback) verified!");
+                }
+
+                // =========================================================================
+                // TEST 30: Phase 0 Theme Engine (NOAA Solar, Polar Fallback, DST, Override)
+                //          + Audit Fixes (Markdown Changelog & Feedback Empty Preview)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 30] Phase 0 Theme Engine (NOAA Solar, Polar Fallback, Overrides & Audit Fixes)...");
+                {
+                    var neustrelitz = CityCatalog.FindByDisplayName("Neustrelitz, Germany");
+                    Assert(neustrelitz != null, "Neustrelitz must exist in bundled offline CityCatalog.");
+                    Assert(CityCatalog.Cities.Count >= 60, $"Expected >= 60 offline cities, got {CityCatalog.Cities.Count}");
+
+                    var sunSettings = new ThemeSettings
+                    {
+                        Mode = ThemeMode.BySun,
+                        ScheduleMode = SunScheduleMode.AutomaticSun,
+                        CityName = neustrelitz!.DisplayName,
+                        Latitude = neustrelitz.Latitude,
+                        Longitude = neustrelitz.Longitude,
+                        SunriseOffsetMinutes = 0,
+                        SunsetOffsetMinutes = -30
+                    };
+
+                    // Winter solstice in Neustrelitz (+01:00): sunrise ~08:20, sunset ~15:48, dark starts ~15:18
+                    var winterMorning = new DateTimeOffset(2026, 12, 21, 6, 0, 0, TimeSpan.FromHours(1));
+                    var winterNoon = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.FromHours(1));
+                    var winterLateAfternoon = new DateTimeOffset(2026, 12, 21, 15, 30, 0, TimeSpan.FromHours(1));
+
+                    var rMorning = ThemeScheduleEngine.ThemeAt(winterMorning, sunSettings);
+                    var rNoon = ThemeScheduleEngine.ThemeAt(winterNoon, sunSettings);
+                    var rLate = ThemeScheduleEngine.ThemeAt(winterLateAfternoon, sunSettings);
+
+                    Assert(rMorning.Theme == ResolvedTheme.Dark, $"Expected Dark at 06:00 winter, got {rMorning.Theme}");
+                    Assert(rNoon.Theme == ResolvedTheme.Light, $"Expected Light at 12:00 winter, got {rNoon.Theme}");
+                    Assert(rLate.Theme == ResolvedTheme.Dark, $"Expected Dark at 15:30 winter (sunset - 30m), got {rLate.Theme}");
+                    Assert(rNoon.RawSunrise is not null && rNoon.RawSunrise.Value.Hour == 8, $"Unexpected winter sunrise: {rNoon.RawSunrise}");
+
+                    // Summer solstice in Neustrelitz (+02:00): sunrise ~04:40, sunset ~21:35 -> Light at 20:00, Dark at 22:00
+                    var summerEvening = new DateTimeOffset(2026, 6, 21, 20, 0, 0, TimeSpan.FromHours(2));
+                    var summerNight = new DateTimeOffset(2026, 6, 21, 22, 0, 0, TimeSpan.FromHours(2));
+                    Assert(ThemeScheduleEngine.ThemeAt(summerEvening, sunSettings).Theme == ResolvedTheme.Light, "Expected Light at 20:00 summer.");
+                    Assert(ThemeScheduleEngine.ThemeAt(summerNight, sunSettings).Theme == ResolvedTheme.Dark, "Expected Dark at 22:00 summer.");
+
+                    // Polar night & Midnight sun in Tromsø (69.6492, 18.9553): must NOT crash/NaN, must fall back to 07:00/20:00
+                    var tromso = CityCatalog.FindByDisplayName("Tromsø, Norway")!;
+                    var polarSettings = new ThemeSettings
+                    {
+                        Mode = ThemeMode.BySun,
+                        ScheduleMode = SunScheduleMode.AutomaticSun,
+                        Latitude = tromso.Latitude,
+                        Longitude = tromso.Longitude,
+                        FixedLightStartTime = "07:00",
+                        FixedDarkStartTime = "20:00"
+                    };
+                    var polarNightNoon = ThemeScheduleEngine.ThemeAt(new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.FromHours(1)), polarSettings);
+                    Assert(polarNightNoon.IsPolarNight && polarNightNoon.Theme == ResolvedTheme.Light, "Tromsø polar night fallback at 12:00 failed.");
+                    var polarDayNight = ThemeScheduleEngine.ThemeAt(new DateTimeOffset(2026, 6, 21, 21, 0, 0, TimeSpan.FromHours(2)), polarSettings);
+                    Assert(polarDayNight.IsPolarDay && polarDayNight.Theme == ResolvedTheme.Dark, "Tromsø midnight sun fallback at 21:00 failed.");
+
+                    // Temporary manual override + automatic expiry
+                    var overrideSettings = sunSettings.Clone();
+                    overrideSettings.TemporaryOverrideTheme = ResolvedTheme.Dark;
+                    overrideSettings.TemporaryOverrideExpiresUtc = winterNoon.AddHours(2);
+                    var rOverridden = ThemeScheduleEngine.ThemeAt(winterNoon, overrideSettings);
+                    Assert(rOverridden.IsTemporaryOverrideActive && rOverridden.Theme == ResolvedTheme.Dark, "Temporary override should be active.");
+                    var rExpired = ThemeScheduleEngine.ThemeAt(winterNoon.AddHours(2).AddMinutes(1), overrideSettings);
+                    Assert(!rExpired.IsTemporaryOverrideActive && rExpired.Theme == ResolvedTheme.Light, "Expired temporary override must resume schedule.");
+
+                    // FollowWindows honors OS theme
+                    var osSettings = new ThemeSettings { Mode = ThemeMode.FollowWindows };
+                    Assert(ThemeScheduleEngine.ThemeAt(winterNoon, osSettings, ResolvedTheme.Light).Theme == ResolvedTheme.Light, "FollowWindows Light failed.");
+                    Assert(ThemeScheduleEngine.ThemeAt(winterNoon, osSettings, ResolvedTheme.Dark).Theme == ResolvedTheme.Dark, "FollowWindows Dark failed.");
+
+                    // Audit Fix #1: Changelog Markdown formatter strips raw **, ###, and backticks
+                    string formattedChangelog = ChangelogFormatter.FormatForDisplay("### Added\n- **Auto-Update** with `Velopack`\n---");
+                    Assert(!formattedChangelog.Contains("**") && !formattedChangelog.Contains("###") && !formattedChangelog.Contains("`"),
+                        $"ChangelogFormatter leaked raw Markdown: {formattedChangelog}");
+                    Assert(formattedChangelog.Contains("ADDED") && formattedChangelog.Contains("• Auto-Update with Velopack"),
+                        $"Unexpected formatted changelog: {formattedChangelog}");
+
+                    // Audit Fix #2: Feedback preview shows explicit (empty...) placeholder when message is blank
+                    string emptyPreview = AnonymousFeedbackClient.FormatExactPreview(new AnonymousFeedbackPayload { Category = "bug", Message = "" });
+                    Assert(emptyPreview.Contains("message: (empty"), $"Feedback preview should show (empty...) placeholder, got: {emptyPreview}");
+
+                    Console.WriteLine("  [PASS] NOAA solar (winter/summer), Tromsø polar fallback, temporary override expiry, ChangelogFormatter & Feedback preview!");
+                }
+
+                // =========================================================================
+                // TEST 31: Phase 0 WCAG AA Contrast Audit Across All Board 20 Token Pairs
+                // =========================================================================
+                Console.WriteLine("\n[TEST 31] Phase 0 WCAG AA Contrast Audit (24 Dark + Light Token Pairs)...");
+                {
+                    var pairs = DesignTokenAudit.GetRequiredPairs();
+                    Assert(pairs.Count == 24, $"Expected 24 WCAG pairs, got {pairs.Count}");
+                    double lowestRatio = double.MaxValue;
+                    foreach (var p in pairs)
+                    {
+                        double ratio = DesignTokenAudit.ContrastRatio(p.ForegroundHex, p.BackgroundHex);
+                        if (ratio < lowestRatio) lowestRatio = ratio;
+                        Assert(ratio >= p.MinRatio,
+                            $"WCAG AA FAIL [{p.Theme}] {p.Name}: {p.ForegroundHex} on {p.BackgroundHex} = {ratio:F2}:1 (min {p.MinRatio:F1}:1)");
+                    }
+                    Console.WriteLine($"  [PASS] All {pairs.Count} Dark & Light token pairs pass WCAG AA (lowest ratio: {lowestRatio:F2}:1 >= 4.5:1)!");
                 }
 
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");

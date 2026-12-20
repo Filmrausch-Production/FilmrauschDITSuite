@@ -7,6 +7,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using FilmrauschDITSuite.UI.Services;
 using FilmrauschDITSuite.UI.ViewModels;
 using FilmrauschDITSuite.UI.Views;
 
@@ -25,6 +26,9 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // Apply saved theme (Light / Dark / Follow Windows / By Sun) synchronously BEFORE first window paints (zero flash)
+        AppThemeService.Instance.InitializeBeforeFirstWindow();
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             bool startInBackground = desktop.Args?.Any(a =>
@@ -45,6 +49,7 @@ public partial class App : Application
                 var splash = new SplashWindow(
                     "Starting Filmrausch DIT Suite...",
                     "Initializing projects, hardware bay & sync profiles...");
+                AppThemeService.Instance.RegisterWindow(splash);
                 desktop.MainWindow = splash;
                 splash.Show();
 
@@ -77,6 +82,7 @@ public partial class App : Application
         bool startInBackground)
     {
         _mainWindow = new MainWindow { DataContext = vm };
+        AppThemeService.Instance.RegisterWindow(_mainWindow);
 
         vm.BackgroundNotificationRequested += msg =>
         {
@@ -136,6 +142,7 @@ public partial class App : Application
         var closingSplash = new SplashWindow(
             "Closing Filmrausch DIT Suite...",
             "Stopping Watchdogs & safely releasing hardware handles...");
+        AppThemeService.Instance.RegisterWindow(closingSplash);
         closingSplash.Show();
 
         try

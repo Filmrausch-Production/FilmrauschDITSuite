@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using FilmrauschDITSuite.UI.Services;
 using FilmrauschDITSuite.UI.ViewModels;
 
 namespace FilmrauschDITSuite.UI.Views
@@ -11,6 +12,7 @@ namespace FilmrauschDITSuite.UI.Views
         public ProjectEditorWindow()
         {
             InitializeComponent();
+            AppThemeService.Instance.RegisterWindow(this);
         }
 
         private async void BrowseLogo_Click(object? sender, RoutedEventArgs e)
