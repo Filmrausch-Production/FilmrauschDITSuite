@@ -924,13 +924,13 @@
 									<!-- SECTION 1: PROJECT-SCOPED SYNC PROFILES -->
 									<StackPanel IsVisible="{Binding ShowProjectSyncSection}" Spacing="10">
 										<StackPanel Orientation="Horizontal" Spacing="8">
-											<TextBlock Text="PROJECT SYNCS" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="1.5"/>
-											<TextBlock Text="—" Foreground="{DynamicResource Tx2Brush}" FontSize="12"/>
-											<TextBlock Text="{Binding ActiveProject.Name}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BlueBrush}"/>
+											<TextBlock Text="Project syncs" Classes="card-title"/>
+											<TextBlock Text="—" Foreground="{DynamicResource Tx2Brush}" FontSize="12" VerticalAlignment="Center"/>
+											<TextBlock Text="{Binding ActiveProject.Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
 										</StackPanel>
 
 										<Border IsVisible="{Binding HasNoProjectSyncs}" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
-											<TextBlock Text="No Sync Profiles linked to this project yet. Click '+ New Sync Profile' to create one." FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBlock Text="No sync profiles linked to this project yet. Click '+ New sync profile' to create one." FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 										</Border>
 
 										<ItemsControl ItemsSource="{Binding ProjectSyncProfiles}" ItemTemplate="{StaticResource SyncProfileCardTemplate}"/>
@@ -939,12 +939,12 @@
 									<!-- SECTION 2: GLOBAL / STANDALONE SYNC PROFILES -->
 									<StackPanel IsVisible="{Binding ShowGlobalSyncSection}" Spacing="10">
 										<StackPanel Orientation="Horizontal" Spacing="8">
-											<TextBlock Text="GLOBAL / STANDALONE SYNCS" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}" LetterSpacing="1.5"/>
-											<TextBlock Text="(Always available across all projects)" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+											<TextBlock Text="Global syncs" Classes="card-title"/>
+											<TextBlock Text="(Available across all projects)" FontSize="12" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
 										</StackPanel>
 
 										<Border IsVisible="{Binding HasNoGlobalSyncs}" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="16">
-											<TextBlock Text="No Global Sync Profiles yet (great for LUT libraries, templates, or Google Drive folders shared across shoots)." FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
+											<TextBlock Text="No global sync profiles yet (great for LUT libraries, templates, or Google Drive folders shared across shoots)." FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 										</Border>
 
 										<ItemsControl ItemsSource="{Binding GlobalSyncProfiles}" ItemTemplate="{StaticResource SyncProfileCardTemplate}"/>
@@ -1250,92 +1250,112 @@
 					<Grid IsVisible="{Binding IsReportsViewVisible}" RowDefinitions="Auto, *">
 						<!-- Top Control & Export Bar -->
 						<Border Grid.Row="0" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,14">
-							<Grid RowDefinitions="Auto, Auto, Auto" ColumnDefinitions="*, Auto">
+							<Grid RowDefinitions="Auto, Auto" ColumnDefinitions="*, Auto">
 								<StackPanel Grid.Row="0" Grid.Column="0" Spacing="5" Margin="0,0,18,0">
-									<TextBlock Text="TRANSFER LOGBOOK &amp; DAILY PDF REPORTS" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" TextTrimming="CharacterEllipsis"/>
+									<TextBlock Text="Reports &amp; history" Classes="page-title"/>
 									<WrapPanel Orientation="Horizontal">
-										<TextBlock Text="{Binding ActiveProject.Name}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BlueBrush}" Margin="0,0,8,2"/>
+										<TextBlock Text="{Binding ActiveProject.Name}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" Margin="0,0,8,2"/>
 										<TextBlock Text="•" FontSize="12" Foreground="{DynamicResource Tx2Brush}" Margin="0,0,8,2"/>
-										<TextBlock Text="{Binding ActiveProject.ShootDayWithDateDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}" Margin="0,0,8,2"/>
+										<TextBlock Text="{Binding ActiveProject.ShootDayWithDateDisplay}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" Margin="0,0,8,2"/>
 										<TextBlock Text="•" FontSize="12" Foreground="{DynamicResource Tx2Brush}" Margin="0,0,8,2"/>
 										<TextBlock Text="{Binding ReportsSummaryStats}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" Margin="0,0,0,2"/>
 									</WrapPanel>
 								</StackPanel>
 
 								<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-									<Button Content="✓ Verify ASC-MHL" Command="{Binding OpenMhlVerifierModalCommand}"
+									<Button Content="Verify ASC-MHL" Command="{Binding OpenMhlVerifierModalCommand}"
                                             ToolTip.Tip="Cryptographically verify any drive or folder against its ASC-MHL v2.0 chain"
-                                            Background="{DynamicResource MbgBrush}" Foreground="{DynamicResource MintBrush}" BorderBrush="{DynamicResource MintBrush}" BorderThickness="1"
-                                            FontWeight="SemiBold" Padding="13,9" CornerRadius="6"/>
-									<Button Content="☁ Send PDF to Cloud" Command="{Binding SendActiveDailyPdfToCloudCommand}"
+                                            Classes="btn"/>
+									<Button Content="Send PDF to cloud" Command="{Binding SendActiveDailyPdfToCloudCommand}"
                                             IsEnabled="{Binding !IsExportingReport}"
-                                            Background="{DynamicResource BbgBrush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource BlueBrush}" BorderThickness="1"
-                                            FontWeight="SemiBold" Padding="13,9" CornerRadius="6"/>
+                                            Classes="btn"/>
 									<Button Content="Export CSV" Click="ExportDailyCsv_Click"
                                             IsEnabled="{Binding !IsExportingReport}"
-                                            Background="{DynamicResource Bg2Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1"
-                                            FontWeight="SemiBold" Padding="14,9" CornerRadius="6"/>
-									<Button Content="Export Daily PDF Report" Click="ExportDailyPdf_Click"
+                                            Classes="btn"/>
+									<Button Content="Export daily PDF report" Click="ExportDailyPdf_Click"
                                             IsEnabled="{Binding !IsExportingReport}"
-                                            Background="{StaticResource GoldBrush}" Foreground="{StaticResource InkBrush}" FontWeight="Bold"
-                                            Padding="18,9" CornerRadius="6"/>
+                                            Classes="btn primary"/>
 								</StackPanel>
 
-								<!-- Active Day vs. Archive Sub-Tabs + Filter & Report Content Options Row -->
+								<!-- Active Day vs. Archive Sub-Tabs + Compact Filter Popover & PDF Density Options Row -->
 								<WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,12,0,0">
 									<!-- Active Day / Archive Switcher -->
-									<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="4,3,4,0" Margin="0,0,16,4" VerticalAlignment="Center">
+									<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="4,3,4,0" Margin="0,0,14,4" VerticalAlignment="Center">
 										<StackPanel Orientation="Horizontal" Spacing="6">
 											<StackPanel>
 												<Button Content="{Binding ReportsActiveDayTabLabel}" Command="{Binding SetReportsTabModeCommand}" CommandParameter="ActiveDay"
-                                                        Background="Transparent" Foreground="{DynamicResource GtxBrush}" FontSize="12" FontWeight="SemiBold" Padding="10,4"/>
+                                                        Background="Transparent" Foreground="{DynamicResource TxBrush}" FontSize="12" FontWeight="SemiBold" Padding="10,4"/>
 												<Border Height="2" Background="{StaticResource GoldBrush}" IsVisible="{Binding IsReportsActiveDayMode}"/>
 											</StackPanel>
 											<StackPanel>
 												<Button Content="{Binding ReportsArchiveTabLabel}" Command="{Binding SetReportsTabModeCommand}" CommandParameter="Archive"
-                                                        Background="Transparent" Foreground="{DynamicResource BlueBrush}" FontSize="12" FontWeight="SemiBold" Padding="10,4"/>
-												<Border Height="2" Background="#93C5FD" IsVisible="{Binding IsReportsArchiveMode}"/>
+                                                        Background="Transparent" Foreground="{DynamicResource Tx2Brush}" FontSize="12" FontWeight="SemiBold" Padding="10,4"/>
+												<Border Height="2" Background="{DynamicResource BlueBrush}" IsVisible="{Binding IsReportsArchiveMode}"/>
 											</StackPanel>
 										</StackPanel>
 									</Border>
 
 									<!-- Shoot Day Filter (visible when browsing Archive) -->
-									<StackPanel IsVisible="{Binding IsReportsArchiveMode}" Orientation="Horizontal" Spacing="8" Margin="0,0,16,4" VerticalAlignment="Center">
-										<TextBlock Text="Archived Day:" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+									<StackPanel IsVisible="{Binding IsReportsArchiveMode}" Orientation="Horizontal" Spacing="8" Margin="0,0,14,4" VerticalAlignment="Center">
+										<TextBlock Text="Archived day:" FontSize="12" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
 										<ComboBox ItemsSource="{Binding ReportDayFilterOptions}" SelectedItem="{Binding SelectedReportDayFilter}"
                                                   MinWidth="155" FontSize="12" Background="{DynamicResource Bg2Brush}" Foreground="{DynamicResource TxBrush}" BorderBrush="{DynamicResource LnBrush}"/>
 									</StackPanel>
 
-									<CheckBox IsChecked="{Binding ReportIncludeGlobalRuns}" Content="Include Global Syncs" Foreground="{DynamicResource Tx2Brush}" FontSize="12" Margin="0,0,16,4"/>
-									<CheckBox IsChecked="{Binding ReportIncludeFileDetails}" Content="Include Per-File Ledger" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,16,4"/>
-									<CheckBox IsChecked="{Binding ReportIncludeFourFrameStrips}" IsEnabled="{Binding ReportIncludeFileDetails}" Content="4-Frame Video Contact Strips (ffmpeg)" Foreground="{DynamicResource BlueBrush}" FontSize="12" Margin="0,0,16,4"/>
+									<!-- Action Filters Popover (replaces always-open multicoloured checkbox row) -->
+									<Button Content="Filters ▾" Classes="btn compact" Margin="0,0,14,4" VerticalAlignment="Center"
+                                            ToolTip.Tip="Filter transfer runs by performed actions">
+										<Button.Flyout>
+											<Flyout Placement="BottomEdgeAlignedLeft">
+												<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="12" MinWidth="220">
+													<StackPanel Spacing="6">
+														<Grid ColumnDefinitions="*, Auto, Auto" Margin="0,0,0,4">
+															<TextBlock Grid.Column="0" Text="Filter actions" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center"/>
+															<Button Grid.Column="1" Content="All" Command="{Binding SelectAllReportActionFiltersCommand}" Classes="btn ghost compact" Margin="0,0,4,0"/>
+															<Button Grid.Column="2" Content="None" Command="{Binding ClearReportActionFiltersCommand}" Classes="btn ghost compact"/>
+														</Grid>
+														<CheckBox IsChecked="{Binding ReportFilterCopied}" Foreground="{DynamicResource TxBrush}" FontSize="12">
+															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource MintBrush}" VerticalAlignment="Center"/><TextBlock Text="Copied"/></StackPanel>
+														</CheckBox>
+														<CheckBox IsChecked="{Binding ReportFilterUpdated}" Foreground="{DynamicResource TxBrush}" FontSize="12">
+															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource BlueBrush}" VerticalAlignment="Center"/><TextBlock Text="Updated"/></StackPanel>
+														</CheckBox>
+														<CheckBox IsChecked="{Binding ReportFilterMoved}" Foreground="{DynamicResource TxBrush}" FontSize="12">
+															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/><TextBlock Text="Moved / renamed"/></StackPanel>
+														</CheckBox>
+														<CheckBox IsChecked="{Binding ReportFilterDeleted}" Foreground="{DynamicResource TxBrush}" FontSize="12">
+															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource RedBrush}" VerticalAlignment="Center"/><TextBlock Text="Deleted"/></StackPanel>
+														</CheckBox>
+														<CheckBox IsChecked="{Binding ReportFilterVerified}" Foreground="{DynamicResource TxBrush}" FontSize="12">
+															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource MintBrush}" VerticalAlignment="Center"/><TextBlock Text="Verified / seal"/></StackPanel>
+														</CheckBox>
+														<CheckBox IsChecked="{Binding ReportFilterSkippedLocked}" Foreground="{DynamicResource TxBrush}" FontSize="12">
+															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource AmbBrush}" VerticalAlignment="Center"/><TextBlock Text="Skipped / locked"/></StackPanel>
+														</CheckBox>
+														<CheckBox IsChecked="{Binding ReportFilterErrors}" Foreground="{DynamicResource TxBrush}" FontSize="12">
+															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource RedBrush}" VerticalAlignment="Center"/><TextBlock Text="Errors / mismatch"/></StackPanel>
+														</CheckBox>
+														<CheckBox IsChecked="{Binding ReportFilterNoChanges}" Foreground="{DynamicResource TxBrush}" FontSize="12">
+															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/><TextBlock Text="No changes"/></StackPanel>
+														</CheckBox>
+													</StackPanel>
+												</Border>
+											</Flyout>
+										</Button.Flyout>
+									</Button>
+
+									<CheckBox IsChecked="{Binding ReportIncludeGlobalRuns}" Content="Global syncs" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,14,4"/>
+									<CheckBox IsChecked="{Binding ReportIncludeFileDetails}" Content="Per-file ledger" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,14,4"/>
+									<CheckBox IsChecked="{Binding ReportIncludeFourFrameStrips}" IsEnabled="{Binding ReportIncludeFileDetails}" Content="Contact strips" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,14,4"/>
+									<CheckBox IsChecked="{Binding ReportUseCompactTablePdf}" IsEnabled="{Binding ReportIncludeFileDetails}" Content="Compact table PDF" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,14,4"
+                                              ToolTip.Tip="Switch daily PDF from compact contact-strip cards (~10 clips/page) to dense table mode (~40 clips/page)"/>
 
 									<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,0,4">
-										<Button Content="Select All" Command="{Binding SelectAllReportRunsCommand}" Background="Transparent" Foreground="{DynamicResource GtxBrush}" FontSize="11" Padding="6,2"/>
-										<Button Content="None" Command="{Binding SelectNoneReportRunsCommand}" Background="Transparent" Foreground="{DynamicResource Tx2Brush}" FontSize="11" Padding="6,2"/>
-										<Button Content="{Binding ReportsBulkArchiveButtonText}" Command="{Binding BulkMoveSelectedArchiveCommand}"
-                                                Background="{DynamicResource Bg2Brush}" Foreground="{DynamicResource BlueBrush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" FontSize="11" Padding="9,3" CornerRadius="4" Margin="4,0,0,0"/>
+										<Button Content="Select all" Command="{Binding SelectAllReportRunsCommand}" Classes="btn ghost compact"/>
+										<Button Content="None" Command="{Binding SelectNoneReportRunsCommand}" Classes="btn ghost compact"/>
+										<Button Content="{Binding ReportsBulkArchiveButtonText}" Command="{Binding BulkMoveSelectedArchiveCommand}" Classes="btn compact" Margin="4,0,0,0"/>
 									</StackPanel>
 								</WrapPanel>
-
-								<!-- Performed Actions Filter Strip (Multi-Select Checkboxes) -->
-								<Border Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,8,0,0">
-									<WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-										<StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,12,2">
-											<TextBlock Text="FILTER ACTIONS:" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
-											<Button Content="All" Command="{Binding SelectAllReportActionFiltersCommand}" Background="Transparent" Foreground="{DynamicResource GtxBrush}" FontSize="10" Padding="5,1"/>
-											<Button Content="None" Command="{Binding ClearReportActionFiltersCommand}" Background="Transparent" Foreground="{DynamicResource Tx2Brush}" FontSize="10" Padding="5,1"/>
-										</StackPanel>
-										<CheckBox IsChecked="{Binding ReportFilterCopied}" Content="Copied" Foreground="{DynamicResource MintBrush}" FontSize="11" Margin="0,0,14,2"/>
-										<CheckBox IsChecked="{Binding ReportFilterUpdated}" Content="Updated" Foreground="{DynamicResource BlueBrush}" FontSize="11" Margin="0,0,14,2"/>
-										<CheckBox IsChecked="{Binding ReportFilterMoved}" Content="Moved / Renamed" Foreground="#C084FC" FontSize="11" Margin="0,0,14,2"/>
-										<CheckBox IsChecked="{Binding ReportFilterDeleted}" Content="Deleted" Foreground="#F87171" FontSize="11" Margin="0,0,14,2"/>
-										<CheckBox IsChecked="{Binding ReportFilterVerified}" Content="Verified / Seal" Foreground="#34D399" FontSize="11" Margin="0,0,14,2"/>
-										<CheckBox IsChecked="{Binding ReportFilterSkippedLocked}" Content="Skipped / Locked" Foreground="{DynamicResource AmbBrush}" FontSize="11" Margin="0,0,14,2"/>
-										<CheckBox IsChecked="{Binding ReportFilterErrors}" Content="Errors / Mismatch" Foreground="{DynamicResource RedBrush}" FontSize="11" Margin="0,0,14,2"/>
-										<CheckBox IsChecked="{Binding ReportFilterNoChanges}" Content="No Changes" Foreground="{DynamicResource Tx2Brush}" FontSize="11" Margin="0,0,4,2"/>
-									</WrapPanel>
-								</Border>
 							</Grid>
 						</Border>
 
@@ -1474,8 +1494,8 @@
 						<Border Grid.Row="0" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,14">
 							<Grid ColumnDefinitions="*, Auto">
 								<StackPanel Grid.Column="0" Spacing="4" Margin="0,0,16,0">
-									<TextBlock Text="CLOUD &amp; EDITORIAL DELIVERY (BACKGROUND QUEUE)" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}"/>
-									<TextBlock Text="{Binding CloudQueueSummary}" FontSize="12" Foreground="{DynamicResource BlueBrush}"/>
+									<TextBlock Text="Cloud delivery" Classes="page-title"/>
+									<TextBlock Text="{Binding CloudQueueSummary}" FontSize="12" Foreground="{DynamicResource Tx2Brush}"/>
 								</StackPanel>
 
 								<WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -1630,7 +1650,7 @@
 						<!-- Top Header Bar: Title + Decoder Status Pills + Queue Controls -->
 						<Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,12">
 							<StackPanel Grid.Column="0" Spacing="5">
-								<TextBlock Text="PROXY GENERATOR (BACKGROUND TRANSCODER)" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}" LetterSpacing="1.2"/>
+								<TextBlock Text="Proxy generator" Classes="page-title"/>
 								<WrapPanel Orientation="Horizontal">
 									<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,0,6,4">
 										<TextBlock Text="{Binding ProxyFfmpegBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding ProxyFfmpegBadgeColor}"/>

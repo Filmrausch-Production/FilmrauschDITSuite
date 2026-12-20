@@ -637,6 +637,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _reportIncludeGlobalRuns = true;
         [ObservableProperty] private bool _reportIncludeFileDetails = true;
         [ObservableProperty] private bool _reportIncludeFourFrameStrips = true;
+        [ObservableProperty] private bool _reportUseCompactTablePdf = false;
         [ObservableProperty] private bool _isExportingReport = false;
         [ObservableProperty] private bool _hasNoTransferHistory = true;
         [ObservableProperty] private string _reportsStatusMessage = string.Empty;
@@ -3530,7 +3531,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     DitOperator = !string.IsNullOrWhiteSpace(proj?.DitOperator) ? proj.DitOperator : OperatorName,
                     CustomLogoPath = proj?.CustomLogoPath ?? selected[0].CustomLogoPath,
                     IncludeFileDetails = ReportIncludeFileDetails,
-                    IncludeFourFrameStrips = ReportIncludeFourFrameStrips
+                    IncludeFourFrameStrips = ReportIncludeFourFrameStrips,
+                    DensityMode = ReportUseCompactTablePdf ? ReportDensityMode.CompactTable : ReportDensityMode.CompactWithStrips
                 };
 
                 string writtenPath = await Task.Run(() => _reportExporter.ExportDailyPdf(selected, opts, outputPdfPath));
@@ -5194,7 +5196,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     DitOperator = !string.IsNullOrWhiteSpace(proj?.DitOperator) ? proj.DitOperator : OperatorName,
                     CustomLogoPath = proj?.CustomLogoPath ?? selected[0].CustomLogoPath,
                     IncludeFileDetails = ReportIncludeFileDetails,
-                    IncludeFourFrameStrips = ReportIncludeFourFrameStrips
+                    IncludeFourFrameStrips = ReportIncludeFourFrameStrips,
+                    DensityMode = ReportUseCompactTablePdf ? ReportDensityMode.CompactTable : ReportDensityMode.CompactWithStrips
                 };
 
                 await Task.Run(() => _reportExporter.ExportDailyPdf(selected, opts, pdfPath));
