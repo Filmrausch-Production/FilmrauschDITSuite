@@ -30,6 +30,68 @@ namespace FilmrauschDITSuite.TestRunner
     {
         static async Task<int> Main(string[] args)
         {
+            if (args.Any(a => a.Equals("--live-server", StringComparison.OrdinalIgnoreCase)))
+            {
+                Console.WriteLine("=== LIVE SERVER SMOKE TEST: https://dit.filmrausch-production.com ===");
+                var dev = ProjectShareCrypto.CreateNewDeviceIdentity("SmokeTest");
+                using var client = new ProjectShareClient(dev, "https://dit.filmrausch-production.com");
+                var health = await client.CheckHealthAsync();
+                Assert(health.Success, $"Health check failed: {health.StatusCode} {health.ErrorMessage}");
+                Console.WriteLine($"[1/6] GET /api/v1/health -> 200 OK ({health.Data})");
+
+                var reg = await client.RegisterDeviceAsync("1.2.0");
+                Assert(reg.Success, $"Device register failed: {reg.StatusCode} {reg.ErrorCode} {reg.ErrorMessage}");
+                Console.WriteLine($"[2/6] POST /api/v1/devices/register -> {(int)reg.StatusCode} OK (Ed25519 verified!)");
+
+                string projId = Guid.NewGuid().ToString("D");
+                byte[] key = ProjectShareCrypto.GenerateRandomProjectKey();
+                var snapEnv = ProjectShareCrypto.EncryptEnvelope(Encoding.UTF8.GetBytes("{\"Name\":\"LiveSmokeTest\"}"), key, projId, 1, 1);
+                var created = await client.CreateShareAsync(projId, "editor", false, DateTime.UtcNow.AddHours(1), snapEnv);
+                Assert(created.Success && created.Data != null, $"CreateShare failed: {created.StatusCode} {created.ErrorCode} {created.ErrorMessage}");
+                string sid = created.Data!.ShareId;
+                Console.WriteLine($"[3/6] POST /api/v1/shares -> 201 Created (share_id={sid}, v={created.Data.Version})");
+
+                try
+                {
+                    var fetched = await client.FetchSnapshotAsync(sid);
+                    Assert(fetched.Success && fetched.Data != null, $"FetchSnapshot failed: {fetched.StatusCode} {fetched.ErrorCode}");
+                    string dec = Encoding.UTF8.GetString(ProjectShareCrypto.DecryptEnvelope(fetched.Data!.Snapshot, key, projId, fetched.Data.SnapshotVersion));
+                    Assert(dec.Contains("LiveSmokeTest"), $"Decrypted snapshot mismatch: {dec}");
+                    Console.WriteLine($"[4/6] GET /api/v1/shares/{sid}/snapshot -> 200 OK (AES-256-GCM decrypted cleanly!)");
+
+                    var opEnv = ProjectShareCrypto.EncryptEnvelope(Encoding.UTF8.GetBytes("{\"delta\":\"v2\"}"), key, sid, 2, 1);
+                    var pushed = await client.PushDeltaAsync(sid, Guid.NewGuid().ToString("D"), 1, false, opEnv);
+                    Assert(pushed.Success && pushed.Data!.Version == 2, $"PushDelta failed: {pushed.StatusCode} {pushed.ErrorCode} {pushed.ErrorMessage}");
+                    Console.WriteLine($"[5/6] POST /api/v1/shares/{sid}/ops -> 201 Created (v1 -> v2)");
+
+                    var ops = await client.FetchDeltasSinceAsync(sid, 1);
+                    Assert(ops.Success && ops.Data != null && ops.Data.Ops.Count == 1 && ops.Data.CurrentVersion == 2,
+                        $"FetchDeltasSince failed: {ops.StatusCode} {ops.ErrorCode}");
+                    Console.WriteLine($"[6/7] GET /api/v1/shares/{sid}/ops?since=1 -> 200 OK (1 delta fetched, v={ops.Data!.CurrentVersion})");
+
+                    var sseSw = System.Diagnostics.Stopwatch.StartNew();
+                    var sseGotConnected = new TaskCompletionSource<PushVersionEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    using var sseCts = new System.Threading.CancellationTokenSource(42_000);
+                    var sseTask = client.ListenSseEventsAsync(sid, evt =>
+                    {
+                        sseGotConnected.TrySetResult(evt);
+                        sseCts.Cancel();
+                    }, sseCts.Token);
+                    var done = await Task.WhenAny(sseGotConnected.Task, sseTask, Task.Delay(40_000));
+                    Assert(done == sseGotConnected.Task && sseGotConnected.Task.Result.EffectiveVersion == 2,
+                        "SSE /events did not deliver 'connected' event with current_version=2!");
+                    Console.WriteLine($"[7/7] GET /api/v1/shares/{sid}/events (SSE) -> {sseGotConnected.Task.Result.Event} (current_version={sseGotConnected.Task.Result.EffectiveVersion}, {sseSw.Elapsed.TotalSeconds:F1}s)");
+                }
+                finally
+                {
+                    var rev = await client.RevokeShareAsync(sid);
+                    Console.WriteLine($"[CLEANUP] DELETE /api/v1/shares/{sid} -> {(int)rev.StatusCode} (revoked cleanly)");
+                }
+
+                Console.WriteLine("LIVE SERVER INTEGRATION SMOKE TEST PASSED 100%!");
+                return 0;
+            }
+
             if (args.Length >= 2 && args[0].Equals("--diag-braw", StringComparison.OrdinalIgnoreCase))
             {
                 string brawPath = args[1];

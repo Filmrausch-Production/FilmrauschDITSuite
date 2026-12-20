@@ -584,6 +584,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
             IsImportShareOverlayOpen = true;
         }
 
+        public void OpenImportShareWithUrl(string shareUrl)
+        {
+            ImportShareUrlText = shareUrl?.Trim() ?? string.Empty;
+            ImportSharePasswordText = string.Empty;
+            ImportShareStatusMessage = "Share link loaded — click 'Import project' to decrypt and join.";
+            IsImportShareOverlayOpen = true;
+        }
+
         [RelayCommand] private void CloseImportShareModal() => IsImportShareOverlayOpen = false;
 
         [RelayCommand]

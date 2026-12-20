@@ -97,6 +97,15 @@ public partial class App : Application
 
         vm.RequestForceExitApplication += () => _ = BeginGracefulShutdownAsync(desktop);
 
+        // Handle deep-link from https://dit.filmrausch-production.com/p/{shareId}:
+        // filmrausch-dit://import?url=<encodeURIComponent(fullUrlWithFragment)>
+        string? deepLinkArg = desktop.Args?.FirstOrDefault(a =>
+            a.StartsWith("filmrausch-dit://", StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(deepLinkArg))
+        {
+            TryHandleDeepLink(vm, deepLinkArg);
+        }
+
         SetupTrayIcon(desktop, _mainWindow);
 
         // When a second launch attempt occurs, bring this existing instance to the front!
@@ -182,6 +191,28 @@ public partial class App : Application
         _mainWindow.ShowInTaskbar = true;
         _mainWindow.WindowState = WindowState.Normal;
         _mainWindow.NotifyMinimizedToTray("Filmrausch DIT Suite started in background — active Watchdog syncs are running.");
+    }
+
+    private static void TryHandleDeepLink(MainWindowViewModel vm, string deepLink)
+    {
+        try
+        {
+            var uri = new Uri(deepLink);
+            string query = uri.Query.TrimStart('?');
+            foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part.StartsWith("url=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string decoded = Uri.UnescapeDataString(part.Substring(4));
+                    if (!string.IsNullOrWhiteSpace(decoded))
+                    {
+                        Dispatcher.UIThread.Post(() => vm.OpenImportShareWithUrl(decoded));
+                    }
+                    return;
+                }
+            }
+        }
+        catch { }
     }
 
     private void SetupTrayIcon(IClassicDesktopStyleApplicationLifetime desktop, MainWindow mainWindow)

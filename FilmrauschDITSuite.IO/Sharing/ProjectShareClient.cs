@@ -85,16 +85,23 @@ namespace FilmrauschDITSuite.IO.Sharing
         [JsonPropertyName("share_id")] public string ShareId { get; set; } = string.Empty;
         [JsonPropertyName("project_id")] public string ProjectId { get; set; } = string.Empty;
         [JsonPropertyName("version")] public int Version { get; set; }
+        [JsonPropertyName("current_version")] public int CurrentVersion { get; set; }
+        [JsonPropertyName("key_epoch")] public int KeyEpoch { get; set; }
+        [JsonPropertyName("device_id")] public string DeviceId { get; set; } = string.Empty;
         [JsonPropertyName("is_slot_hwid_change")] public bool IsSlotHwidChange { get; set; }
+
+        public int EffectiveVersion => Version > 0 ? Version : CurrentVersion;
     }
 
     /// <summary>
     /// Signed HTTP + SSE Live Sync client for https://dit.filmrausch-production.com/api/v1.
-    /// Accepts an injectable HttpMessageHandler for deterministic in-process client/server contract tests (E8).
+    /// Supports the server's 35-second PHP SSE stream cycle with automatic fresh-nonce reconnect,
+    /// backoff/polling fallback, and injectable HttpMessageHandler for in-process CI tests (E8).
     /// </summary>
     public sealed class ProjectShareClient : IDisposable
     {
         private readonly HttpClient _http;
+        private readonly HttpClient _sseHttp;
         private readonly string _baseUrl;
         private readonly DeviceIdentity _identity;
         private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
@@ -105,6 +112,24 @@ namespace FilmrauschDITSuite.IO.Sharing
             _baseUrl = baseUrl.TrimEnd('/');
             _http = handler != null ? new HttpClient(handler, disposeHandler: false) : new HttpClient();
             _http.Timeout = TimeSpan.FromSeconds(25);
+            // Dedicated SSE HttpClient with InfiniteTimeSpan so 35-second PHP SSE cycles never hit the 25s REST timeout!
+            _sseHttp = handler != null ? new HttpClient(handler, disposeHandler: false) : new HttpClient();
+            _sseHttp.Timeout = Timeout.InfiniteTimeSpan;
+        }
+
+        public async Task<ShareApiResponse<JsonElement>> CheckHealthAsync(CancellationToken ct = default)
+        {
+            try
+            {
+                using var resp = await _http.GetAsync(_baseUrl + "/api/v1/health", ct);
+                string text = await resp.Content.ReadAsStringAsync(ct);
+                var data = string.IsNullOrWhiteSpace(text) ? default : JsonSerializer.Deserialize<JsonElement>(text, JsonOpts);
+                return new ShareApiResponse<JsonElement> { Success = resp.IsSuccessStatusCode, StatusCode = resp.StatusCode, Data = data };
+            }
+            catch (Exception ex)
+            {
+                return new ShareApiResponse<JsonElement> { Success = false, StatusCode = HttpStatusCode.ServiceUnavailable, ErrorCode = "network_error", ErrorMessage = ex.Message };
+            }
         }
 
         public Task<ShareApiResponse<JsonElement>> RegisterDeviceAsync(string appVersion, CancellationToken ct = default)
@@ -140,6 +165,9 @@ namespace FilmrauschDITSuite.IO.Sharing
 
         public Task<ShareApiResponse<ShareSnapshotResult>> FetchSnapshotAsync(string shareId, CancellationToken ct = default)
             => SendSignedAsync<ShareSnapshotResult>(HttpMethod.Get, $"/api/v1/shares/{Uri.EscapeDataString(shareId)}/snapshot", null, ct);
+
+        public Task<ShareApiResponse<JsonElement>> UploadSnapshotAsync(string shareId, int version, EncryptedEnvelope snapshot, CancellationToken ct = default)
+            => SendSignedAsync<JsonElement>(HttpMethod.Put, $"/api/v1/shares/{Uri.EscapeDataString(shareId)}/snapshot", new { version, snapshot }, ct);
 
         public Task<ShareApiResponse<ShareOpItem>> PushDeltaAsync(
             string shareId,
@@ -178,27 +206,46 @@ namespace FilmrauschDITSuite.IO.Sharing
             => SendSignedAsync<JsonElement>(HttpMethod.Delete, $"/api/v1/shares/{Uri.EscapeDataString(shareId)}", null, ct);
 
         /// <summary>
-        /// Subscribes to the SSE push channel (/api/v1/shares/{shareId}/events) and invokes onEvent
-        /// whenever a new version notification arrives. Returns false if the stream disconnected so caller can backoff/poll.
+        /// Subscribes to one cycle of the SSE push channel (/api/v1/shares/{shareId}/events) using a fresh
+        /// Ed25519 signature + nonce. Server cleanly closes after ~35s; returns (ConnectedOk, StatusCode, StopPermanently).
         /// </summary>
         public async Task<bool> ListenSseEventsAsync(string shareId, Action<PushVersionEvent> onEvent, CancellationToken ct)
+        {
+            var (ok, _) = await ListenSseCycleAsync(shareId, onEvent, ct);
+            return ok;
+        }
+
+        private async Task<(bool CleanCycle, bool StopPermanently)> ListenSseCycleAsync(
+            string shareId,
+            Action<PushVersionEvent> onEvent,
+            CancellationToken ct)
         {
             string path = $"/api/v1/shares/{Uri.EscapeDataString(shareId)}/events";
             using var req = new HttpRequestMessage(HttpMethod.Get, _baseUrl + path);
             req.Headers.Accept.ParseAdd("text/event-stream");
+            req.Headers.AcceptEncoding.ParseAdd("identity");
+            req.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
             foreach (var kv in ProjectShareCrypto.BuildSignedHeaders(_identity, "GET", path, Array.Empty<byte>()))
                 req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
 
-            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!resp.IsSuccessStatusCode) return false;
+            using var resp = await _sseHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                bool permanent = resp.StatusCode == HttpStatusCode.Unauthorized ||
+                                 resp.StatusCode == HttpStatusCode.Forbidden ||
+                                 resp.StatusCode == HttpStatusCode.Gone;
+                return (false, permanent);
+            }
 
+            bool stopPermanent = false;
             await using var stream = await resp.Content.ReadAsStreamAsync(ct);
             using var reader = new StreamReader(stream, Encoding.UTF8);
             string currentEvent = "version_updated";
             while (!ct.IsCancellationRequested)
             {
                 string? line = await reader.ReadLineAsync(ct);
-                if (line == null) break;
+                if (line == null) break; // Clean 35s server cycle EOF
+                if (line.StartsWith(":", StringComparison.Ordinal)) continue; // keepalive comment
                 if (line.StartsWith("event:", StringComparison.OrdinalIgnoreCase))
                 {
                     currentEvent = line.Substring(6).Trim();
@@ -212,13 +259,68 @@ namespace FilmrauschDITSuite.IO.Sharing
                         if (evt != null)
                         {
                             evt.Event = currentEvent;
+                            if (string.Equals(currentEvent, "device_revoked", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(currentEvent, "share_revoked", StringComparison.OrdinalIgnoreCase))
+                            {
+                                stopPermanent = true;
+                            }
                             onEvent(evt);
                         }
                     }
                     catch { }
                 }
             }
-            return true;
+            return (true, stopPermanent);
+        }
+
+        /// <summary>
+        /// Continuous SSE live-sync loop tailored to dit.filmrausch-production.com's 35-second PHP SSE cycle:
+        ///   - Clean EOF -> reconnect after 300ms with a brand-new timestamp, nonce, and Ed25519 signature.
+        ///   - device_revoked / share_revoked / 401 / 403 / 410 -> stop reconnecting immediately.
+        ///   - Network / 5xx error -> exponential backoff (2s -> 5s -> 15s -> 30s).
+        /// </summary>
+        public async Task RunSseLiveLoopAsync(
+            string shareId,
+            Action<PushVersionEvent> onEvent,
+            Action<bool, bool>? onConnectionStatusChanged,
+            CancellationToken ct)
+        {
+            int backoffMs = 2000;
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    var (cleanCycle, stopPermanent) = await ListenSseCycleAsync(shareId, onEvent, ct);
+                    if (stopPermanent)
+                    {
+                        onConnectionStatusChanged?.Invoke(false, true);
+                        return;
+                    }
+
+                    if (cleanCycle)
+                    {
+                        backoffMs = 2000;
+                        onConnectionStatusChanged?.Invoke(true, false);
+                        await Task.Delay(300, ct); // Fresh reconnect after 35s server cycle
+                    }
+                    else
+                    {
+                        onConnectionStatusChanged?.Invoke(false, false);
+                        await Task.Delay(backoffMs, ct);
+                        backoffMs = Math.Min(30_000, backoffMs * 2);
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch
+                {
+                    onConnectionStatusChanged?.Invoke(false, false);
+                    try { await Task.Delay(backoffMs, ct); } catch { return; }
+                    backoffMs = Math.Min(30_000, backoffMs * 2);
+                }
+            }
         }
 
         private async Task<ShareApiResponse<T>> SendSignedAsync<T>(HttpMethod method, string pathAndQuery, object? bodyObj, CancellationToken ct)
@@ -281,6 +383,10 @@ namespace FilmrauschDITSuite.IO.Sharing
             }
         }
 
-        public void Dispose() => _http.Dispose();
+        public void Dispose()
+        {
+            _http.Dispose();
+            _sseHttp.Dispose();
+        }
     }
 }
