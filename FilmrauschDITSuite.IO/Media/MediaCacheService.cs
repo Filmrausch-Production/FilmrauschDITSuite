@@ -81,11 +81,17 @@ namespace FilmrauschDITSuite.IO.Media
         }
 
         public string? GetOrCreateFourFrameStrip(string filePath, string? knownContentHash, double durationSeconds, MediaProbeService probe)
+            => GetOrCreateContactStrip(filePath, knownContentHash, durationSeconds, probe, 4);
+
+        public string? GetOrCreateContactStrip(string filePath, string? knownContentHash, double durationSeconds, MediaProbeService probe, int frameCount = 4)
         {
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath)) return null;
 
+            int count = Math.Clamp(frameCount, 1, 12);
             string key = ComputeCacheKey(filePath, knownContentHash);
-            string pngPath = Path.Combine(_cacheDir, key + ".png");
+            string pngPath = count == 4
+                ? Path.Combine(_cacheDir, key + ".png")
+                : Path.Combine(_cacheDir, $"{key}_n{count}.png");
 
             try
             {
@@ -96,10 +102,10 @@ namespace FilmrauschDITSuite.IO.Media
             }
             catch { }
 
-            string tmpPng = Path.Combine(_cacheDir, $"{key}_{Guid.NewGuid():N}.tmp.png");
+            string tmpPng = Path.Combine(_cacheDir, $"{key}_n{count}_{Guid.NewGuid():N}.tmp.png");
             try
             {
-                if (probe.TryExtractFourFrameStrip(filePath, durationSeconds, tmpPng) &&
+                if (probe.TryExtractContactStrip(filePath, durationSeconds, tmpPng, count) &&
                     File.Exists(tmpPng) && new FileInfo(tmpPng).Length > 0)
                 {
                     File.Move(tmpPng, pngPath, overwrite: true);

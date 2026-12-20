@@ -174,21 +174,44 @@ namespace FilmrauschDITSuite.IO.Media
         }
 
         /// <summary>
-        /// Extracts a 4-frame horizontal filmstrip PNG (sampled at 10%, 35%, 65%, 90% of clip duration)
-        /// matching ShotPut Pro's contact-sheet PDF style.
+        /// Computes normalized sampling positions in [0, 1] for an N-frame contact strip.
+        /// Preserves the classic 4-still positions (10%, 35%, 65%, 90%) when frameCount == 4.
+        /// </summary>
+        public static double[] ComputeStripFractions(int frameCount)
+        {
+            int n = Math.Clamp(frameCount, 1, 12);
+            if (n == 1) return new[] { 0.50 };
+            if (n == 4) return new[] { 0.10, 0.35, 0.65, 0.90 };
+
+            var fractions = new double[n];
+            for (int i = 0; i < n; i++)
+                fractions[i] = 0.08 + (0.84 * i) / (n - 1);
+            return fractions;
+        }
+
+        /// <summary>
+        /// Extracts a 4-frame horizontal filmstrip PNG (sampled at 10%, 35%, 65%, 90% of clip duration).
+        /// </summary>
+        public bool TryExtractFourFrameStrip(string videoPath, double durationSeconds, string outputPngPath)
+            => TryExtractContactStrip(videoPath, durationSeconds, outputPngPath, 4);
+
+        /// <summary>
+        /// Extracts an N-frame horizontal filmstrip PNG (1..12 stills) matching ShotPut Pro's contact-sheet PDF style.
         /// Explicitly converts 10-bit/12-bit ProRes (yuv422p10le / yuva444p10le / DNxHR) to 8-bit rgb24 PNG
         /// and drains stderr asynchronously so verbose QuickTime metadata never deadlocks ffmpeg.
         /// </summary>
-        public bool TryExtractFourFrameStrip(string videoPath, double durationSeconds, string outputPngPath)
+        public bool TryExtractContactStrip(string videoPath, double durationSeconds, string outputPngPath, int frameCount = 4)
         {
             if (string.IsNullOrEmpty(_ffmpegPath) || !File.Exists(videoPath))
                 return false;
+
+            int count = Math.Clamp(frameCount, 1, 12);
 
             if (OperatingSystem.IsWindows() &&
                 Path.GetExtension(videoPath).Equals(".braw", StringComparison.OrdinalIgnoreCase) &&
                 BlackmagicRawBridge.IsAvailable)
             {
-                return BlackmagicRawBridge.TryExtractFourFrameStrip(videoPath, outputPngPath, _ffmpegPath);
+                return BlackmagicRawBridge.TryExtractContactStrip(videoPath, outputPngPath, _ffmpegPath, count);
             }
 
             try
@@ -196,9 +219,9 @@ namespace FilmrauschDITSuite.IO.Media
                 Directory.CreateDirectory(Path.GetDirectoryName(outputPngPath)!);
 
                 double safeDuration = durationSeconds > 0.05 ? durationSeconds : 0.0;
-                double[] fractions = { 0.10, 0.35, 0.65, 0.90 };
+                double[] fractions = ComputeStripFractions(count);
 
-                // Single-pass ffmpeg extraction: 4 fast input seeks + scale/pad + hstack in ONE process launch!
+                // Single-pass ffmpeg extraction: N fast input seeks + scale/pad + hstack in ONE process launch!
                 var psi = new ProcessStartInfo
                 {
                     FileName = _ffmpegPath,
@@ -212,7 +235,7 @@ namespace FilmrauschDITSuite.IO.Media
                 psi.ArgumentList.Add("-v");
                 psi.ArgumentList.Add("error");
 
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < count; i++)
                 {
                     double ts = safeDuration > 0.2 ? Math.Max(0, safeDuration * fractions[i]) : 0.0;
                     if (ts > 0.01)
@@ -226,12 +249,20 @@ namespace FilmrauschDITSuite.IO.Media
 
                 const string scalePad = "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black";
                 psi.ArgumentList.Add("-filter_complex");
-                psi.ArgumentList.Add(
-                    $"[0:v:0]{scalePad}[v0];" +
-                    $"[1:v:0]{scalePad}[v1];" +
-                    $"[2:v:0]{scalePad}[v2];" +
-                    $"[3:v:0]{scalePad}[v3];" +
-                    $"[v0][v1][v2][v3]hstack=inputs=4,format=rgb24");
+                if (count == 1)
+                {
+                    psi.ArgumentList.Add($"[0:v:0]{scalePad},format=rgb24");
+                }
+                else
+                {
+                    var fc = new System.Text.StringBuilder();
+                    for (int i = 0; i < count; i++)
+                        fc.Append($"[{i}:v:0]{scalePad}[v{i}];");
+                    for (int i = 0; i < count; i++)
+                        fc.Append($"[v{i}]");
+                    fc.Append($"hstack=inputs={count},format=rgb24");
+                    psi.ArgumentList.Add(fc.ToString());
+                }
                 psi.ArgumentList.Add("-frames:v");
                 psi.ArgumentList.Add("1");
                 psi.ArgumentList.Add("-an");

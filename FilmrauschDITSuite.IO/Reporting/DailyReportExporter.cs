@@ -35,6 +35,7 @@ namespace FilmrauschDITSuite.IO.Reporting
 
         public bool IncludeFileDetails { get; set; } = true;
         public bool IncludeFourFrameStrips { get; set; } = true;
+        public int StripFrameCount { get; set; } = 4;
         public ReportDensityMode DensityMode { get; set; } = ReportDensityMode.CompactWithStrips;
         public int MaxThumbnailsPerReport { get; set; } = 120;
     }
@@ -107,7 +108,8 @@ namespace FilmrauschDITSuite.IO.Reporting
 
                         if (_mediaProbe.IsFfmpegAvailable)
                         {
-                            string? cachedPng = _mediaCache.GetOrCreateFourFrameStrip(item.OnlinePath, f.HashValue, f.DurationSeconds, _mediaProbe);
+                            int stripCount = Math.Clamp(options.StripFrameCount, 1, 12);
+                            string? cachedPng = _mediaCache.GetOrCreateContactStrip(item.OnlinePath, f.HashValue, f.DurationSeconds, _mediaProbe, stripCount);
                             if (!string.IsNullOrEmpty(cachedPng))
                             {
                                 parallelMap[item.Key] = cachedPng;
@@ -392,7 +394,11 @@ namespace FilmrauschDITSuite.IO.Reporting
                                         continue;
                                     }
 
-                                    // COMPACT CARD MODE WITH OPTIONAL 56x11mm 4-FRAME CONTACT STRIP (>=10 clips per A4 page!)
+                                    // FULL-WIDTH FILMSTRIP ON TOP + COMPACT DETAILS BENEATH
+                                    // Max height is capped to the exact height of a full-width 4-still 16:9 strip on A4:
+                                    // (595pt - 2*34pt) * 9 / (4 * 16) = 527 * 9 / 64 = 74.1pt
+                                    const float maxStripHeightPt = 74.1f;
+
                                     foreach (var f in rec.Files)
                                     {
                                         string stripKey = $"{rec.RecordId}|{f.RelativePath}";
@@ -424,19 +430,19 @@ namespace FilmrauschDITSuite.IO.Reporting
                                         if (!string.IsNullOrWhiteSpace(f.Duration)) metaParts.Add(f.Duration);
                                         string metaLine = metaParts.Count > 0 ? string.Join("  |  ", metaParts) : f.RelativePath;
 
-                                        col.Item().ShowEntire().BorderBottom(0.4f).BorderColor(borderLight).PaddingVertical(3.5f).Row(cardRow =>
+                                        col.Item().ShowEntire().BorderBottom(0.4f).BorderColor(borderLight).PaddingVertical(4).Column(cardCol =>
                                         {
-                                            cardRow.Spacing(8);
+                                            cardCol.Spacing(3);
 
-                                            // Left: Compact 56x11mm (158x32pt) 4-frame contact strip when available
+                                            // Top: Full-width N-still contact strip (capped at 4-still full-width height = 74.1pt)
                                             if (stripBytes != null)
                                             {
-                                                cardRow.ConstantItem(158).MaxHeight(33).AlignMiddle()
+                                                cardCol.Item().AlignCenter().MaxHeight(maxStripHeightPt)
                                                     .Border(0.4f).BorderColor(borderLight).Image(stripBytes).FitArea();
                                             }
 
-                                            // Right: 3 tight lines (Title+Size+State | Compact Metadata | Hash+D1/D2 status)
-                                            cardRow.RelativeItem().Column(info =>
+                                            // Beneath: 3 tight lines (Title+Size+State | Compact Metadata | Hash+D1/D2 status)
+                                            cardCol.Item().Column(info =>
                                             {
                                                 info.Spacing(1.5f);
 

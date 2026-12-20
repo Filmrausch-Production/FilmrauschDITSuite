@@ -1265,16 +1265,16 @@
 								<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
 									<Button Content="Verify ASC-MHL" Command="{Binding OpenMhlVerifierModalCommand}"
                                             ToolTip.Tip="Cryptographically verify any drive or folder against its ASC-MHL v2.0 chain"
-                                            Classes="btn"/>
+                                            Classes="btn-secondary"/>
 									<Button Content="Send PDF to cloud" Command="{Binding SendActiveDailyPdfToCloudCommand}"
                                             IsEnabled="{Binding !IsExportingReport}"
-                                            Classes="btn"/>
+                                            Classes="btn-secondary"/>
 									<Button Content="Export CSV" Click="ExportDailyCsv_Click"
                                             IsEnabled="{Binding !IsExportingReport}"
-                                            Classes="btn"/>
+                                            Classes="btn-secondary"/>
 									<Button Content="Export daily PDF report" Click="ExportDailyPdf_Click"
                                             IsEnabled="{Binding !IsExportingReport}"
-                                            Classes="btn primary"/>
+                                            Classes="btn-primary"/>
 								</StackPanel>
 
 								<!-- Active Day vs. Archive Sub-Tabs + Compact Filter Popover & PDF Density Options Row -->
@@ -1303,7 +1303,7 @@
 									</StackPanel>
 
 									<!-- Action Filters Popover (replaces always-open multicoloured checkbox row) -->
-									<Button Content="Filters ▾" Classes="btn compact" Margin="0,0,14,4" VerticalAlignment="Center"
+									<Button Content="Filters ▾" Classes="btn-secondary btn-sm" Margin="0,0,14,4" VerticalAlignment="Center"
                                             ToolTip.Tip="Filter transfer runs by performed actions">
 										<Button.Flyout>
 											<Flyout Placement="BottomEdgeAlignedLeft">
@@ -1311,8 +1311,8 @@
 													<StackPanel Spacing="6">
 														<Grid ColumnDefinitions="*, Auto, Auto" Margin="0,0,0,4">
 															<TextBlock Grid.Column="0" Text="Filter actions" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center"/>
-															<Button Grid.Column="1" Content="All" Command="{Binding SelectAllReportActionFiltersCommand}" Classes="btn ghost compact" Margin="0,0,4,0"/>
-															<Button Grid.Column="2" Content="None" Command="{Binding ClearReportActionFiltersCommand}" Classes="btn ghost compact"/>
+															<Button Grid.Column="1" Content="All" Command="{Binding SelectAllReportActionFiltersCommand}" Classes="btn-ghost btn-sm" Margin="0,0,4,0"/>
+															<Button Grid.Column="2" Content="None" Command="{Binding ClearReportActionFiltersCommand}" Classes="btn-ghost btn-sm"/>
 														</Grid>
 														<CheckBox IsChecked="{Binding ReportFilterCopied}" Foreground="{DynamicResource TxBrush}" FontSize="12">
 															<StackPanel Orientation="Horizontal" Spacing="6"><Ellipse Width="7" Height="7" Fill="{DynamicResource MintBrush}" VerticalAlignment="Center"/><TextBlock Text="Copied"/></StackPanel>
@@ -1346,14 +1346,21 @@
 
 									<CheckBox IsChecked="{Binding ReportIncludeGlobalRuns}" Content="Global syncs" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,14,4"/>
 									<CheckBox IsChecked="{Binding ReportIncludeFileDetails}" Content="Per-file ledger" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,14,4"/>
-									<CheckBox IsChecked="{Binding ReportIncludeFourFrameStrips}" IsEnabled="{Binding ReportIncludeFileDetails}" Content="Contact strips" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,14,4"/>
+									<CheckBox IsChecked="{Binding ReportIncludeFourFrameStrips}" IsEnabled="{Binding ReportIncludeFileDetails}" Content="Contact strips" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,8,4"/>
+									<StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="0,0,14,4"
+                                                IsEnabled="{Binding ReportIncludeFourFrameStrips}">
+										<TextBlock Text="Stills:" FontSize="12" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+										<NumericUpDown Value="{Binding ReportStripFrameCount}" Minimum="1" Maximum="12" Increment="1" FormatString="0"
+                                                       Width="92" FontSize="12"
+                                                       ToolTip.Tip="Number of stills per full-width PDF filmstrip (1–12; height capped to 4-still height)"/>
+									</StackPanel>
 									<CheckBox IsChecked="{Binding ReportUseCompactTablePdf}" IsEnabled="{Binding ReportIncludeFileDetails}" Content="Compact table PDF" Foreground="{DynamicResource TxBrush}" FontSize="12" Margin="0,0,14,4"
-                                              ToolTip.Tip="Switch daily PDF from compact contact-strip cards (~10 clips/page) to dense table mode (~40 clips/page)"/>
+                                              ToolTip.Tip="Switch daily PDF from contact-strip cards to dense table mode (~40 clips/page)"/>
 
 									<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,0,4">
-										<Button Content="Select all" Command="{Binding SelectAllReportRunsCommand}" Classes="btn ghost compact"/>
-										<Button Content="None" Command="{Binding SelectNoneReportRunsCommand}" Classes="btn ghost compact"/>
-										<Button Content="{Binding ReportsBulkArchiveButtonText}" Command="{Binding BulkMoveSelectedArchiveCommand}" Classes="btn compact" Margin="4,0,0,0"/>
+										<Button Content="Select all" Command="{Binding SelectAllReportRunsCommand}" Classes="btn-ghost btn-sm"/>
+										<Button Content="None" Command="{Binding SelectNoneReportRunsCommand}" Classes="btn-ghost btn-sm"/>
+										<Button Content="{Binding ReportsBulkArchiveButtonText}" Command="{Binding BulkMoveSelectedArchiveCommand}" Classes="btn-secondary btn-sm" Margin="4,0,0,0"/>
 									</StackPanel>
 								</WrapPanel>
 							</Grid>

@@ -637,6 +637,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _reportIncludeGlobalRuns = true;
         [ObservableProperty] private bool _reportIncludeFileDetails = true;
         [ObservableProperty] private bool _reportIncludeFourFrameStrips = true;
+        [ObservableProperty] private decimal? _reportStripFrameCount = 4m;
         [ObservableProperty] private bool _reportUseCompactTablePdf = false;
         [ObservableProperty] private bool _isExportingReport = false;
         [ObservableProperty] private bool _hasNoTransferHistory = true;
@@ -3532,6 +3533,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     CustomLogoPath = proj?.CustomLogoPath ?? selected[0].CustomLogoPath,
                     IncludeFileDetails = ReportIncludeFileDetails,
                     IncludeFourFrameStrips = ReportIncludeFourFrameStrips,
+                    StripFrameCount = Math.Clamp((int)Math.Round(ReportStripFrameCount ?? 4m), 1, 12),
                     DensityMode = ReportUseCompactTablePdf ? ReportDensityMode.CompactTable : ReportDensityMode.CompactWithStrips
                 };
 
@@ -5197,6 +5199,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     CustomLogoPath = proj?.CustomLogoPath ?? selected[0].CustomLogoPath,
                     IncludeFileDetails = ReportIncludeFileDetails,
                     IncludeFourFrameStrips = ReportIncludeFourFrameStrips,
+                    StripFrameCount = Math.Clamp((int)Math.Round(ReportStripFrameCount ?? 4m), 1, 12),
                     DensityMode = ReportUseCompactTablePdf ? ReportDensityMode.CompactTable : ReportDensityMode.CompactWithStrips
                 };
 

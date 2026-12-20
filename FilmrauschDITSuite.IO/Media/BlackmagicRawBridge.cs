@@ -310,8 +310,16 @@ namespace FilmrauschDITSuite.IO.Media
         /// and stitches all 4 frames in ONE single ffmpeg invocation!
         /// </summary>
         public static bool TryExtractFourFrameStrip(string brawPath, string outputPngPath, string ffmpegPath)
+            => TryExtractContactStrip(brawPath, outputPngPath, ffmpegPath, 4);
+
+        /// <summary>
+        /// Decodes N frames (1..12) from a .braw clip in parallel via Blackmagic RAW SDK
+        /// and stitches all frames into a single horizontal PNG filmstrip in ONE ffmpeg invocation.
+        /// </summary>
+        public static bool TryExtractContactStrip(string brawPath, string outputPngPath, string ffmpegPath, int frameCount = 4)
         {
             if (string.IsNullOrEmpty(ffmpegPath) || !File.Exists(brawPath)) return false;
+            int count = Math.Clamp(frameCount, 1, 12);
 
             IBlackmagicRawFactory? factory = null;
             IBlackmagicRaw? codec = null;
@@ -329,24 +337,22 @@ namespace FilmrauschDITSuite.IO.Media
                 if (codec.OpenClip(brawPath, out clip) < 0 || clip == null) return false;
 
                 clip.GetWidth(out uint clipW);
-                clip.GetFrameCount(out ulong frameCount);
-                if (frameCount == 0) return false;
+                clip.GetFrameCount(out ulong totalFrames);
+                if (totalFrames == 0) return false;
 
                 // Eighth scale on 4K/6K/8K is already >=480px wide (more than enough for 320x180 contact strip!)
                 var scale = clipW >= 3000 ? BlackmagicRawResolutionScale.Eighth : BlackmagicRawResolutionScale.Quarter;
-                callback = new PipelinedDecodeCallback(scale, maxInFlight: 4);
+                callback = new PipelinedDecodeCallback(scale, maxInFlight: Math.Clamp(count, 1, 8));
                 if (codec.SetCallback(callback) < 0) return false;
 
-                double[] fractions = { 0.10, 0.35, 0.65, 0.90 };
-                var frameIndices = new ulong[4];
+                double[] fractions = MediaProbeService.ComputeStripFractions(count);
 
-                // Submit all 4 frame read jobs simultaneously (single FlushJobs!)
-                for (int i = 0; i < 4; i++)
+                // Submit all N frame read jobs simultaneously (single FlushJobs!)
+                for (int i = 0; i < count; i++)
                 {
-                    ulong idx = frameCount > 1
-                        ? (ulong)Math.Clamp((long)Math.Round((frameCount - 1) * fractions[i]), 0, (long)(frameCount - 1))
+                    ulong idx = totalFrames > 1
+                        ? (ulong)Math.Clamp((long)Math.Round((totalFrames - 1) * fractions[i]), 0, (long)(totalFrames - 1))
                         : 0;
-                    frameIndices[i] = idx;
 
                     if (clip.CreateJobReadFrame(idx, out var readJob) < 0 || readJob == null)
                         return false;
@@ -364,8 +370,8 @@ namespace FilmrauschDITSuite.IO.Media
 
                 codec.FlushJobs();
 
-                var frames = new PipelinedFrame?[4];
-                for (int i = 0; i < 4; i++)
+                var frames = new PipelinedFrame?[count];
+                for (int i = 0; i < count; i++)
                 {
                     if (!callback.CompletedFrames.TryRemove((ulong)i, out var f) || f.Buffer == null || f.Width == 0 || f.Height == 0)
                         return false;
@@ -378,7 +384,7 @@ namespace FilmrauschDITSuite.IO.Media
                     uint fh = frames[0]!.Height;
                     Directory.CreateDirectory(Path.GetDirectoryName(outputPngPath)!);
 
-                    // Single ffmpeg invocation: feed 4 raw RGBA frames -> scale/pad each to 320x180 -> tile=4x1!
+                    // Single ffmpeg invocation: feed N raw RGBA frames -> scale/pad each to 320x180 -> tile=Nx1!
                     var psi = new ProcessStartInfo
                     {
                         FileName = ffmpegPath,
@@ -400,7 +406,7 @@ namespace FilmrauschDITSuite.IO.Media
                     psi.ArgumentList.Add("-i");
                     psi.ArgumentList.Add("-");
                     psi.ArgumentList.Add("-vf");
-                    psi.ArgumentList.Add("scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,tile=4x1,format=rgb24");
+                    psi.ArgumentList.Add($"scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,tile={count}x1,format=rgb24");
                     psi.ArgumentList.Add("-frames:v");
                     psi.ArgumentList.Add("1");
                     psi.ArgumentList.Add(outputPngPath);
@@ -412,7 +418,7 @@ namespace FilmrauschDITSuite.IO.Media
 
                     try
                     {
-                        for (int i = 0; i < 4; i++)
+                        for (int i = 0; i < count; i++)
                         {
                             proc.StandardInput.BaseStream.Write(frames[i]!.Buffer, 0, frames[i]!.Length);
                         }
