@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
+using FilmrauschDITSuite.Core.Engine;
 
 namespace FilmrauschDITSuite.Core.Models
 {
@@ -24,6 +25,17 @@ namespace FilmrauschDITSuite.Core.Models
         private string _livePhaseBadgeColor = "#93C5FD";
         private string _liveDetailLine = "Waiting to start...";
         private string _startedTimeLabel = DateTime.Now.ToString("HH:mm");
+        private long _liveBytesDone;
+        private long _liveTotalBytes;
+        private double _liveSpeedMBps;
+        private int _liveFilesDone;
+        private int _liveTotalFiles;
+        private bool _liveIsScanning;
+        private bool _liveIsPaused;
+        private string _liveCurrentFileName = string.Empty;
+        private string _liveEtaLabel = "calculating";
+        private string _liveEtaClockTooltip = string.Empty;
+        private readonly MonotonicEtaTracker _etaTracker = new();
 
         public event PropertyChangedEventHandler? PropertyChanged;
         private void OnPropertyChanged([CallerMemberName] string? name = null)
@@ -105,6 +117,106 @@ namespace FilmrauschDITSuite.Core.Models
             get => _startedTimeLabel;
             set { if (_startedTimeLabel != value) { _startedTimeLabel = value; OnPropertyChanged(); } }
         }
+
+        [JsonIgnore] public long LiveBytesDone => _liveBytesDone;
+        [JsonIgnore] public long LiveTotalBytes => _liveTotalBytes;
+        [JsonIgnore] public double LiveSpeedMBps => _liveSpeedMBps;
+        [JsonIgnore] public bool LiveIsScanning => _liveIsScanning;
+        [JsonIgnore] public bool LiveIsPaused => _liveIsPaused;
+        [JsonIgnore] public string LiveCurrentFileName => _liveCurrentFileName;
+        [JsonIgnore] public string LiveEtaLabel => _liveEtaLabel;
+        [JsonIgnore] public string LiveEtaClockTooltip => _liveEtaClockTooltip;
+        [JsonIgnore] public string LivePercentLabel => _liveIsScanning ? "Scanning" : $"{Math.Round(_liveProgressPercent):0}%";
+
+        [JsonIgnore]
+        public string LiveBytesSummary => _liveIsScanning || _liveTotalBytes <= 0
+            ? "Scanning files..."
+            : $"{CombinedProgressCalculator.FormatBytes(_liveBytesDone)} of {CombinedProgressCalculator.FormatBytes(_liveTotalBytes)}";
+
+        [JsonIgnore]
+        public string LiveFactsLine
+        {
+            get
+            {
+                var parts = new System.Collections.Generic.List<string>(3);
+                if (!_liveIsPaused && !_liveIsScanning && _liveSpeedMBps > 0.05)
+                    parts.Add($"{_liveSpeedMBps:0.0} MB/s");
+                if (!string.IsNullOrWhiteSpace(_liveEtaLabel))
+                    parts.Add(_liveEtaLabel);
+                if (_liveTotalFiles > 0)
+                    parts.Add($"{_liveFilesDone}/{_liveTotalFiles} files");
+                return string.Join("  ·  ", parts);
+            }
+        }
+
+        [JsonIgnore]
+        public string PrimaryDestinationFolder =>
+            OffloadRequest?.DestinationRoots.Count > 0 ? OffloadRequest.DestinationRoots[0]
+            : MultiPeerProfile?.PeerFolders.Count > 0 ? MultiPeerProfile.PeerFolders[0]
+            : SideB;
+
+        public void UpdateTelemetry(
+            long bytesDone,
+            long totalBytes,
+            double speedMBps,
+            int filesDone,
+            int totalFiles,
+            string currentFileName,
+            bool isPaused,
+            bool isScanning)
+        {
+            _liveBytesDone = Math.Max(0, bytesDone);
+            _liveTotalBytes = Math.Max(0, totalBytes);
+            _liveSpeedMBps = isPaused || isScanning ? 0 : Math.Max(0, speedMBps);
+            _liveFilesDone = Math.Max(0, filesDone);
+            _liveTotalFiles = Math.Max(0, totalFiles);
+            _liveIsScanning = isScanning || _liveTotalBytes <= 0;
+            _liveIsPaused = isPaused;
+            _liveCurrentFileName = currentFileName ?? string.Empty;
+
+            // Percentage MUST agree with displayed bytes (no 0% while moving or 29% next to 58% of bytes)
+            double computedPct = _liveTotalBytes > 0
+                ? Math.Clamp((double)_liveBytesDone / _liveTotalBytes * 100.0, 0.0, 100.0)
+                : 0.0;
+            if (!_liveIsScanning && _liveBytesDone > 0 && computedPct < 1.0)
+                computedPct = 1.0;
+
+            LiveProgressPercent = computedPct;
+
+            long remBytes = Math.Max(0L, _liveTotalBytes - _liveBytesDone);
+            var (_, etaLbl, clockTip) = _etaTracker.Update(
+                remBytes,
+                _liveSpeedMBps * 1048576.0,
+                _liveIsPaused,
+                _liveIsScanning,
+                DateTimeOffset.UtcNow);
+            _liveEtaLabel = etaLbl;
+            _liveEtaClockTooltip = clockTip;
+
+            OnPropertyChanged(nameof(LiveBytesDone));
+            OnPropertyChanged(nameof(LiveTotalBytes));
+            OnPropertyChanged(nameof(LiveSpeedMBps));
+            OnPropertyChanged(nameof(LiveIsScanning));
+            OnPropertyChanged(nameof(LiveIsPaused));
+            OnPropertyChanged(nameof(LiveCurrentFileName));
+            OnPropertyChanged(nameof(LiveEtaLabel));
+            OnPropertyChanged(nameof(LiveEtaClockTooltip));
+            OnPropertyChanged(nameof(LivePercentLabel));
+            OnPropertyChanged(nameof(LiveBytesSummary));
+            OnPropertyChanged(nameof(LiveFactsLine));
+        }
+
+        public JobTelemetrySnapshot ToTelemetrySnapshot() => new(
+            Id,
+            Name,
+            LivePhaseBadge,
+            _liveBytesDone,
+            _liveTotalBytes,
+            _liveSpeedMBps,
+            _liveIsPaused,
+            _liveIsScanning,
+            _liveFilesDone,
+            _liveTotalFiles);
 
         [JsonIgnore]
         public string OriginTypeBadge => OffloadRequest != null ? "OFFLOAD" : "SYNC";

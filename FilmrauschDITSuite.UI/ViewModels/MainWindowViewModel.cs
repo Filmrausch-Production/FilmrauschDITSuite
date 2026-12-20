@@ -2543,14 +2543,25 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         ? "Copied, not verified"
                         : $"{p.CurrentAction.TrimEnd(':')} {p.Percentage:F0}%";
                     job.LivePhaseBadgeColor = isVerifyNotDone ? "#F59E0B" : "#10B981";
-                    string dataPart = !string.IsNullOrWhiteSpace(p.FormattedData) ? p.FormattedData : string.Empty;
-                    string etaPart = p.EstimatedRemaining.HasValue ? EtaEstimator.FormatEta(p.EstimatedRemaining) : string.Empty;
-                    var detailParts = new System.Collections.Generic.List<string>(4);
-                    if (!string.IsNullOrEmpty(dataPart)) detailParts.Add(dataPart);
-                    if (p.SpeedMegabytesPerSecond > 0) detailParts.Add(speedOnly);
-                    if (!string.IsNullOrEmpty(etaPart)) detailParts.Add(etaPart);
-                    if (!string.IsNullOrWhiteSpace(p.CurrentFileName)) detailParts.Add(p.CurrentFileName);
-                    job.LiveDetailLine = string.Join("  •  ", detailParts);
+                    bool isScanningPhase = p.TotalBytes <= 0 ||
+                        (!string.IsNullOrWhiteSpace(p.CurrentAction) && p.CurrentAction.Contains("Scan", StringComparison.OrdinalIgnoreCase));
+                    job.UpdateTelemetry(
+                        p.BytesCompleted,
+                        p.TotalBytes,
+                        p.SpeedMegabytesPerSecond,
+                        p.FilesCompleted,
+                        p.TotalFiles,
+                        p.CurrentFileName,
+                        IsTransferPaused && job == CurrentJob,
+                        isScanningPhase);
+
+                    job.LivePhaseBadge = isScanningPhase
+                        ? "Scanning"
+                        : (!string.IsNullOrWhiteSpace(p.CurrentAction) && p.CurrentAction.Contains("Verif", StringComparison.OrdinalIgnoreCase)
+                            ? "Verifying"
+                            : "Copying");
+                    job.LiveDetailLine = job.LiveFactsLine;
+                    RefreshCombinedDockTelemetry();
 
                     if (!IsTransferPaused && ReferenceEquals(CurrentJob, job))
                     {

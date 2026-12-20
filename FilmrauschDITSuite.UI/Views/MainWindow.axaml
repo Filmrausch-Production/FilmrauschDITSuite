@@ -1817,10 +1817,10 @@
 					</Grid>
 					</Panel>
 
-				<!-- ROW 3: 44px BOTTOM JOBS DOCK + EXPANDABLE BOTTOM JOBS DRAWER (Boards 21 & 22) -->
+				<!-- ROW 3: UNIFIED JOBS DOCK + OVERLAY DRAWER (Section 7 & 8 — One Component, Zero Duplicate Counters, Byte-Weighted Combined Bar) -->
 				<StackPanel Grid.Row="3">
-					<!-- Expandable Bottom Jobs Drawer (opens on dock click or when an offload starts) -->
-					<Border IsVisible="{Binding IsJobsPanelOpen}" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,1,0,0" Padding="20,12" MaxHeight="260">
+					<!-- Expandable Jobs Drawer (overlay up to 50% height, opens upward from the single dock) -->
+					<Border IsVisible="{Binding IsJobsPanelOpen}" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource Ln2Brush}" BorderThickness="0,1,0,0" Padding="20,14" MaxHeight="360">
 						<Grid RowDefinitions="Auto, *">
 							<Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto" Margin="0,0,0,10">
 								<Border Grid.Column="0" Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="3">
@@ -1833,52 +1833,55 @@
                                                 Classes="btn-ghost btn-sm" Foreground="{DynamicResource MintBrush}"/>
 									</StackPanel>
 								</Border>
-								<Button Grid.Column="2" Content="Collapse ▾" Command="{Binding ToggleJobsPanelCommand}" Classes="btn-ghost btn-sm"/>
+								<Button Grid.Column="2" Content="Close ▾" Command="{Binding ToggleJobsPanelCommand}" Classes="btn-ghost btn-sm"/>
 							</Grid>
 
 							<ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
 								<Panel>
-									<!-- Running Jobs -->
+									<!-- Running Jobs: Full-width 8px bar, bytes + %, readable ETA, wrapped never-truncated filename, labeled buttons -->
 									<ItemsControl IsVisible="{Binding IsJobsRunningTab}" ItemsSource="{Binding RunningJobsList}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:SyncJob">
-												<Border Classes="card-raised" Padding="12,9" Margin="0,0,0,8">
-													<Grid ColumnDefinitions="1.2*, 16, *, 16, Auto">
-														<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-															<StackPanel Orientation="Horizontal" Spacing="8">
-																<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis"/>
-																<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="999" Padding="7,1">
-																	<TextBlock Text="{Binding LivePhaseBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding LivePhaseBadgeColor}"/>
-																</Border>
-															</StackPanel>
-															<TextBlock Text="{Binding ConfigCompactSummary}" FontSize="10.5" Foreground="{DynamicResource GtxBrush}" TextTrimming="CharacterEllipsis"/>
-															<TextBlock Text="{Binding LiveDetailLine}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis"/>
-														</StackPanel>
+												<Border Classes="card-raised" Padding="14,12" Margin="0,0,0,10">
+													<StackPanel Spacing="7">
+														<Grid ColumnDefinitions="Auto, *, Auto">
+															<Border Grid.Column="0" Classes="chip-gold" Margin="0,0,8,0" VerticalAlignment="Center">
+																<TextBlock Text="{Binding OriginTypeBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GtxBrush}"/>
+															</Border>
+															<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+															<Border Grid.Column="2" Background="{DynamicResource Bg1Brush}" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="999" Padding="8,2" VerticalAlignment="Center">
+																<TextBlock Text="{Binding LivePhaseBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding LivePhaseBadgeColor}"/>
+															</Border>
+														</Grid>
 
-														<ProgressBar Grid.Column="2" Value="{Binding LiveProgressPercent}" Minimum="0" Maximum="100" Height="6" Foreground="{StaticResource GoldBrush}" Background="{DynamicResource Bg1Brush}" CornerRadius="3" VerticalAlignment="Center"/>
+														<ProgressBar Value="{Binding LiveProgressPercent}" IsIndeterminate="{Binding LiveIsScanning}" Minimum="0" Maximum="100"
+                                                                     Height="8" Foreground="{StaticResource GoldBrush}" Background="{DynamicResource Bg1Brush}" CornerRadius="4"/>
 
-														<StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-															<Button Content="Config" Classes="btn-secondary btn-sm" Padding="8,3" ToolTip.Tip="Inspect exact frozen configuration of this active transfer">
-																<Button.Flyout>
-																	<Flyout Placement="TopEdgeAlignedRight">
-																		<Border MaxWidth="540" MaxHeight="360" Padding="4">
-																			<ScrollViewer>
-																				<StackPanel Spacing="6">
-																					<TextBlock Text="ACTIVE TRANSFER CONFIG (FROZEN SNAPSHOT)" Classes="section-label"/>
-																					<TextBox Text="{Binding ConfigInspectorText}" IsReadOnly="True" Classes="field-mono" FontSize="11" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Padding="0"/>
-																				</StackPanel>
-																			</ScrollViewer>
-																		</Border>
-																	</Flyout>
-																</Button.Flyout>
-															</Button>
-															<TextBlock Text="{Binding StartedTimeLabel}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
-															<Button Content="✕" ToolTip.Tip="Cancel this job"
+														<Grid ColumnDefinitions="Auto, *, Auto">
+															<TextBlock Grid.Column="0" Text="{Binding LivePercentLabel}" Classes="mono" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TxBrush}"/>
+															<TextBlock Grid.Column="1" Text="{Binding LiveBytesSummary}" Classes="mono" FontSize="12" Foreground="{DynamicResource Tx2Brush}" Margin="10,0"/>
+															<TextBlock Grid.Column="2" Text="{Binding LiveFactsLine}" FontSize="12" Foreground="{DynamicResource Tx2Brush}" ToolTip.Tip="{Binding LiveEtaClockTooltip}"/>
+														</Grid>
+
+														<!-- Current file on its own line — WRAPPED, NEVER TRUNCATED -->
+														<TextBlock IsVisible="{Binding LiveCurrentFileName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                   Text="{Binding LiveCurrentFileName}" Classes="mono" FontSize="12" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
+
+														<!-- Labeled Actions -->
+														<StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,2,0,0">
+															<Button Content="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).PauseButtonText}"
+                                                                    Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).TogglePauseActiveJobCommand}"
+                                                                    Classes="btn-secondary btn-sm"/>
+															<Button Content="Details"
+                                                                    Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenTransferConfigModalCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Classes="btn-secondary btn-sm"/>
+															<Button Content="Cancel"
                                                                     Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelSpecificJobCommand}"
                                                                     CommandParameter="{Binding}"
-                                                                    Classes="btn-danger btn-sm" Padding="8,3"/>
+                                                                    Classes="btn-danger btn-sm"/>
 														</StackPanel>
-													</Grid>
+													</StackPanel>
 												</Border>
 											</DataTemplate>
 										</ItemsControl.ItemTemplate>
@@ -1888,33 +1891,20 @@
 									<ItemsControl IsVisible="{Binding IsJobsQueuedTab}" ItemsSource="{Binding PipelineQueue}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:SyncJob">
-												<Border Classes="card-raised" Padding="12,8" Margin="0,0,0,6">
+												<Border Classes="card-raised" Padding="12,9" Margin="0,0,0,8">
 													<Grid ColumnDefinitions="Auto, *, Auto">
 														<Border Grid.Column="0" Classes="chip-blue" Margin="0,0,10,0" VerticalAlignment="Center">
 															<TextBlock Text="{Binding OriginTypeBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}"/>
 														</Border>
-														<StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-															<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis"/>
-															<TextBlock Text="{Binding ConfigCompactSummary}" FontSize="10.5" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis"/>
+														<StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+															<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
+															<TextBlock Text="{Binding ConfigCompactSummary}" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 														</StackPanel>
 														<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-															<Button Content="Config" Classes="btn-secondary btn-sm" Padding="8,3" ToolTip.Tip="Inspect frozen configuration">
-																<Button.Flyout>
-																	<Flyout Placement="TopEdgeAlignedRight">
-																		<Border MaxWidth="540" MaxHeight="360" Padding="4">
-																			<ScrollViewer>
-																				<StackPanel Spacing="6">
-																					<TextBlock Text="QUEUED TRANSFER CONFIG (FROZEN SNAPSHOT)" Classes="section-label"/>
-																					<TextBox Text="{Binding ConfigInspectorText}" IsReadOnly="True" Classes="field-mono" FontSize="11" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Padding="0"/>
-																				</StackPanel>
-																			</ScrollViewer>
-																		</Border>
-																	</Flyout>
-																</Button.Flyout>
-															</Button>
-															<Button Content="↑" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobUpCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
-															<Button Content="↓" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobDownCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
-															<Button Content="✕" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelSpecificJobCommand}" CommandParameter="{Binding}" Classes="btn-danger btn-sm"/>
+															<Button Content="Details" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenTransferConfigModalCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
+															<Button Content="↑" ToolTip.Tip="Move up in queue" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobUpCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
+															<Button Content="↓" ToolTip.Tip="Move down in queue" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).MoveJobDownCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
+															<Button Content="Remove" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).CancelSpecificJobCommand}" CommandParameter="{Binding}" Classes="btn-danger btn-sm"/>
 														</StackPanel>
 													</Grid>
 												</Border>
@@ -1926,30 +1916,23 @@
 									<ItemsControl IsVisible="{Binding IsJobsDoneTab}" ItemsSource="{Binding DoneJobsList}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:SyncJob">
-												<Border Classes="card-raised" Padding="12,8" Margin="0,0,0,6">
-													<Grid ColumnDefinitions="*, Auto, Auto, Auto">
-														<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-															<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis"/>
-															<TextBlock Text="{Binding LiveDetailLine}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis"/>
+												<Border Classes="card-raised" Padding="12,9" Margin="0,0,0,8">
+													<Grid ColumnDefinitions="*, Auto, Auto">
+														<StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
+															<StackPanel Orientation="Horizontal" Spacing="8">
+																<TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
+																<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="999" Padding="7,1">
+																	<TextBlock Text="{Binding LivePhaseBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding LivePhaseBadgeColor}"/>
+																</Border>
+															</StackPanel>
+															<TextBlock Text="{Binding LiveDetailLine}" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
 														</StackPanel>
-														<Border Grid.Column="1" Background="{DynamicResource Bg1Brush}" BorderBrush="{Binding LivePhaseBadgeColor}" BorderThickness="1" CornerRadius="999" Padding="8,2" Margin="10,0" VerticalAlignment="Center">
-															<TextBlock Text="{Binding LivePhaseBadge}" FontSize="10" FontWeight="Bold" Foreground="{Binding LivePhaseBadgeColor}"/>
-														</Border>
-														<Button Grid.Column="2" Content="Config" Classes="btn-ghost btn-sm" Margin="0,0,8,0" VerticalAlignment="Center">
-															<Button.Flyout>
-																<Flyout Placement="TopEdgeAlignedRight">
-																	<Border MaxWidth="540" MaxHeight="360" Padding="4">
-																		<ScrollViewer>
-																			<StackPanel Spacing="6">
-																				<TextBlock Text="COMPLETED TRANSFER CONFIG" Classes="section-label"/>
-																				<TextBox Text="{Binding ConfigInspectorText}" IsReadOnly="True" Classes="field-mono" FontSize="11" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Padding="0"/>
-																			</StackPanel>
-																		</ScrollViewer>
-																	</Border>
-																</Flyout>
-															</Button.Flyout>
-														</Button>
-														<TextBlock Grid.Column="3" Text="{Binding StartedTimeLabel}" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
+														<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,10,0">
+															<Button Content="Details" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenTransferConfigModalCommand}" CommandParameter="{Binding}" Classes="btn-secondary btn-sm"/>
+															<Button Content="Open report" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenReportsFromJobsPanelCommand}" Classes="btn-ghost btn-sm"/>
+															<Button Content="Open folder" Command="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenFolderInExplorerCommand}" CommandParameter="{Binding PrimaryDestinationFolder}" Classes="btn-ghost btn-sm"/>
+														</StackPanel>
+														<TextBlock Grid.Column="2" Text="{Binding StartedTimeLabel}" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center"/>
 													</Grid>
 												</Border>
 											</DataTemplate>
@@ -1960,54 +1943,56 @@
 						</Grid>
 					</Border>
 
-					<!-- 44px Always-Visible Bottom Jobs Dock (Boards 21 & 22) -->
+					<!-- 44px SINGLE BOTTOM JOBS DOCK (No duplicate counters when drawer open, byte-weighted combined 8px bar, zero overlap!) -->
 					<Border Height="44" Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="0,1,0,0" Padding="20,0">
 						<Grid ColumnDefinitions="Auto, *, Auto">
-							<!-- Left: Jobs label + Running / Queued / Done counters -->
-							<Button Grid.Column="0" Command="{Binding ToggleJobsPanelCommand}" Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand">
-								<StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-									<TextBlock Text="Jobs" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center"/>
-									<Border Classes="chip-gold" Padding="8,2">
-										<TextBlock Text="{Binding RunningJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}"/>
-									</Border>
-									<Border Classes="chip-blue" Padding="8,2">
-										<TextBlock Text="{Binding QueuedJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BlueBrush}"/>
-									</Border>
-									<Border Classes="chip-mint" Padding="8,2">
-										<TextBlock Text="{Binding DoneJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}"/>
-									</Border>
+							<!-- Left: Jobs label + state chips (hidden when drawer open so counters NEVER appear twice!) -->
+							<Button Grid.Column="0" Command="{Binding ToggleJobsPanelCommand}" Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" ToolTip.Tip="Open or close Jobs drawer">
+								<StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+									<TextBlock Text="Jobs" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center"/>
+									<StackPanel IsVisible="{Binding !IsJobsPanelOpen}" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+										<Border Classes="chip-gold" Padding="8,2">
+											<TextBlock Text="{Binding RunningJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}"/>
+										</Border>
+										<Border Classes="chip-blue" Padding="8,2">
+											<TextBlock Text="{Binding QueuedJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BlueBrush}"/>
+										</Border>
+										<Border Classes="chip-mint" Padding="8,2">
+											<TextBlock Text="{Binding DoneJobsTabLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}"/>
+										</Border>
+									</StackPanel>
 								</StackPanel>
 							</Button>
 
-							<!-- Center: Inline Live Active Transfer Progress (when running) OR subtle status text -->
+							<!-- Center: ONE Byte-Weighted Combined Progress Bar across all running jobs (idle = subtle status text only) -->
 							<Panel Grid.Column="1" Margin="18,0" VerticalAlignment="Center">
-								<Grid IsVisible="{Binding HasActiveTransfer}" ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto">
-									<TextBlock Grid.Column="0" Text="{Binding CurrentActiveFile}" FontSize="11.5" Foreground="{DynamicResource TxBrush}" TextTrimming="CharacterEllipsis" MaxWidth="170" VerticalAlignment="Center" Margin="0,0,10,0"/>
-									<ProgressBar Grid.Column="1" Value="{Binding CurrentJobProgress}" Minimum="0" Maximum="100" Height="6" Foreground="{DynamicResource MintBrush}" Background="{DynamicResource Bg2Brush}" CornerRadius="3" VerticalAlignment="Center" Margin="0,0,10,0"/>
-									<TextBlock Grid.Column="2" Text="{Binding CurrentJobData}" FontSize="11.5" Classes="mono" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-									<TextBlock Grid.Column="3" Text="{Binding CurrentJobSpeed}" FontSize="11.5" Classes="mono" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-									<TextBlock Grid.Column="4" Text="{Binding CurrentJobEta}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-									<StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-										<Button Content="{Binding PauseButtonText}" Command="{Binding TogglePauseActiveJobCommand}" Classes="btn-secondary btn-sm" Padding="8,3"/>
-										<Button Content="✕" Command="{Binding CancelActiveJobCommand}" Classes="btn-danger btn-sm" Padding="8,3"/>
-									</StackPanel>
+								<Grid IsVisible="{Binding HasActiveTransfer}" ColumnDefinitions="*, Auto, Auto, Auto, Auto, Auto">
+									<ProgressBar Grid.Column="0" Value="{Binding DockCombinedPercent}" IsIndeterminate="{Binding DockIsScanningIndeterminate}" Minimum="0" Maximum="100"
+                                                 Height="8" Foreground="{StaticResource GoldBrush}" Background="{DynamicResource Bg2Brush}" CornerRadius="4" VerticalAlignment="Center" Margin="0,0,12,0"/>
+									<TextBlock Grid.Column="1" Text="{Binding DockCombinedPercentLabel}" Classes="mono" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TxBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+									<TextBlock Grid.Column="2" Text="{Binding DockCombinedBytesLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+									<TextBlock Grid.Column="3" Text="{Binding DockCombinedSpeedLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+									<TextBlock Grid.Column="4" Text="{Binding DockCombinedEtaLabel}" ToolTip.Tip="{Binding DockCombinedEtaTooltip}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource GtxBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+									<Border Grid.Column="5" IsVisible="{Binding HasDockCombinedStatusHint}" Classes="chip" VerticalAlignment="Center">
+										<TextBlock Text="{Binding DockCombinedStatusHint}" FontSize="10.5" Foreground="{DynamicResource Tx2Brush}"/>
+									</Border>
 								</Grid>
 
 								<Grid IsVisible="{Binding !HasActiveTransfer}" ColumnDefinitions="*, Auto">
 									<TextBlock Grid.Column="0" IsVisible="{Binding HasGlobalStatusMessage}" Text="{Binding GlobalStatusMessage}"
-                                               FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                ToolTip.Tip="{Binding GlobalStatusMessage}"/>
-									<Button Grid.Column="1" IsVisible="{Binding HasGlobalStatusMessage}" Content="✕" Command="{Binding DismissGlobalStatusCommand}"
-                                            Classes="btn-ghost btn-sm" Padding="6,2" FontSize="10"/>
+									<Button Grid.Column="1" IsVisible="{Binding HasGlobalStatusMessage}" Content="✕" ToolTip.Tip="Dismiss status message"
+                                            Command="{Binding DismissGlobalStatusCommand}" Classes="btn-ghost btn-sm" Padding="6,2" FontSize="11"/>
 								</Grid>
 							</Panel>
 
-							<!-- Right: Open history -> & Expand/Collapse Chevron -->
+							<!-- Right: Open history & Open/Close drawer toggle -->
 							<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
 								<Button Content="Open history →" Command="{Binding OpenReportsFromJobsPanelCommand}" Classes="btn-ghost btn-sm"/>
 								<Button Content="{Binding JobsDrawerToggleGlyph}" Command="{Binding ToggleJobsPanelCommand}"
-                                        ToolTip.Tip="Expand / collapse Jobs drawer"
-                                        Classes="btn-secondary btn-sm" Width="28" Height="26" Padding="0"/>
+                                        ToolTip.Tip="Expand or collapse Jobs drawer"
+                                        Classes="btn-secondary btn-sm"/>
 							</StackPanel>
 						</Grid>
 					</Border>
