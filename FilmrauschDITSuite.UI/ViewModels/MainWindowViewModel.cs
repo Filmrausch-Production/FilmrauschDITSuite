@@ -2543,9 +2543,14 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         ? "Copied, not verified"
                         : $"{p.CurrentAction.TrimEnd(':')} {p.Percentage:F0}%";
                     job.LivePhaseBadgeColor = isVerifyNotDone ? "#F59E0B" : "#10B981";
-                    job.LiveDetailLine = p.SpeedMegabytesPerSecond > 0
-                        ? $"{speedOnly} • {p.CurrentFileName}"
-                        : p.CurrentFileName;
+                    string dataPart = !string.IsNullOrWhiteSpace(p.FormattedData) ? p.FormattedData : string.Empty;
+                    string etaPart = p.EstimatedRemaining.HasValue ? EtaEstimator.FormatEta(p.EstimatedRemaining) : string.Empty;
+                    var detailParts = new System.Collections.Generic.List<string>(4);
+                    if (!string.IsNullOrEmpty(dataPart)) detailParts.Add(dataPart);
+                    if (p.SpeedMegabytesPerSecond > 0) detailParts.Add(speedOnly);
+                    if (!string.IsNullOrEmpty(etaPart)) detailParts.Add(etaPart);
+                    if (!string.IsNullOrWhiteSpace(p.CurrentFileName)) detailParts.Add(p.CurrentFileName);
+                    job.LiveDetailLine = string.Join("  •  ", detailParts);
 
                     if (!IsTransferPaused && ReferenceEquals(CurrentJob, job))
                     {
