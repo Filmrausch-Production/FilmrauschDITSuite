@@ -2953,15 +2953,47 @@ namespace FilmrauschDITSuite.UI.ViewModels
         }
 
         [RelayCommand]
-        private void CancelSpecificJob(SyncJob? job)
+        private async Task CancelSpecificJobAsync(SyncJob? job)
         {
             if (job == null) return;
             if (_activeJobCtsById.TryGetValue(job.Id, out var cts))
             {
+                bool verifyEnabled = !string.IsNullOrWhiteSpace(job.VerificationMode) &&
+                                     !job.VerificationMode.Contains("None", StringComparison.OrdinalIgnoreCase);
+                var timing = job.OffloadRequest?.VerificationTiming ?? OffloadVerificationTiming.AfterEachClip;
+
+                var plan = CancelFlowOptionsBuilder.Build(
+                    job.Name,
+                    job.OriginTypeBadge == "OFFLOAD" ? "Offload" : "Sync",
+                    job.LivePhaseBadge,
+                    timing,
+                    verifyEnabled,
+                    0,
+                    0,
+                    job.LiveBytesDone,
+                    job.LiveTotalBytes,
+                    0);
+
+                var choice = await Views.CancelTransferDialog.ShowAsync(plan);
+                if (choice == CancelChoiceKind.Continue) return;
+
                 try { cts.Cancel(); } catch { }
+                ShowGlobalStatus(choice switch
+                {
+                    CancelChoiceKind.StopCopyingThenVerify => $"Stopped copying '{job.Name}' — partial files kept as unverified until verified from Reports.",
+                    CancelChoiceKind.FinishCurrentFileThenStop => $"Stopping '{job.Name}' cleanly.",
+                    CancelChoiceKind.StopVerifyingKeepUnverified => $"Stopped verifying '{job.Name}' — copied files remain listed as unverified.",
+                    _ => $"Cancelled '{job.Name}'."
+                });
             }
             else
             {
+                bool ok = await Views.ConfirmActionDialog.ShowAsync(
+                    $"Remove queued job \"{job.Name}\"?",
+                    $"Remove \"{job.Name}\" from the transfer queue?",
+                    "Remove Job");
+                if (!ok) return;
+
                 _pipelineManager.Cancel(job.Id);
                 RefreshPipelineUI();
                 RefreshV12JobsPanel();

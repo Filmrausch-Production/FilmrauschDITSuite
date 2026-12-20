@@ -14,6 +14,12 @@ using QuestPDF.Infrastructure;
 
 namespace FilmrauschDITSuite.IO.Reporting
 {
+    public enum ReportDensityMode
+    {
+        CompactWithStrips,
+        CompactTable
+    }
+
     public sealed class DailyReportOptions
     {
         public string ReportTitle { get; set; } = "DAILY DIT TRANSFER REPORT";
@@ -29,7 +35,8 @@ namespace FilmrauschDITSuite.IO.Reporting
 
         public bool IncludeFileDetails { get; set; } = true;
         public bool IncludeFourFrameStrips { get; set; } = true;
-        public int MaxThumbnailsPerReport { get; set; } = 60;
+        public ReportDensityMode DensityMode { get; set; } = ReportDensityMode.CompactWithStrips;
+        public int MaxThumbnailsPerReport { get; set; } = 120;
     }
 
     public sealed class DailyReportExporter
@@ -114,42 +121,59 @@ namespace FilmrauschDITSuite.IO.Reporting
                     }
                 }
 
-                long totalBytes = records.Sum(r => r.TotalBytesTransferred);
-                int totalCopied = records.Sum(r => r.FilesCopied + r.FilesUpdated);
+                long totalBytes = records.Sum(r => r.EffectiveTotalBytesTransferred);
+                int totalVerified = records.Sum(r => r.VerifiedFilesCount);
+                int totalUnverified = records.Sum(r => r.UnverifiedFilesCount);
                 int totalMoved = records.Sum(r => r.FilesMoved);
                 int totalDeleted = records.Sum(r => r.FilesDeleted);
                 int totalSkipped = records.Sum(r => r.FilesSkippedLocked + r.FilesFailed);
                 double avgSpeed = records.Where(r => r.AverageSpeedMBps > 0.05).Select(r => r.AverageSpeedMBps).DefaultIfEmpty(0).Average();
 
+                // Build compact Destination Legend (D1 = root1, D2 = root2...) printed once in the running header!
+                var destLegend = BuildDestinationLegend(records);
+                string legendLine = destLegend.Count > 0
+                    ? string.Join("   |   ", destLegend.Select(kv => $"{kv.Code} = {kv.Root}"))
+                    : string.Empty;
+
                 string? resolvedLogoPath = ResolveBrandLogoPath(options.CustomLogoPath);
                 bool hasLogo = !string.IsNullOrEmpty(resolvedLogoPath);
 
-                // Filmrausch Light Editorial Palette (print-friendly, crisp cinema elegance)
-                const string inkPrimary = "#0B1118";     // Deep Filmrausch navy-charcoal
-                const string inkSecondary = "#334155";   // Slate body
-                const string inkMuted = "#64748B";       // Muted caption
-                const string goldAccent = "#B8934A";     // Print-legible brushed Filmrausch gold
-                const string goldHairline = "#DFCA9B";   // Signature Filmrausch gold rule
-                const string ivorySurface = "#FAF8F3";   // Warm alabaster card fill
-                const string borderLight = "#E5E0D5";    // Subtle warm border
-                const string verifiedGreen = "#0F766E";  // Refined cinema emerald
+                // Filmrausch Light Editorial Palette (always light for print)
+                const string inkPrimary = "#0F1A2B";
+                const string inkSecondary = "#334155";
+                const string inkMuted = "#566174";
+                const string goldAccent = "#7A5A10";
+                const string goldHairline = "#E3C98F";
+                const string ivorySurface = "#F8F6F1";
+                const string borderLight = "#E4DFD3";
+                const string verifiedGreen = "#0A7A53";
+                const string warnAmber = "#935300";
+                const string dangerRed = "#B3261E";
+
+                static string StateColor(string state) => state switch
+                {
+                    "Verified" => verifiedGreen,
+                    "Copied (unverified)" or "Skipped" => warnAmber,
+                    "Incomplete" or "Failed" or "Deleted" => dangerRed,
+                    "Moved" => "#17609F",
+                    _ => inkSecondary
+                };
 
                 Document.Create(container =>
                 {
                     container.Page(page =>
                     {
                         page.Size(PageSizes.A4);
-                        page.Margin(28);
+                        page.Margin(34); // ~12 mm print margins (Section 12)
                         page.PageColor(Colors.White);
-                        page.DefaultTextStyle(x => x.FontSize(9).FontColor(inkPrimary));
+                        page.DefaultTextStyle(x => x.FontSize(8.2f).FontColor(inkPrimary));
 
-                        // --- FILMRAUSCH EDITORIAL HEADER ---
-                        page.Header().PaddingBottom(12).Column(headerCol =>
+                        // --- SLIM RUNNING HEADER ON EVERY PAGE (with Destination Legend!) ---
+                        page.Header().PaddingBottom(6).Column(headerCol =>
                         {
-                            // Signature thin top gold bar
-                            headerCol.Item().Height(3).Background(goldHairline);
+                            headerCol.Item().Height(2.5f).Background(goldHairline);
 
-                            headerCol.Item().PaddingTop(10).Row(row =>
+                            headerCol.Item().PaddingTop(6).Row(row =>
                             {
                                 if (hasLogo)
                                 {
@@ -159,11 +183,9 @@ namespace FilmrauschDITSuite.IO.Reporting
                                         byte[] logoBytes = File.ReadAllBytes(resolvedLogoPath!);
                                         if (logoBytes.Length > 0)
                                         {
-                                            var logoSlot = row.ConstantItem(isSvg ? 132 : 64).MaxHeight(46).PaddingRight(12).AlignMiddle();
-                                            if (isSvg)
-                                                logoSlot.Svg(Encoding.UTF8.GetString(logoBytes)).FitArea();
-                                            else
-                                                logoSlot.Image(logoBytes).FitArea();
+                                            var logoSlot = row.ConstantItem(isSvg ? 96 : 46).MaxHeight(30).PaddingRight(10).AlignMiddle();
+                                            if (isSvg) logoSlot.Svg(Encoding.UTF8.GetString(logoBytes)).FitArea();
+                                            else logoSlot.Image(logoBytes).FitArea();
                                         }
                                     }
                                     catch { }
@@ -171,297 +193,285 @@ namespace FilmrauschDITSuite.IO.Reporting
 
                                 row.RelativeItem().Column(col =>
                                 {
-                                    col.Item().Row(brandRow =>
+                                    col.Item().Text(t =>
                                     {
-                                        brandRow.AutoItem().Text("FILMRAUSCH").FontSize(8.5f).Bold().FontColor(goldAccent).LetterSpacing(0.18f);
-                                        brandRow.AutoItem().PaddingLeft(6).Text($"•  {options.ReportTitle}").FontSize(8).SemiBold().FontColor(inkMuted).LetterSpacing(0.08f);
+                                        t.Span("FILMRAUSCH ").FontSize(7.5f).Bold().FontColor(goldAccent).LetterSpacing(0.14f);
+                                        t.Span($"•  {options.ReportTitle}").FontSize(7.2f).SemiBold().FontColor(inkMuted);
                                     });
-                                    col.Item().PaddingTop(2).Text(options.ProjectName).FontSize(18).Bold().FontColor(inkPrimary);
+                                    col.Item().Text(options.ProjectName).FontSize(14).Bold().FontColor(inkPrimary);
                                 });
 
                                 row.ConstantItem(165).AlignRight().AlignMiddle().Column(col =>
                                 {
-                                    col.Item().AlignRight().Background(ivorySurface).Border(1).BorderColor(goldHairline).PaddingVertical(4).PaddingHorizontal(10).Text($"{options.ShootDayDisplay.ToUpperInvariant()}  •  {options.ShootDateDisplay}")
-                                        .FontSize(10).Bold().FontColor(inkPrimary);
-                                    col.Item().PaddingTop(3).AlignRight().Text($"Generated {DateTime.Now:dd.MM.yyyy  HH:mm}").FontSize(7.5f).FontColor(inkMuted);
+                                    col.Item().AlignRight().Background(ivorySurface).Border(0.8f).BorderColor(goldHairline).PaddingVertical(2.5f).PaddingHorizontal(8)
+                                        .Text($"{options.ShootDayDisplay}  •  {options.ShootDateDisplay}").FontSize(8.5f).Bold().FontColor(inkPrimary);
+                                    col.Item().PaddingTop(2).AlignRight().Text(t =>
+                                    {
+                                        t.Span($"Generated {DateTime.Now:dd.MM.yyyy HH:mm}  •  Page ").FontSize(7).FontColor(inkMuted);
+                                        t.CurrentPageNumber().FontSize(7).Bold().FontColor(inkPrimary);
+                                        t.Span("/").FontSize(7).FontColor(inkMuted);
+                                        t.TotalPages().FontSize(7).Bold().FontColor(inkPrimary);
+                                    });
                                 });
                             });
 
-                            // Clean Production Credits Strip (Production, Client, Regisseur, DoP, DIT)
                             var credits = new List<(string Label, string Value)>();
-                            if (!string.IsNullOrWhiteSpace(options.ProductionCompany)) credits.Add(("PRODUCTION", options.ProductionCompany));
-                            if (!string.IsNullOrWhiteSpace(options.Client)) credits.Add(("CLIENT", options.Client));
-                            if (!string.IsNullOrWhiteSpace(options.Director)) credits.Add(("REGISSEUR", options.Director));
+                            if (!string.IsNullOrWhiteSpace(options.ProductionCompany)) credits.Add(("Production", options.ProductionCompany));
+                            if (!string.IsNullOrWhiteSpace(options.Client)) credits.Add(("Client", options.Client));
+                            if (!string.IsNullOrWhiteSpace(options.Director)) credits.Add(("Director", options.Director));
                             if (!string.IsNullOrWhiteSpace(options.Cinematographer)) credits.Add(("DoP", options.Cinematographer));
                             if (!string.IsNullOrWhiteSpace(options.DitOperator)) credits.Add(("DIT", options.DitOperator));
 
                             if (credits.Count > 0)
                             {
-                                headerCol.Item().PaddingTop(8).BorderTop(0.5f).BorderBottom(1).BorderColor(borderLight).PaddingVertical(5).Row(credRow =>
+                                headerCol.Item().PaddingTop(4).BorderTop(0.4f).BorderColor(borderLight).PaddingTop(3).Row(credRow =>
                                 {
-                                    credRow.Spacing(14);
+                                    credRow.Spacing(12);
                                     foreach (var (lbl, val) in credits)
                                     {
                                         credRow.AutoItem().Text(t =>
                                         {
-                                            t.Span($"{lbl}  ").FontSize(7).Bold().FontColor(goldAccent).LetterSpacing(0.08f);
-                                            t.Span(val).FontSize(8).SemiBold().FontColor(inkSecondary);
+                                            t.Span($"{lbl}: ").FontSize(7).Bold().FontColor(goldAccent);
+                                            t.Span(val).FontSize(7.2f).FontColor(inkSecondary);
                                         });
                                     }
                                 });
                             }
+
+                            if (!string.IsNullOrEmpty(legendLine))
+                            {
+                                headerCol.Item().PaddingTop(3).Background(ivorySurface).Border(0.4f).BorderColor(borderLight).PaddingVertical(2.5f).PaddingHorizontal(6)
+                                    .Text(legendLine).FontSize(7).FontFamily("Consolas").FontColor(inkSecondary);
+                            }
                             else
                             {
-                                headerCol.Item().PaddingTop(8).Height(1).Background(borderLight);
+                                headerCol.Item().PaddingTop(4).Height(0.6f).Background(borderLight);
                             }
                         });
 
-                        // --- CONTENT ---
-                        page.Content().PaddingVertical(10).Column(col =>
+                        // --- CONTINUOUS PAGE FLOW CONTENT (Clips start right on Page 1 — zero giant blank bottoms!) ---
+                        page.Content().PaddingVertical(4).Column(col =>
                         {
-                            col.Spacing(14);
+                            col.Spacing(7);
 
-                            // 1. Warm Ivory KPI Summary Strip with Gold Top Accent
-                            col.Item().Background(ivorySurface).Border(1).BorderColor(borderLight).Padding(11).Row(row =>
+                            // 1. Tight KPI Summary Strip (Verified files strictly counts verified clips only!)
+                            col.Item().Background(ivorySurface).Border(0.8f).BorderColor(borderLight).PaddingVertical(6).PaddingHorizontal(10).Row(row =>
                             {
                                 void Stat(string label, string value, string color = inkPrimary)
                                 {
                                     row.RelativeItem().Column(c =>
                                     {
-                                        c.Item().Text(label).FontSize(7).Bold().FontColor(goldAccent).LetterSpacing(0.1f);
-                                        c.Item().PaddingTop(2).Text(value).FontSize(13).Bold().FontColor(color);
+                                        c.Item().Text(label).FontSize(7).Bold().FontColor(goldAccent);
+                                        c.Item().Text(value).FontSize(11).Bold().FontColor(color);
                                     });
                                 }
 
-                                Stat("TRANSFERS", records.Count.ToString());
-                                Stat("TOTAL DATA", TransferFileRecord.FormatBytes(totalBytes));
-                                Stat("VERIFIED FILES", totalCopied.ToString(), verifiedGreen);
-                                Stat("MOVED / DELETED", $"{totalMoved} / {totalDeleted}");
-                                Stat("AVG SPEED", avgSpeed > 0.05 ? $"{avgSpeed:F1} MB/s" : "—");
+                                Stat("Transfers", records.Count.ToString());
+                                Stat("Total data", TransferFileRecord.FormatBytes(totalBytes));
+                                Stat("Verified files", totalVerified.ToString(), verifiedGreen);
+                                if (totalUnverified > 0)
+                                    Stat("Unverified", totalUnverified.ToString(), warnAmber);
+                                Stat("Moved / Deleted", $"{totalMoved} / {totalDeleted}");
+                                Stat("Avg speed", avgSpeed > 0.05 ? $"{avgSpeed:F1} MB/s" : "—");
                                 if (totalSkipped > 0)
-                                    Stat("LOCKED / WARN", totalSkipped.ToString(), "#B45309");
+                                    Stat("Skipped / Fail", totalSkipped.ToString(), warnAmber);
                             });
 
-                            // 2. Transfer Runs Overview Table
-                            col.Item().Column(sec =>
+                            // 2. Compact Transfer Runs Summary Table
+                            col.Item().Table(table =>
                             {
-                                sec.Spacing(5);
-                                sec.Item().Text("TRANSFER RUNS SUMMARY").FontSize(8.5f).Bold().FontColor(goldAccent).LetterSpacing(0.12f);
-                                sec.Item().Table(table =>
+                                table.ColumnsDefinition(cols =>
                                 {
-                                    table.ColumnsDefinition(cols =>
-                                    {
-                                        cols.ConstantColumn(48);
-                                        cols.RelativeColumn(3.2f);
-                                        cols.ConstantColumn(56);
-                                        cols.ConstantColumn(48);
-                                        cols.ConstantColumn(58);
-                                        cols.RelativeColumn(1.4f);
-                                    });
-
-                                    table.Header(header =>
-                                    {
-                                        void H(string txt) => header.Cell().Background(inkPrimary).BorderBottom(2).BorderColor(goldHairline).PaddingVertical(6).PaddingHorizontal(5).Text(txt).FontSize(7.5f).Bold().FontColor(goldHairline).LetterSpacing(0.06f);
-                                        H("TIME");
-                                        H("JOB / PROFILE");
-                                        H("STATUS");
-                                        H("DATA");
-                                        H("SPEED");
-                                        H("SUMMARY");
-                                    });
-
-                                    bool alt = false;
-                                    foreach (var rec in records)
-                                    {
-                                        string bg = alt ? ivorySurface : "#FFFFFF";
-                                        alt = !alt;
-                                        string statusCol = rec.Status == "Completed" ? verifiedGreen : rec.Status == "Partial" ? "#B45309" : "#DC2626";
-
-                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.StartedUtc.ToLocalTime().ToString("HH:mm:ss")).FontSize(8).FontColor(inkSecondary);
-                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.JobName).FontSize(8).Bold().FontColor(inkPrimary);
-                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.Status).FontSize(8).Bold().FontColor(statusCol);
-                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.TotalSizeDisplay).FontSize(8).SemiBold();
-                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.SpeedDisplay).FontSize(8).FontColor(inkSecondary);
-                                        table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(borderLight).Padding(5).Text(rec.SummaryCountsText).FontSize(7.5f).FontColor(inkMuted);
-                                    }
+                                    cols.ConstantColumn(44);
+                                    cols.RelativeColumn(2.8f);
+                                    cols.ConstantColumn(86);
+                                    cols.ConstantColumn(52);
+                                    cols.ConstantColumn(54);
+                                    cols.RelativeColumn(1.5f);
                                 });
+
+                                table.Header(header =>
+                                {
+                                    void H(string txt) => header.Cell().Background(inkPrimary).BorderBottom(1.2f).BorderColor(goldHairline).PaddingVertical(4).PaddingHorizontal(4)
+                                        .Text(txt).FontSize(7).Bold().FontColor(goldHairline);
+                                    H("Time"); H("Job / Profile"); H("Status"); H("Data"); H("Speed"); H("Summary");
+                                });
+
+                                bool alt = false;
+                                foreach (var rec in records)
+                                {
+                                    string bg = alt ? ivorySurface : "#FFFFFF";
+                                    alt = !alt;
+                                    string statusCol = rec.Status == "Completed" ? verifiedGreen : rec.Status is "Partial" or "Cancelled" ? warnAmber : dangerRed;
+
+                                    table.Cell().Background(bg).BorderBottom(0.4f).BorderColor(borderLight).Padding(3.5f).Text(rec.StartedUtc.ToLocalTime().ToString("HH:mm")).FontSize(7.5f).FontColor(inkSecondary);
+                                    table.Cell().Background(bg).BorderBottom(0.4f).BorderColor(borderLight).Padding(3.5f).Text(rec.JobName).FontSize(7.5f).Bold().FontColor(inkPrimary);
+                                    table.Cell().Background(bg).BorderBottom(0.4f).BorderColor(borderLight).Padding(3.5f).Text(rec.StatusWithPhaseDisplay).FontSize(7.2f).Bold().FontColor(statusCol);
+                                    table.Cell().Background(bg).BorderBottom(0.4f).BorderColor(borderLight).Padding(3.5f).Text(rec.TotalSizeDisplay).FontSize(7.5f).SemiBold();
+                                    table.Cell().Background(bg).BorderBottom(0.4f).BorderColor(borderLight).Padding(3.5f).Text(rec.SpeedDisplay).FontSize(7.5f).FontColor(inkSecondary);
+                                    table.Cell().Background(bg).BorderBottom(0.4f).BorderColor(borderLight).Padding(3.5f).Text(rec.SummaryCountsText).FontSize(7).FontColor(inkMuted);
+                                }
                             });
 
-                            // 3. Detailed Clip & File Contact Sheet (Filmrausch Light Editorial + ShotPut Pro Layout)
+                            // 3. Detailed Clip Ledger — Compact Table Mode (>=40 clips/page) OR Compact Cards with Strips (>=10 clips/page)
                             if (options.IncludeFileDetails)
                             {
                                 foreach (var rec in records)
                                 {
                                     if (rec.Files.Count == 0) continue;
 
-                                    col.Item().PaddingTop(6).BorderBottom(1.2f).BorderColor(goldHairline).PaddingBottom(4).Row(r =>
+                                    // Slim run subheading
+                                    col.Item().PaddingTop(3).BorderBottom(0.8f).BorderColor(goldHairline).PaddingBottom(2).Row(r =>
                                     {
                                         r.RelativeItem().Text(t =>
                                         {
-                                            t.Span(rec.JobName).FontSize(10.5f).Bold().FontColor(inkPrimary);
-                                            t.Span($"   •   {rec.TimeRangeDisplay}").FontSize(8.5f).FontColor(inkMuted);
+                                            t.Span(rec.JobName).FontSize(9).Bold().FontColor(inkPrimary);
+                                            t.Span($"  •  {rec.TimeRangeDisplay}  •  {rec.StatusWithPhaseDisplay}").FontSize(7.5f).FontColor(inkMuted);
                                         });
-                                        r.ConstantItem(135).AlignRight().Text($"{rec.Files.Count} item(s)  •  {rec.TotalSizeDisplay}").FontSize(8.5f).SemiBold().FontColor(inkSecondary);
+                                        r.ConstantItem(170).AlignRight().Text(
+                                            $"{rec.Files.Count} clip(s) · {rec.VerifiedFilesCount} verified · {rec.TotalSizeDisplay}")
+                                            .FontSize(7.5f).SemiBold().FontColor(inkSecondary);
                                     });
 
+                                    if (options.DensityMode == ReportDensityMode.CompactTable)
+                                    {
+                                        // COMPACT TABLE MODE (~40–45 rows per A4 page, repeating table header!)
+                                        col.Item().Table(clipTable =>
+                                        {
+                                            clipTable.ColumnsDefinition(c =>
+                                            {
+                                                c.ConstantColumn(20);  // #
+                                                c.RelativeColumn(2.4f); // Clip
+                                                c.ConstantColumn(44);  // Size
+                                                c.ConstantColumn(52);  // TC In
+                                                c.ConstantColumn(40);  // Dur
+                                                c.ConstantColumn(50);  // Codec
+                                                c.ConstantColumn(74);  // Hash (16)
+                                                c.ConstantColumn(48);  // Dest
+                                                c.ConstantColumn(64);  // State
+                                            });
+
+                                            clipTable.Header(h =>
+                                            {
+                                                void TH(string txt) => h.Cell().Background(ivorySurface).BorderBottom(0.8f).BorderColor(goldHairline).PaddingVertical(2.5f).PaddingHorizontal(3)
+                                                    .Text(txt).FontSize(7).Bold().FontColor(inkPrimary);
+                                                TH("#"); TH("Clip"); TH("Size"); TH("TC In"); TH("Dur"); TH("Codec"); TH("Hash"); TH("Dest"); TH("State");
+                                            });
+
+                                            int rowNum = 0;
+                                            foreach (var f in rec.Files)
+                                            {
+                                                rowNum++;
+                                                string rowBg = (rowNum % 2 == 0) ? ivorySurface : "#FFFFFF";
+                                                string state = f.NormalizedState;
+                                                string stCol = StateColor(state);
+                                                string shortHash = string.IsNullOrWhiteSpace(f.HashValue)
+                                                    ? "—"
+                                                    : (f.HashValue.Length > 16 ? f.HashValue.Substring(0, 16) : f.HashValue);
+                                                string destCodes = FormatShortDestinationCodes(f, destLegend);
+
+                                                void TD(string txt, string color = inkSecondary, bool bold = false, bool mono = false)
+                                                {
+                                                    var t = clipTable.Cell().Background(rowBg).BorderBottom(0.3f).BorderColor(borderLight).PaddingVertical(2).PaddingHorizontal(3)
+                                                        .Text(txt).FontSize(7).FontColor(color);
+                                                    if (bold) t.Bold();
+                                                    if (mono) t.FontFamily("Consolas");
+                                                }
+
+                                                TD(rowNum.ToString(), inkMuted);
+                                                TD(f.FileName, inkPrimary, bold: true);
+                                                TD(f.FormattedSize, inkSecondary, mono: true);
+                                                TD(string.IsNullOrWhiteSpace(f.TimeCode) ? "—" : f.TimeCode, inkMuted, mono: true);
+                                                TD(string.IsNullOrWhiteSpace(f.Duration) ? "—" : f.Duration, inkMuted, mono: true);
+                                                TD(string.IsNullOrWhiteSpace(f.Codec) ? "—" : f.Codec, inkMuted);
+                                                TD(shortHash, inkMuted, mono: true);
+                                                TD(destCodes, inkSecondary, mono: true);
+                                                TD(state, stCol, bold: true);
+                                            }
+                                        });
+                                        continue;
+                                    }
+
+                                    // COMPACT CARD MODE WITH OPTIONAL 56x11mm 4-FRAME CONTACT STRIP (>=10 clips per A4 page!)
                                     foreach (var f in rec.Files)
                                     {
                                         string stripKey = $"{rec.RecordId}|{f.RelativePath}";
                                         stripByFileKey.TryGetValue(stripKey, out string? stripPath);
-                                        bool isAudioFile = IsAudioExtension(Path.GetExtension(f.FileName));
-                                        bool isVideoCard = !isAudioFile && (f.IsVideoClip || (!string.IsNullOrEmpty(stripPath) && File.Exists(stripPath)) || !string.IsNullOrWhiteSpace(f.Dimensions));
-
-                                        string actionColor = f.ActionKind switch
+                                        bool hasValidStrip = options.IncludeFourFrameStrips && !string.IsNullOrEmpty(stripPath) && File.Exists(stripPath);
+                                        byte[]? stripBytes = null;
+                                        if (hasValidStrip)
                                         {
-                                            "Deleted" or "Mismatch" or "Missing" or "Error" => "#DC2626",
-                                            "SkippedLocked" or "Failed" => "#B45309",
-                                            "Moved" => "#1D4ED8",
-                                            _ => verifiedGreen
-                                        };
-
-                                        if (isAudioFile)
-                                        {
-                                            // COMPACT AUDIO LEDGER ROW (~3-4x more compact than video cards!)
-                                            col.Item().ShowEntire().BorderLeft(1.8f).BorderColor("#94A3B8").PaddingLeft(7).PaddingVertical(3).BorderBottom(0.4f).BorderColor(borderLight).Column(audioCol =>
+                                            try
                                             {
-                                                audioCol.Spacing(1.5f);
-                                                audioCol.Item().Row(r =>
-                                                {
-                                                    r.RelativeItem().Text(t =>
-                                                    {
-                                                        t.Span("AUDIO  ").FontSize(6.5f).Bold().FontColor(goldAccent).LetterSpacing(0.06f);
-                                                        t.Span(f.FileName).Bold().FontSize(8.2f).FontColor(inkPrimary);
-                                                        t.Span($"  ({f.FormattedSize})").FontSize(7.5f).FontColor(inkMuted);
-                                                        if (!string.IsNullOrWhiteSpace(f.HashValue))
-                                                        {
-                                                            t.Span($"   •   {FormatHashLabel(f.HashAlgorithm)}: ").FontSize(7).Bold().FontColor(inkSecondary);
-                                                            t.Span(f.HashValue).FontSize(7).FontColor(inkMuted);
-                                                        }
-                                                    });
-                                                    r.ConstantItem(72).AlignRight().Text(f.ActionKind.ToUpperInvariant()).FontSize(6.8f).Bold().FontColor(actionColor).LetterSpacing(0.05f);
-                                                });
-
-                                                audioCol.Item().Text(t =>
-                                                {
-                                                    t.Span(f.RelativePath).FontSize(6.8f).FontColor(inkMuted);
-                                                    if (f.DestinationPaths.Count > 0)
-                                                    {
-                                                        t.Span($"   |   {string.Join("  ;  ", f.DestinationPaths)}").FontSize(6.8f).FontColor(inkSecondary);
-                                                    }
-                                                    t.Span($"   •   {f.Status}").FontSize(6.8f).SemiBold().FontColor(verifiedGreen);
-                                                    if (!string.IsNullOrWhiteSpace(f.ErrorDetail))
-                                                    {
-                                                        t.Span($"   •   Note: {f.ErrorDetail}").FontSize(6.8f).FontColor("#B45309");
-                                                    }
-                                                });
-                                            });
-                                            continue;
+                                                var raw = File.ReadAllBytes(stripPath!);
+                                                if (raw.Length > 24 && raw[0] == 0x89 && raw[1] == 0x50 && raw[2] == 0x4E && raw[3] == 0x47)
+                                                    stripBytes = raw;
+                                            }
+                                            catch { }
                                         }
 
-                                        // VIDEO HERO CARD (larger 104pt 4-frame contact strip) & STANDARD NON-AUDIO FILE CARD
-                                        float padBottom = isVideoCard ? 11f : 7f;
-                                        float titleFont = isVideoCard ? 10.5f : 9.2f;
-                                        float metaFont = isVideoCard ? 8f : 7.3f;
+                                        string state = f.NormalizedState;
+                                        string stCol = StateColor(state);
+                                        string destBadges = FormatShortDestinationStatus(f, destLegend, state);
 
-                                        col.Item().ShowEntire().BorderLeft(2.5f).BorderColor(goldHairline).PaddingLeft(9).PaddingBottom(padBottom).BorderBottom(0.5f).BorderColor(borderLight).Column(clipCol =>
+                                        var metaParts = new List<string>(6);
+                                        if (!string.IsNullOrWhiteSpace(f.Framerate)) metaParts.Add($"{f.Framerate} fps");
+                                        if (!string.IsNullOrWhiteSpace(f.TimeCode)) metaParts.Add($"TC {f.TimeCode}");
+                                        if (f.IsVideoClip || !string.IsNullOrWhiteSpace(f.Dimensions)) metaParts.Add("Video");
+                                        else if (IsAudioExtension(Path.GetExtension(f.FileName))) metaParts.Add("Audio");
+                                        if (!string.IsNullOrWhiteSpace(f.Dimensions)) metaParts.Add(f.Dimensions);
+                                        if (!string.IsNullOrWhiteSpace(f.Codec)) metaParts.Add(f.Codec);
+                                        if (!string.IsNullOrWhiteSpace(f.Duration)) metaParts.Add(f.Duration);
+                                        string metaLine = metaParts.Count > 0 ? string.Join("  |  ", metaParts) : f.RelativePath;
+
+                                        col.Item().ShowEntire().BorderBottom(0.4f).BorderColor(borderLight).PaddingVertical(3.5f).Row(cardRow =>
                                         {
-                                            clipCol.Spacing(isVideoCard ? 5 : 3.5f);
+                                            cardRow.Spacing(8);
 
-                                            // Clip Title Line: "0007U4.MXF   163.0 MB"
-                                            clipCol.Item().Row(r =>
+                                            // Left: Compact 56x11mm (158x32pt) 4-frame contact strip when available
+                                            if (stripBytes != null)
                                             {
-                                                r.RelativeItem().Text(t =>
-                                                {
-                                                    t.Span(f.FileName).Bold().FontSize(titleFont).FontColor(inkPrimary);
-                                                    t.Span($"   {f.FormattedSize}").FontSize(titleFont - 1f).FontColor(inkMuted);
-                                                });
-                                                r.ConstantItem(120).AlignRight().Text(f.ActionKind.ToUpperInvariant()).FontSize(7.5f).Bold().FontColor(actionColor).LetterSpacing(0.06f);
-                                            });
-
-                                            // Edge-to-Edge 4-Frame Filmstrip for Video Clips (natural aspect height, zero wasted whitespace)
-                                            if (!string.IsNullOrEmpty(stripPath) && File.Exists(stripPath))
-                                            {
-                                                try
-                                                {
-                                                    byte[] stripBytes = File.ReadAllBytes(stripPath);
-                                                    // Verify valid PNG signature (89 50 4E 47) so a truncated/corrupt cached PNG never crashes PDF generation
-                                                    if (stripBytes.Length > 24 &&
-                                                        stripBytes[0] == 0x89 && stripBytes[1] == 0x50 && stripBytes[2] == 0x4E && stripBytes[3] == 0x47)
-                                                    {
-                                                        clipCol.Item().Border(0.6f).BorderColor(borderLight).Image(stripBytes).FitWidth();
-                                                    }
-                                                }
-                                                catch { }
+                                                cardRow.ConstantItem(158).MaxHeight(33).AlignMiddle()
+                                                    .Border(0.4f).BorderColor(borderLight).Image(stripBytes).FitArea();
                                             }
 
-                                            // 2-Column Metadata & Verification Details
-                                            clipCol.Item().Row(metaRow =>
+                                            // Right: 3 tight lines (Title+Size+State | Compact Metadata | Hash+D1/D2 status)
+                                            cardRow.RelativeItem().Column(info =>
                                             {
-                                                metaRow.Spacing(14);
+                                                info.Spacing(1.5f);
 
-                                                // Left Column: Video / File Metadata
-                                                metaRow.ConstantItem(162).Column(left =>
+                                                // Line 1: Bold clip name + size + single consistent state chip
+                                                info.Item().Row(r1 =>
                                                 {
-                                                    left.Spacing(1.8f);
-                                                    void Field(string k, string v)
+                                                    r1.RelativeItem().Text(t =>
                                                     {
-                                                        if (string.IsNullOrWhiteSpace(v)) return;
-                                                        left.Item().Text(t =>
-                                                        {
-                                                            t.Span($"{k}: ").Bold().FontSize(metaFont).FontColor(inkPrimary);
-                                                            t.Span(v).FontSize(metaFont).FontColor(inkSecondary);
-                                                        });
-                                                    }
-
-                                                    if (!string.IsNullOrWhiteSpace(f.Dimensions) || !string.IsNullOrWhiteSpace(f.Codec))
-                                                    {
-                                                        Field("Framerate", f.Framerate);
-                                                        Field("TimeCode", f.TimeCode);
-                                                        Field("Format", "Video");
-                                                        Field("Dimensions", f.Dimensions);
-                                                        Field("Codec", f.Codec);
-                                                        Field("Duration", f.Duration);
-                                                    }
-                                                    else
-                                                    {
-                                                        Field("Relative Path", f.RelativePath);
-                                                        Field("Size", f.FormattedSize);
-                                                    }
+                                                        t.Span(f.FileName).Bold().FontSize(8.5f).FontColor(inkPrimary);
+                                                        t.Span($"   {f.FormattedSize}").FontSize(7.5f).FontColor(inkMuted);
+                                                    });
+                                                    r1.AutoItem().Background(ivorySurface).Border(0.6f).BorderColor(stCol).PaddingVertical(1).PaddingHorizontal(5)
+                                                        .Text(state).FontSize(7).Bold().FontColor(stCol);
                                                 });
 
-                                                // Right Column: Hash, Destinations, Verification Status
-                                                metaRow.RelativeItem().Column(right =>
+                                                // Line 2: Compact 1-line technical facts
+                                                info.Item().Text(metaLine).FontSize(7.2f).FontColor(inkSecondary);
+
+                                                // Line 3: Monospace hash + short D1/D2 destination badges
+                                                info.Item().Text(t =>
                                                 {
-                                                    right.Spacing(1.8f);
                                                     if (!string.IsNullOrWhiteSpace(f.HashValue))
                                                     {
-                                                        right.Item().Text(t =>
-                                                        {
-                                                            t.Span($"{FormatHashLabel(f.HashAlgorithm)}: ").Bold().FontSize(metaFont).FontColor(inkPrimary);
-                                                            t.Span(f.HashValue).FontSize(metaFont).FontColor(inkSecondary);
-                                                        });
+                                                        t.Span($"{FormatHashLabel(f.HashAlgorithm)}: ").FontSize(7).Bold().FontColor(inkPrimary);
+                                                        t.Span(f.HashValue).FontSize(7).FontFamily("Consolas").FontColor(inkMuted);
+                                                        if (!string.IsNullOrEmpty(destBadges))
+                                                            t.Span("   •   ").FontSize(7).FontColor(inkMuted);
                                                     }
-
-                                                    for (int d = 0; d < f.DestinationPaths.Count; d++)
+                                                    if (!string.IsNullOrEmpty(destBadges))
                                                     {
-                                                        int idx = d + 1;
-                                                        string destPath = f.DestinationPaths[d];
-                                                        right.Item().Text(t =>
-                                                        {
-                                                            t.Span($"Destination {idx}: ").Bold().FontSize(metaFont).FontColor(inkPrimary);
-                                                            t.Span(destPath).FontSize(metaFont).FontColor(inkSecondary);
-                                                        });
+                                                        t.Span(destBadges).FontSize(7).SemiBold().FontColor(stCol);
                                                     }
-
-                                                    right.Item().Text(t =>
-                                                    {
-                                                        t.Span("Status: ").Bold().FontSize(metaFont).FontColor(inkPrimary);
-                                                        t.Span(string.IsNullOrWhiteSpace(f.HashValue) ? f.Status : $"{f.Status} • {f.HashValue}").FontSize(metaFont).SemiBold().FontColor(verifiedGreen);
-                                                    });
-
                                                     if (!string.IsNullOrWhiteSpace(f.ErrorDetail))
                                                     {
-                                                        right.Item().Text($"Note: {f.ErrorDetail}").FontSize(metaFont).FontColor("#B45309");
+                                                        t.Span($"   •   {f.ErrorDetail}").FontSize(7).FontColor(warnAmber);
                                                     }
                                                 });
                                             });
@@ -472,19 +482,19 @@ namespace FilmrauschDITSuite.IO.Reporting
                         });
 
                         // --- FILMRAUSCH FOOTER ---
-                        page.Footer().BorderTop(1).BorderColor(goldHairline).PaddingTop(6).Row(row =>
+                        page.Footer().BorderTop(0.8f).BorderColor(goldHairline).PaddingTop(4).Row(row =>
                         {
                             row.RelativeItem().Text(t =>
                             {
-                                t.Span("FILMRAUSCH").FontSize(7.5f).Bold().FontColor(goldAccent).LetterSpacing(0.12f);
-                                t.Span("  DIT SUITE  •  ASC-MHL v2.0 Verified Transfer Logbook").FontSize(7.5f).FontColor(inkMuted);
+                                t.Span("FILMRAUSCH ").FontSize(7).Bold().FontColor(goldAccent).LetterSpacing(0.1f);
+                                t.Span("DIT Suite  •  ASC-MHL v2.0 covers verified files only").FontSize(7).FontColor(inkMuted);
                             });
-                            row.ConstantItem(90).AlignRight().Text(t =>
+                            row.ConstantItem(80).AlignRight().Text(t =>
                             {
-                                t.Span("Page ").FontSize(7.5f).FontColor(inkMuted);
-                                t.CurrentPageNumber().FontSize(7.5f).Bold().FontColor(inkPrimary);
-                                t.Span(" / ").FontSize(7.5f).FontColor(inkMuted);
-                                t.TotalPages().FontSize(7.5f).Bold().FontColor(inkPrimary);
+                                t.Span("Page ").FontSize(7).FontColor(inkMuted);
+                                t.CurrentPageNumber().FontSize(7).Bold().FontColor(inkPrimary);
+                                t.Span(" of ").FontSize(7).FontColor(inkMuted);
+                                t.TotalPages().FontSize(7).Bold().FontColor(inkPrimary);
                             });
                         });
                     });
@@ -496,6 +506,68 @@ namespace FilmrauschDITSuite.IO.Reporting
             {
                 try { if (Directory.Exists(tempStripDir)) Directory.Delete(tempStripDir, recursive: true); } catch { }
             }
+        }
+
+        private static List<(string Code, string Root)> BuildDestinationLegend(IReadOnlyList<TransferRecord> records)
+        {
+            var roots = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var rec in records)
+            {
+                foreach (var loc in rec.Locations)
+                {
+                    string clean = (loc ?? string.Empty).Trim().TrimEnd('\\', '/');
+                    if (!string.IsNullOrEmpty(clean) && seen.Add(clean))
+                        roots.Add(clean);
+                }
+                foreach (var f in rec.Files)
+                {
+                    foreach (var dp in f.DestinationPaths)
+                    {
+                        string? dir = Path.GetDirectoryName(dp)?.TrimEnd('\\', '/');
+                        if (!string.IsNullOrEmpty(dir) && seen.Add(dir))
+                            roots.Add(dir);
+                    }
+                }
+            }
+
+            // Keep top 6 distinct destination roots for a compact header legend
+            return roots.Take(6).Select((r, i) => ($"D{i + 1}", r)).ToList();
+        }
+
+        private static string FormatShortDestinationCodes(TransferFileRecord f, List<(string Code, string Root)> legend)
+        {
+            if (f.DestinationPaths.Count == 0) return "—";
+            var codes = new List<string>();
+            foreach (var dp in f.DestinationPaths)
+            {
+                var match = legend.FirstOrDefault(l => dp.StartsWith(l.Root, StringComparison.OrdinalIgnoreCase));
+                codes.Add(string.IsNullOrEmpty(match.Code) ? "Dst" : match.Code);
+            }
+            return string.Join(", ", codes.Distinct());
+        }
+
+        private static string FormatShortDestinationStatus(TransferFileRecord f, List<(string Code, string Root)> legend, string normalizedState)
+        {
+            if (f.DestinationPaths.Count == 0) return string.Empty;
+            string shortWord = normalizedState switch
+            {
+                "Verified" => "verified",
+                "Copied (unverified)" => "unverified",
+                "Incomplete" => "incomplete",
+                "Failed" => "failed",
+                "Skipped" => "skipped",
+                _ => normalizedState.ToLowerInvariant()
+            };
+            var parts = new List<string>();
+            foreach (var dp in f.DestinationPaths)
+            {
+                var match = legend.FirstOrDefault(l => dp.StartsWith(l.Root, StringComparison.OrdinalIgnoreCase));
+                string label = string.IsNullOrEmpty(match.Code) ? dp : $"{match.Code} {shortWord}";
+                if (!parts.Contains(label)) parts.Add(label);
+            }
+            return string.Join("  ·  ", parts);
         }
 
         public string ExportCsv(IReadOnlyList<TransferRecord> records, string outputCsvPath)

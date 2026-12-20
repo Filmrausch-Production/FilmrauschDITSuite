@@ -31,6 +31,45 @@ namespace FilmrauschDITSuite.Core.Models
         public double DurationSeconds { get; set; }
 
         [JsonIgnore]
+        public bool IsVerified =>
+            (string.Equals(Status, "Verified", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(Status, "VerifiedExisting", StringComparison.OrdinalIgnoreCase)) &&
+            !string.Equals(ActionKind, "Deleted", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(ActionKind, "Failed", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(ActionKind, "SkippedLocked", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Section 11 &amp; 12: One consistent, non-contradictory state per file across PDF, CSV, History &amp; Drawer.
+        /// </summary>
+        [JsonIgnore]
+        public string NormalizedState
+        {
+            get
+            {
+                if (string.Equals(Status, "Incomplete", StringComparison.OrdinalIgnoreCase))
+                    return "Incomplete";
+                if (string.Equals(ActionKind, "Failed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Status, "Failed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Status, "HashMismatch", StringComparison.OrdinalIgnoreCase))
+                    return "Failed";
+                if (string.Equals(ActionKind, "SkippedLocked", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Status, "Skipped", StringComparison.OrdinalIgnoreCase))
+                    return "Skipped";
+                if (string.Equals(ActionKind, "Deleted", StringComparison.OrdinalIgnoreCase))
+                    return "Deleted";
+                if (string.Equals(ActionKind, "Moved", StringComparison.OrdinalIgnoreCase))
+                    return "Moved";
+                if (string.Equals(Status, "Copied (unverified)", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Status, "Unverified", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Status, "Copied, not verified", StringComparison.OrdinalIgnoreCase))
+                    return "Copied (unverified)";
+                if (IsVerified)
+                    return "Verified";
+                return string.IsNullOrWhiteSpace(Status) ? "Copied (unverified)" : Status;
+            }
+        }
+
+        [JsonIgnore]
         public string FormattedSize => FormatBytes(SizeBytes);
 
         public static string FormatBytes(long bytes)
@@ -52,6 +91,33 @@ namespace FilmrauschDITSuite.Core.Models
         public string JobName { get; set; } = string.Empty;
         public string ProfileId { get; set; } = string.Empty;
         public string Status { get; set; } = "Completed"; // "Completed" | "Partial" | "Failed" | "Cancelled"
+        public string CancellationPhase { get; set; } = string.Empty; // e.g., "stopped while copying" | "stopped while verifying"
+
+        [JsonIgnore]
+        public int VerifiedFilesCount => Files.Count > 0
+            ? Files.Count(f => f.IsVerified)
+            : (string.Equals(Status, "Completed", StringComparison.OrdinalIgnoreCase) ? FilesCopied + FilesUpdated : 0);
+
+        [JsonIgnore]
+        public int UnverifiedFilesCount => Files.Count(f =>
+            string.Equals(f.NormalizedState, "Copied (unverified)", StringComparison.OrdinalIgnoreCase));
+
+        [JsonIgnore]
+        public int IncompleteFilesCount => Files.Count(f =>
+            string.Equals(f.NormalizedState, "Incomplete", StringComparison.OrdinalIgnoreCase));
+
+        [JsonIgnore]
+        public long EffectiveTotalBytesTransferred => TotalBytesTransferred > 0
+            ? TotalBytesTransferred
+            : Files.Where(f => f.ActionKind is "Copied" or "Updated" &&
+                               !string.Equals(f.NormalizedState, "Incomplete", StringComparison.OrdinalIgnoreCase))
+                   .Sum(f => Math.Max(0L, f.SizeBytes));
+
+        [JsonIgnore]
+        public string StatusWithPhaseDisplay =>
+            string.Equals(Status, "Cancelled", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(CancellationPhase)
+                ? $"Cancelled ({CancellationPhase})"
+                : Status;
 
         // Frozen Project & Shoot Day metadata snapshot at the moment of transfer
         public string ProjectId { get; set; } = string.Empty;
@@ -148,7 +214,7 @@ namespace FilmrauschDITSuite.Core.Models
         }
 
         [JsonIgnore]
-        public string TotalSizeDisplay => TransferFileRecord.FormatBytes(TotalBytesTransferred);
+        public string TotalSizeDisplay => TransferFileRecord.FormatBytes(EffectiveTotalBytesTransferred);
 
         [JsonIgnore]
         public string SpeedDisplay => AverageSpeedMBps > 0.05 ? $"{AverageSpeedMBps:F1} MB/s" : "—";

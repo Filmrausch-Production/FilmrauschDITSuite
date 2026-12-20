@@ -2483,6 +2483,145 @@ namespace FilmrauschDITSuite.TestRunner
                     Console.WriteLine("  [PASS] 14% byte-weighted combined bar, paused/scanning guards & smooth monotonic ETA verified!");
                 }
 
+                // =========================================================================
+                // TEST 38: Section 11 Phase-Aware Cancel Dialog Options & Cancelled Report Accounting
+                // =========================================================================
+                Console.WriteLine("\n[TEST 38] Section 11 Phase-Aware Cancel Options & Honest Cancelled-Job Accounting...");
+                {
+                    // Copying (End-Verify) -> must offer StopCopyingThenVerify (Recommended), StopEverythingNow, Continue
+                    var c1 = CancelFlowOptionsBuilder.Build("Offload A027", "Offload", "Copying",
+                        OffloadVerificationTiming.AtEndOfTransfer, true, 14, 24, 6_200_000_000L, 48_000_000_000L, 0);
+                    Assert(c1.Options.Any(o => o.Kind == CancelChoiceKind.StopCopyingThenVerify && o.IsRecommended), "End-verify copying must recommend StopCopyingThenVerify.");
+                    Assert(c1.Options.Any(o => o.Kind == CancelChoiceKind.StopEverythingNow), "Must offer StopEverythingNow.");
+                    Assert(c1.Options.Any(o => o.Kind == CancelChoiceKind.Continue), "Must offer Continue.");
+
+                    // Copying (Per-File Verify) -> must offer FinishCurrentFileThenStop (Recommended)
+                    var c2 = CancelFlowOptionsBuilder.Build("Sync Stage", "Sync", "Copying",
+                        OffloadVerificationTiming.AfterEachClip, true, 5, 10, 2_000_000_000L, 10_000_000_000L, 5);
+                    Assert(c2.Options.Any(o => o.Kind == CancelChoiceKind.FinishCurrentFileThenStop && o.IsRecommended), "Per-file verify copying must recommend FinishCurrentFileThenStop.");
+
+                    // Verifying -> must offer StopVerifyingKeepUnverified + Continue
+                    var c3 = CancelFlowOptionsBuilder.Build("Offload A027", "Offload", "Verifying",
+                        OffloadVerificationTiming.AtEndOfTransfer, true, 24, 24, 48_000_000_000L, 48_000_000_000L, 8);
+                    Assert(c3.Options.Any(o => o.Kind == CancelChoiceKind.StopVerifyingKeepUnverified), "Verifying phase must offer StopVerifyingKeepUnverified.");
+                    Assert(!c3.Options.Any(o => o.Kind == CancelChoiceKind.StopCopyingThenVerify), "Verifying phase must not offer StopCopyingThenVerify.");
+
+                    // Cancelled job with 14 copied-unverified files: VerifiedFilesCount MUST be 0, EffectiveTotalBytesTransferred > 0!
+                    var cancelledRec = new TransferRecord
+                    {
+                        JobName = "Cloud x Local Sync",
+                        Status = "Cancelled",
+                        CancellationPhase = "stopped while copying",
+                        TotalBytesTransferred = 0, // Even if raw field wasn't finalized, EffectiveTotalBytesTransferred sums copied files!
+                        FilesCopied = 14
+                    };
+                    for (int i = 1; i <= 14; i++)
+                    {
+                        cancelledRec.Files.Add(new TransferFileRecord
+                        {
+                            FileName = $"A027_C{i:D3}.mov",
+                            RelativePath = $"A027_C{i:D3}.mov",
+                            ActionKind = "Copied",
+                            SizeBytes = 100L * 1024 * 1024,
+                            Status = "Copied (unverified)"
+                        });
+                    }
+                    Assert(cancelledRec.VerifiedFilesCount == 0, $"Cancelled unverified job must have 0 VerifiedFilesCount, got {cancelledRec.VerifiedFilesCount}");
+                    Assert(cancelledRec.UnverifiedFilesCount == 14, $"Expected 14 UnverifiedFilesCount, got {cancelledRec.UnverifiedFilesCount}");
+                    Assert(cancelledRec.EffectiveTotalBytesTransferred == 14L * 100 * 1024 * 1024, "Cancelled job must never report 0 B when 14 files were copied!");
+                    Assert(cancelledRec.StatusWithPhaseDisplay == "Cancelled (stopped while copying)", "Missing cancellation phase display.");
+
+                    Console.WriteLine("  [PASS] Phase-aware cancel options & honest cancelled-job Verified/Unverified/Bytes accounting verified!");
+                }
+
+                // =========================================================================
+                // TEST 39: Section 12 Compact Daily PDF Report Density & Page-Count Benchmarks
+                //          (40 clips -> <= 5 pages in CompactWithStrips, <= 2 pages in CompactTable, < 5 MB)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 39] Section 12 Compact Daily PDF Report (40 Clips -> <=5p Cards, <=2p Table, <5MB)...");
+                {
+                    var pdfTestDir = Path.Combine(Path.GetTempPath(), $"Filmrausch_PdfDensity_{Guid.NewGuid():N}");
+                    Directory.CreateDirectory(pdfTestDir);
+                    try
+                    {
+                        var rec = new TransferRecord
+                        {
+                            JobName = "Offload A_BM4KFR027",
+                            JobType = "Offload",
+                            Status = "Completed",
+                            ProjectName = "FeldbergFilm",
+                            ShootDayNumber = 27,
+                            ShootDayDateIso = "2026-12-20",
+                            VerificationMode = "xxHash3-64",
+                            FilesCopied = 40,
+                            TotalBytesTransferred = 40L * 512 * 1024 * 1024,
+                            AverageSpeedMBps = 412.5,
+                            Locations = new List<string> { @"D:\BackupA\FeldbergFilm\Day27\A_BM4KFR027", @"E:\BackupB\FeldbergFilm\Day27\A_BM4KFR027" }
+                        };
+                        for (int i = 1; i <= 40; i++)
+                        {
+                            rec.Files.Add(new TransferFileRecord
+                            {
+                                FileName = $"A_BM4KFR027_12201430_C{i:D3}.braw",
+                                RelativePath = $"A_BM4KFR027_12201430_C{i:D3}.braw",
+                                ActionKind = "Copied",
+                                Status = "Verified",
+                                SizeBytes = 512L * 1024 * 1024,
+                                HashAlgorithm = "xxh3",
+                                HashValue = $"a1b2c3d4e5f6{i:D4}",
+                                IsVideoClip = true,
+                                Framerate = "25",
+                                TimeCode = $"15:25:{i % 60:D2}:00",
+                                Dimensions = "3840x2160",
+                                Codec = "braw",
+                                Duration = "00:00:38",
+                                DestinationPaths = new List<string>
+                                {
+                                    $@"D:\BackupA\FeldbergFilm\Day27\A_BM4KFR027\A_BM4KFR027_12201430_C{i:D3}.braw",
+                                    $@"E:\BackupB\FeldbergFilm\Day27\A_BM4KFR027\A_BM4KFR027_12201430_C{i:D3}.braw"
+                                }
+                            });
+                        }
+
+                        var exporter = new DailyReportExporter();
+                        string cardsPdf = Path.Combine(pdfTestDir, "compact_cards_40.pdf");
+                        string tablePdf = Path.Combine(pdfTestDir, "compact_table_40.pdf");
+
+                        exporter.ExportDailyPdf(new[] { rec }, new DailyReportOptions
+                        {
+                            ProjectName = "FeldbergFilm",
+                            ShootDayDisplay = "Day 27",
+                            IncludeFileDetails = true,
+                            IncludeFourFrameStrips = false,
+                            DensityMode = ReportDensityMode.CompactWithStrips
+                        }, cardsPdf);
+
+                        exporter.ExportDailyPdf(new[] { rec }, new DailyReportOptions
+                        {
+                            ProjectName = "FeldbergFilm",
+                            ShootDayDisplay = "Day 27",
+                            IncludeFileDetails = true,
+                            IncludeFourFrameStrips = false,
+                            DensityMode = ReportDensityMode.CompactTable
+                        }, tablePdf);
+
+                        int CountPdfPages(string p) => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(p, Encoding.Latin1), @"/Type\s*/Page\b").Count;
+                        int cardsPages = CountPdfPages(cardsPdf);
+                        int tablePages = CountPdfPages(tablePdf);
+                        long cardsSize = new FileInfo(cardsPdf).Length;
+
+                        Assert(cardsPages >= 1 && cardsPages <= 5, $"Compact cards 40-clip PDF should be <= 5 pages, got {cardsPages} pages!");
+                        Assert(tablePages >= 1 && tablePages <= 2, $"Compact table 40-clip PDF should be <= 2 pages, got {tablePages} pages!");
+                        Assert(cardsSize < 5 * 1024 * 1024, $"40-clip PDF exceeded 5 MB: {cardsSize} bytes");
+
+                        Console.WriteLine($"  [PASS] 40-clip Compact Cards: {cardsPages} page(s) ({cardsSize / 1024} KB), Compact Table: {tablePages} page(s)!");
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(pdfTestDir, true); } catch { }
+                    }
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

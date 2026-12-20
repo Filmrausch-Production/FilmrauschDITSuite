@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FilmrauschDITSuite.UI.Views.CancelTransferDialog"
+        Icon="/Assets/filmrausch.ico"
+        Title="Cancel transfer"
+        Width="540"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Bg0Brush}"
+        Foreground="{DynamicResource TxBrush}">
+
+	<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource Ln2Brush}" BorderThickness="1.5" CornerRadius="12" Padding="24">
+		<StackPanel Spacing="14">
+			<StackPanel Spacing="4">
+				<TextBlock x:Name="TitleText" Text="Cancel transfer" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
+				<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="7" Padding="10,7" Margin="0,4,0,0">
+					<TextBlock x:Name="StatusLineText" Text="Copying..." FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
+				</Border>
+			</StackPanel>
+
+			<StackPanel x:Name="OptionsPanel" Spacing="10"/>
+		</StackPanel>
+	</Border>
+</Window>
