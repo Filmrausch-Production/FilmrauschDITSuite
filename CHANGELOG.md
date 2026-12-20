@@ -3,6 +3,27 @@
 All notable changes to Filmrausch DIT Suite are documented in this file.
 GitHub Actions automatically publishes the matching version section into the GitHub Release notes, which are shown inside the in-app Update Window before downloading or installing.
 
+## [v1.2.1] - 2026-12-20
+### Added
+- **Configurable `N`-Still Full-Width PDF Filmstrips**: Daily PDF Reports now render full-width video contact strips with compact clip details underneath, plus a new **Stills** (`1–12`, default `4`) selector on the Reports toolbar (works for both `ffmpeg` and native Blackmagic RAW `.braw` clips). Strip height is capped to the exact 4-still full-width height (`74.1 pt`) so fewer stills never inflate page height.
+
+### Fixed
+- **Reports Page Button Styling**: Fixed button class names on the Reports toolbar (`Export daily PDF report`, `Verify ASC-MHL`, `Send PDF to cloud`, `Export CSV`, `Filters ▾`, `Select all`, `None`, `Archive Selected`) so they render in the Board 20 gold/outlined design system instead of default grey controls.
+
+## [v1.2.0] - 2026-12-20
+### Added
+- **Complete UI/UX Redesign (Light, Dark, Follow Windows & Automatic By-Sun Themes)**: New 84 px Filmrausch navy Navigation Rail, collapsible Hardware Bay with compact 64 px tile rail, 64 px Top Bar with instant Light/Auto/Dark switch, NOAA solar sunrise/sunset theme engine, unified Inter + monospace typography, and left-sidebar Settings Hub.
+- **Mandatory Offload & Sync Preflight Modals**: Every Offload and Multi-Folder Sync passes through a hashed execution plan preview with collision detection, offline-drive confirmation, deletions-first sorting, and Watchdog safe-first-then-pause deletion protection.
+- **Unified Single Jobs Dock, Byte-Weighted Combined Progress & Monotonic ETA**: One bottom Jobs dock + upward drawer with 8 px combined byte-weighted progress bar, smoothed Windows-style monotonic ETA (`"about 2 h 10 min left"` + finish clock time), wrapped never-truncated filenames, and a structured **Transfer Config Review** dialog (`Copy as text` & `Export as JSON`).
+- **Full-Width Stacked Rename Rules & Never-Truncate Live Preview**: Reworked **Project Settings → Offload & Naming** with wrapping `Find`/`Replace` patterns, partial-match hints, full-width never-truncated Before → After preview, Board 25 placeholders (`{project:2}`, `{date:YYMMDD}`), and self-explanatory Custom Autofill fields showing `"Used in: ..."`.
+- **Phase-Aware Cancel Dialog & Honest Cancelled-Job Accounting**: Cancelling a running Offload or Sync offers phase- and verification-mode-aware choices (e.g. `"Stop copying, then verify what is already copied"`), records actual bytes written and cancellation phase, and never counts unverified clips as verified.
+- **Compact Daily PDF Report & Compact Table Mode**: Added Destination Legend (`D1 = ...`, `D2 = ...`) in the running header, continuous Page-1 flow, and a **Compact table PDF** toggle (~40–45 clips per A4 page).
+- **Universal Delete/Remove Confirmation Guards**: Every destructive action across Projects, Sync Profiles, Cloud Targets, Proxy Watch Folders, and Hardware Recognition requires explicit confirmation (typed project name required to delete a project).
+
+### Fixed
+- **Hardware Bay Deduplication**: Physical disks are strictly deduplicated by hardware serial/GUID across Active Project Drives and Other Mounted Drives.
+- **False Partial-Selection Duplicate Prompts & Offload Preview Token Expansion**: Resolved false duplicate warnings when offloading non-overlapping clip selections into an existing roll folder, and fixed placeholder expansion in live Offload clip rename previews.
+
 ## [v1.1.4] - 2026-12-20
 ### Added
 - **End-of-Transfer Verification Mode**: Switchable per project & per offload between **At end of transfer** (computes inline source hashes during copy, persists checkpoints to disk so verification survives restarts, holds `"Copied, not verified"` status until single-pass parallel destination read-back succeeds) and **After each clip**.
