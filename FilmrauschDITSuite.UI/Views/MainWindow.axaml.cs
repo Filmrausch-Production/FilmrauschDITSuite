@@ -65,6 +65,13 @@ namespace FilmrauschDITSuite.UI.Views
             }
         }
 
+        private IBrush GetThemeBrush(string resourceKey, string fallbackHex)
+        {
+            if (this.TryFindResource(resourceKey, ActualThemeVariant, out var res) && res is IBrush b)
+                return b;
+            return Brush.Parse(fallbackHex);
+        }
+
         private void OnMainWindowKeyDown(object? sender, KeyEventArgs e)
         {
             if (_subscribedVm == null) return;
@@ -305,7 +312,7 @@ namespace FilmrauschDITSuite.UI.Views
                 GhostDriveLetter.Text = vol.LastKnownLetter;
                 GhostDriveName.Text = vol.DisplayName;
                 GhostDriveStorage.Text = vol.StorageText;
-                VolumeDragGhost.BorderBrush = Brush.Parse(vol.HasTapeColor ? vol.TapeColorHex : "#DFCA9B");
+                VolumeDragGhost.BorderBrush = vol.HasTapeColor ? Brush.Parse(vol.TapeColorHex) : GetThemeBrush("GoldBrush", "#E3C98F");
                 VolumeDragGhost.IsVisible = true;
                 StartGhostTracking();
             }
@@ -336,7 +343,7 @@ namespace FilmrauschDITSuite.UI.Views
                 e.DataTransfer.TryGetText() is { } text &&
                 text.StartsWith(VolumeDragPrefix, StringComparison.Ordinal))
             {
-                border.BorderBrush = Brush.Parse("#DFCA9B");
+                border.BorderBrush = GetThemeBrush("GoldBrush", "#E3C98F");
                 border.BorderThickness = new Thickness(2);
             }
         }
@@ -345,7 +352,7 @@ namespace FilmrauschDITSuite.UI.Views
         {
             if (sender is Border border)
             {
-                border.BorderBrush = Brush.Parse("#2D2D2D");
+                border.BorderBrush = GetThemeBrush("LnBrush", "#1F2A3B");
                 border.BorderThickness = new Thickness(1);
             }
         }
@@ -362,7 +369,7 @@ namespace FilmrauschDITSuite.UI.Views
         {
             if (sender is Border border)
             {
-                border.BorderBrush = Brush.Parse("#2D2D2D");
+                border.BorderBrush = GetThemeBrush("LnBrush", "#1F2A3B");
                 border.BorderThickness = new Thickness(1);
             }
 
@@ -385,7 +392,7 @@ namespace FilmrauschDITSuite.UI.Views
         {
             if (PeerFolderDropZone != null)
             {
-                PeerFolderDropZone.Background = Brush.Parse("#122130");
+                PeerFolderDropZone.Background = GetThemeBrush("BbgBrush", "#0D2236");
             }
         }
 
@@ -393,7 +400,7 @@ namespace FilmrauschDITSuite.UI.Views
         {
             if (PeerFolderDropZone != null)
             {
-                PeerFolderDropZone.Background = Brush.Parse("#0A1118");
+                PeerFolderDropZone.Background = GetThemeBrush("Bg2Brush", "#111A28");
             }
         }
 
@@ -417,7 +424,7 @@ namespace FilmrauschDITSuite.UI.Views
         {
             if (PeerFolderDropZone != null)
             {
-                PeerFolderDropZone.Background = Brush.Parse("#0A1118");
+                PeerFolderDropZone.Background = GetThemeBrush("Bg2Brush", "#111A28");
             }
 
             if (DataContext is not MainWindowViewModel vm) return;
@@ -492,7 +499,7 @@ namespace FilmrauschDITSuite.UI.Views
 
         private void OffloadSource_DragEnter(object? sender, DragEventArgs e)
         {
-            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = Brush.Parse("#142230");
+            if (OffloadSourceDropZone != null) OffloadSourceDropZone.Background = GetThemeBrush("BbgBrush", "#0D2236");
         }
 
         private void OffloadSource_DragLeave(object? sender, DragEventArgs e)
@@ -568,17 +575,17 @@ namespace FilmrauschDITSuite.UI.Views
 
         private void CloudDropZone_DragEnter(object? sender, DragEventArgs e)
         {
-            if (CloudUploadDropZone != null) CloudUploadDropZone.Background = Brush.Parse("#0F2436");
+            if (CloudUploadDropZone != null) CloudUploadDropZone.Background = GetThemeBrush("BbgBrush", "#0D2236");
         }
 
         private void CloudDropZone_DragLeave(object? sender, DragEventArgs e)
         {
-            if (CloudUploadDropZone != null) CloudUploadDropZone.Background = Brush.Parse("#0A1118");
+            if (CloudUploadDropZone != null) CloudUploadDropZone.Background = GetThemeBrush("Bg2Brush", "#111A28");
         }
 
         private async void CloudDropZone_Drop(object? sender, DragEventArgs e)
         {
-            if (CloudUploadDropZone != null) CloudUploadDropZone.Background = Brush.Parse("#0A1118");
+            if (CloudUploadDropZone != null) CloudUploadDropZone.Background = GetThemeBrush("Bg2Brush", "#111A28");
             if (DataContext is not MainWindowViewModel vm) return;
 
             string? text = e.DataTransfer.TryGetText();
@@ -723,17 +730,17 @@ namespace FilmrauschDITSuite.UI.Views
 
         private void ProxyDropZone_DragEnter(object? sender, DragEventArgs e)
         {
-            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = Brush.Parse("#1A170E");
+            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = GetThemeBrush("GbgBrush", "#2A2210");
         }
 
         private void ProxyDropZone_DragLeave(object? sender, DragEventArgs e)
         {
-            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = Brush.Parse("#0A1118");
+            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = GetThemeBrush("Bg2Brush", "#111A28");
         }
 
         private void ProxyDropZone_Drop(object? sender, DragEventArgs e)
         {
-            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = Brush.Parse("#0A1118");
+            if (ProxyQuickDropZone != null) ProxyQuickDropZone.Background = GetThemeBrush("Bg2Brush", "#111A28");
             if (DataContext is not MainWindowViewModel vm) return;
 
             string? text = e.DataTransfer.TryGetText();
@@ -895,7 +902,7 @@ namespace FilmrauschDITSuite.UI.Views
                 GhostDriveLetter.Text = "DIR";
                 GhostDriveName.Text = node.Name;
                 GhostDriveStorage.Text = node.FullPath;
-                VolumeDragGhost.BorderBrush = Brush.Parse("#9EC3E8");
+                VolumeDragGhost.BorderBrush = GetThemeBrush("BlueBrush", "#7CC0FF");
                 VolumeDragGhost.IsVisible = true;
                 StartGhostTracking();
             }
