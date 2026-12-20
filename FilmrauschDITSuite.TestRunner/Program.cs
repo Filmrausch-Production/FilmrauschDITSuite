@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using FilmrauschDITSuite.Core.Engine;
 using FilmrauschDITSuite.Core.Models;
+using FilmrauschDITSuite.Core.Offload;
 using FilmrauschDITSuite.Core.Theming;
 using FilmrauschDITSuite.Core.Security;
 using FilmrauschDITSuite.Core.Sharing;
@@ -2182,6 +2183,74 @@ namespace FilmrauschDITSuite.TestRunner
                             $"WCAG AA FAIL [{p.Theme}] {p.Name}: {p.ForegroundHex} on {p.BackgroundHex} = {ratio:F2}:1 (min {p.MinRatio:F1}:1)");
                     }
                     Console.WriteLine($"  [PASS] All {pairs.Count} Dark & Light token pairs pass WCAG AA (lowest ratio: {lowestRatio:F2}:1 >= 4.5:1)!");
+                }
+
+                // =========================================================================
+                // TEST 32: Phase 2 Mandatory Offload Preflight Plan (Hashed Plan, Collisions,
+                //          Offline-Targets Confirmation & World-State Drift Guard)
+                // =========================================================================
+                Console.WriteLine("\n[TEST 32] Phase 2 Mandatory Offload Preflight Plan (Hashed Plan, Collisions & Drift Guard)...");
+                {
+                    var cleanInput = new OffloadPlanBuildInput
+                    {
+                        SourcePath = @"F:\A_BM4KFR027",
+                        SourceDisplayName = "A_BM4KFR027",
+                        CameraLabel = "A_BM4KFR",
+                        RollLabel = "027",
+                        ResolvedRelativeSubfolder = @"Dreharbeiten\Day27\A_BM4KFR027",
+                        CardRecognizedBySerial = true,
+                        SlotsMatchHardwareIds = true,
+                        SelectedFiles = new List<OffloadSelectableFile>
+                        {
+                            new() { RelativePath = "C001.braw", SizeBytes = 100 * 1024 * 1024, IsSelected = true, PreviewTargetPath = "A027_C001.braw" },
+                            new() { RelativePath = "C002.braw", SizeBytes = 200 * 1024 * 1024, IsSelected = true, PreviewTargetPath = "A027_C002.braw" }
+                        },
+                        Destinations = new List<OffloadDestinationCheck>
+                        {
+                            new() { ResolvedTargetFolder = @"D:\BackupA\A_BM4KFR027", IsOnline = true, HasEnoughSpace = true },
+                            new() { ResolvedTargetFolder = @"E:\BackupB\A_BM4KFR027", IsOnline = true, HasEnoughSpace = true }
+                        }
+                    };
+
+                    var cleanPlan = OffloadExecutionPlanBuilder.Build(cleanInput);
+                    Assert(cleanPlan.ClipsToCopy == 2 && cleanPlan.OnlineDestinationCount == 2 && !cleanPlan.HasBlockingErrors, "Clean preflight plan should pass.");
+                    Assert(cleanPlan.CanConfirm(userConfirmedOnlineTargetsOnly: false), "Clean plan with all targets online must allow confirm.");
+                    Assert(cleanPlan.PlanHash.Length == 64, "PlanHash must be a full SHA-256 hex digest.");
+
+                    // Offline target guard (Decision A2)
+                    var partialInput = new OffloadPlanBuildInput
+                    {
+                        SourcePath = cleanInput.SourcePath,
+                        SelectedFiles = cleanInput.SelectedFiles,
+                        Destinations = new List<OffloadDestinationCheck>
+                        {
+                            new() { ResolvedTargetFolder = @"D:\BackupA\A_BM4KFR027", IsOnline = true, HasEnoughSpace = true },
+                            new() { ResolvedTargetFolder = @"E:\BackupB\A_BM4KFR027", IsOnline = false, HasEnoughSpace = false }
+                        }
+                    };
+                    var partialPlan = OffloadExecutionPlanBuilder.Build(partialInput);
+                    Assert(partialPlan.HasOfflineTargets && partialPlan.OnlineDestinationCount == 1, "Partial plan should report 1 of 2 online.");
+                    Assert(!partialPlan.CanConfirm(false), "Partial plan must block start until online-only checkbox is checked.");
+                    Assert(partialPlan.CanConfirm(true), "Partial plan must allow start once online-only checkbox is checked.");
+
+                    // World-state drift detection: PlanHash MUST differ when drive goes offline
+                    Assert(partialPlan.PlanHash != cleanPlan.PlanHash, "World-state drift must invalidate PlanHash!");
+
+                    // NTFS case-insensitive rename collision must strictly block start
+                    var collidingInput = new OffloadPlanBuildInput
+                    {
+                        SourcePath = cleanInput.SourcePath,
+                        SelectedFiles = new List<OffloadSelectableFile>
+                        {
+                            new() { RelativePath = "C001.braw", SizeBytes = 1024, IsSelected = true, PreviewTargetPath = "SAME_NAME.braw" },
+                            new() { RelativePath = "C002.braw", SizeBytes = 1024, IsSelected = true, PreviewTargetPath = "same_name.braw" }
+                        },
+                        Destinations = cleanInput.Destinations
+                    };
+                    var collidingPlan = OffloadExecutionPlanBuilder.Build(collidingInput);
+                    Assert(collidingPlan.HasBlockingErrors && !collidingPlan.CanConfirm(true), "Case-insensitive rename collision must block start!");
+
+                    Console.WriteLine("  [PASS] Hashed OffloadExecutionPlan, Decision A2 offline confirmation, drift invalidation & NTFS collision blocking!");
                 }
 
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");

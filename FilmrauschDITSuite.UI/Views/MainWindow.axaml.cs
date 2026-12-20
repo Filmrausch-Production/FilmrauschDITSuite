@@ -42,6 +42,7 @@ namespace FilmrauschDITSuite.UI.Views
             Closing += OnMainWindowClosing;
             Closed += OnMainWindowClosed;
             SizeChanged += (_, e) => _subscribedVm?.ApplyResponsiveWindowWidth(e.NewSize.Width);
+            KeyDown += OnMainWindowKeyDown;
 
             // Tunnel DragOver at the Window root so the floating ghost card tracks the cursor
             // smoothly over EVERY control (volume cards, dropzone, empty workspace)
@@ -61,6 +62,35 @@ namespace FilmrauschDITSuite.UI.Views
             {
                 _subscribedVm.RequestOpenSettings += OpenSettingsDialog;
                 _subscribedVm.RequestOpenProjectEditor += OpenProjectEditorDialog;
+            }
+        }
+
+        private void OnMainWindowKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (_subscribedVm == null) return;
+
+            if (_subscribedVm.IsOffloadPreflightModalOpen)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    _subscribedVm.CancelOffloadPreflightModalCommand.Execute(null);
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Enter && _subscribedVm.CanConfirmOffloadPreflight)
+                {
+                    _subscribedVm.ConfirmAndStartOffloadFromPreflightCommand.Execute(null);
+                    e.Handled = true;
+                }
+                return;
+            }
+
+            if (_subscribedVm.IsOffloadViewVisible &&
+                e.Key == Key.Enter &&
+                e.KeyModifiers.HasFlag(KeyModifiers.Control) &&
+                _subscribedVm.CanOpenOffloadPreflight)
+            {
+                _subscribedVm.OpenOffloadPreflightModalCommand.Execute(null);
+                e.Handled = true;
             }
         }
 

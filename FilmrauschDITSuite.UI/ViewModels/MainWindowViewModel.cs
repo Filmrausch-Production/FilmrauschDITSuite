@@ -4432,6 +4432,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             finally
             {
                 IsRunningOffloadPreFlight = false;
+                NotifyOffloadReadySummaryChanged();
             }
         }
 
