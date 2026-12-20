@@ -96,15 +96,15 @@ namespace FilmrauschDITSuite.Core.Engine
                 _hasRate = true;
             }
 
-            // Warm-up: require >= 1.5s elapsed and a valid rate before displaying a numeric ETA
-            if (!_hasRate || _smoothedRateBytesPerSec <= 1.0 || (nowUtc - _startedAt).TotalSeconds < 1.5)
+            // Warm-up: wait 7.5s for transfer speed to stabilize before showing any ETA value
+            if (!_hasRate || _smoothedRateBytesPerSec <= 1.0 || (nowUtc - _startedAt).TotalSeconds < 7.5)
             {
-                return (null, "calculating", "Calculating remaining time...");
+                return (null, string.Empty, "Stabilizing transfer speed...");
             }
 
             double rawSeconds = remainingBytes / _smoothedRateBytesPerSec;
             if (double.IsNaN(rawSeconds) || double.IsInfinity(rawSeconds) || rawSeconds > 86400 * 7)
-                return (null, "calculating", "Calculating remaining time...");
+                return (null, string.Empty, "Stabilizing transfer speed...");
 
             // Rate-limit to at most 1 update per second once an ETA has been emitted
             if (_lastEmittedEta.HasValue && (nowUtc - _lastEmitTime).TotalMilliseconds < 1000.0)

@@ -2440,10 +2440,14 @@ namespace FilmrauschDITSuite.TestRunner
                     var r1 = CombinedProgressCalculator.Compute(jobs, tracker, t0);
                     Assert(Math.Abs(r1.CombinedPercentage - 14.0) < 0.05, $"Expected 14.0% combined, got {r1.CombinedPercentage:F2}%");
                     Assert(Math.Abs(r1.CombinedSpeedMBps - 500.0) < 0.01, $"Expected 500 MB/s combined, got {r1.CombinedSpeedMBps}");
-                    Assert(r1.EtaLabel == "calculating", $"Expected 'calculating' during warm-up, got '{r1.EtaLabel}'");
+                    Assert(string.IsNullOrEmpty(r1.EtaLabel), $"Expected blank ETA during 7.5s warm-up, got '{r1.EtaLabel}'");
 
-                    // After warm-up (+2s), ETA should compute smoothly for 86 GB remaining at 500 MB/s (~176s -> ~3 min)
-                    var r2 = CombinedProgressCalculator.Compute(jobs, tracker, t0.AddSeconds(2.5));
+                    // Still inside warm-up at +5s -> must still suppress ETA
+                    var rWarm = CombinedProgressCalculator.Compute(jobs, tracker, t0.AddSeconds(5.0));
+                    Assert(!rWarm.Remaining.HasValue && string.IsNullOrEmpty(rWarm.EtaLabel), $"Expected suppressed ETA at +5s, got '{rWarm.EtaLabel}'");
+
+                    // After warm-up (+8.5s), ETA should compute smoothly for 86 GB remaining at 500 MB/s (~176s -> ~3 min)
+                    var r2 = CombinedProgressCalculator.Compute(jobs, tracker, t0.AddSeconds(8.5));
                     Assert(r2.Remaining.HasValue && r2.EtaLabel.Contains("min left"), $"Expected readable min ETA, got '{r2.EtaLabel}'");
 
                     // Pausing job 2 removes its 300 MB/s speed, keeps its 90 GB in total, and reports "1 paused"
@@ -2469,16 +2473,19 @@ namespace FilmrauschDITSuite.TestRunner
                     // Monotonic constant-throughput check: ETA must decrease smoothly without large jumps
                     var mono = new MonotonicEtaTracker();
                     double prevSec = double.MaxValue;
-                    for (int s = 0; s < 8; s++)
+                    int emittedCount = 0;
+                    for (int s = 0; s < 14; s++)
                     {
-                        long rem = (100 - s * 5) * 100L * 1024L * 1024L;
+                        long rem = (100 - s * 4) * 100L * 1024L * 1024L;
                         var (eta, _, _) = mono.Update(rem, 500.0 * 1048576.0, false, false, t0.AddSeconds(s * 1.2));
                         if (eta.HasValue)
                         {
+                            emittedCount++;
                             Assert(eta.Value.TotalSeconds <= prevSec + 0.01, $"ETA jumped upward under constant throughput: {prevSec:F1}s -> {eta.Value.TotalSeconds:F1}s");
                             prevSec = eta.Value.TotalSeconds;
                         }
                     }
+                    Assert(emittedCount >= 5, $"Expected >=5 post-warmup ETA emissions, got {emittedCount}");
 
                     Console.WriteLine("  [PASS] 14% byte-weighted combined bar, paused/scanning guards & smooth monotonic ETA verified!");
                 }

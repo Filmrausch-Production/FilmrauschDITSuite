@@ -45,6 +45,10 @@ namespace FilmrauschDITSuite.Core.Engine
                 : instantRate;
             _hasSample = true;
 
+            // Wait 7.5s for throughput to stabilize before surfacing an ETA value
+            if (elapsed.TotalSeconds < 7.5)
+                return null;
+
             if (_smoothedRatePerSec <= 1e-9) return null;
             double secondsLeft = remaining / _smoothedRatePerSec;
             if (double.IsNaN(secondsLeft) || double.IsInfinity(secondsLeft) || secondsLeft > 86400 * 7)
