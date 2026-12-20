@@ -4,15 +4,6 @@
              xmlns:local="using:FilmrauschDITSuite.UI"
              RequestedThemeVariant="Dark">
 
-	<Application.DataTemplates>
-		<local:ViewLocator/>
-	</Application.DataTemplates>
-
-	<Application.Styles>
-		<FluentTheme />
-		<StyleInclude Source="avares://FilmrauschDITSuite/Styles/Components.axaml"/>
-	</Application.Styles>
-
 	<Application.Resources>
 		<ResourceDictionary>
 			<ResourceDictionary.MergedDictionaries>
@@ -28,4 +19,13 @@
 			<SolidColorBrush x:Key="CinematicMuted" Color="#97A3B8"/>
 		</ResourceDictionary>
 	</Application.Resources>
+
+	<Application.DataTemplates>
+		<local:ViewLocator/>
+	</Application.DataTemplates>
+
+	<Application.Styles>
+		<FluentTheme />
+		<StyleInclude Source="avares://FilmrauschDITSuite/Styles/Components.axaml"/>
+	</Application.Styles>
 </Application>

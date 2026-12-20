@@ -3,7 +3,7 @@
 
   <!-- Base Typography -->
   <Style Selector="Window">
-    <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}"/>
+    <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
     <Setter Property="Background" Value="{DynamicResource Bg0Brush}"/>
@@ -34,7 +34,7 @@
   </Style>
 
   <Style Selector="TextBlock.mono">
-    <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}"/>
+    <Setter Property="FontFamily" Value="{DynamicResource MonoFontFamily}"/>
   </Style>
 
   <!-- Cards & Surfaces (Board 20: 10px card radius, 1px hairline border) -->
@@ -63,9 +63,9 @@
 
   <!-- Buttons (Board 20: 8px button radius, high-contrast ink on gold for primary) -->
   <Style Selector="Button.btn-primary">
-    <Setter Property="Background" Value="{StaticResource GoldBrush}"/>
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource GoldBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="FontSize" Value="13"/>
@@ -76,12 +76,12 @@
     <Setter Property="Cursor" Value="Hand"/>
   </Style>
   <Style Selector="Button.btn-primary:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource GoldHoverBrush}"/>
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource GoldHoverBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
   </Style>
   <Style Selector="Button.btn-primary:pressed /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource GoldPressedBrush}"/>
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource GoldPressedBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
   </Style>
   <Style Selector="Button.btn-primary:disabled /template/ ContentPresenter">
     <Setter Property="Opacity" Value="0.45"/>
@@ -102,7 +102,7 @@
   </Style>
   <Style Selector="Button.btn-secondary:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource Bg1Brush}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}"/>
     <Setter Property="Foreground" Value="{DynamicResource TxBrush}"/>
   </Style>
 
@@ -161,7 +161,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Ln2Brush}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="7"/>
-    <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}"/>
+    <Setter Property="FontFamily" Value="{DynamicResource MonoFontFamily}"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="Padding" Value="10,7"/>
   </Style>
@@ -246,12 +246,12 @@
   </Style>
   <Style Selector="Button.theme-card.selected">
     <Setter Property="Background" Value="{DynamicResource GbgBrush}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}"/>
     <Setter Property="BorderThickness" Value="2"/>
   </Style>
   <Style Selector="Button.theme-card.selected:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource GbgBrush}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}"/>
   </Style>
 
   <!-- Always-Navy Left Navigation Rail Button (Boards 21 & 22) -->
@@ -275,11 +275,11 @@
   <Style Selector="Button.rail-nav.active">
     <Setter Property="Background" Value="{DynamicResource RailActiveBgBrush}"/>
     <Setter Property="BorderBrush" Value="#4A3D1D"/>
-    <Setter Property="Foreground" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource GoldBrush}"/>
   </Style>
   <Style Selector="Button.rail-nav.active:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource RailActiveBgBrush}"/>
-    <Setter Property="Foreground" Value="{StaticResource GoldBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource GoldBrush}"/>
   </Style>
   <Style Selector="Button.rail-nav:disabled">
     <Setter Property="Opacity" Value="0.38"/>
