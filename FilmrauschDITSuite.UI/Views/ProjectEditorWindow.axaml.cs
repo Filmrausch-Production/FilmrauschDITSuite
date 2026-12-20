@@ -143,5 +143,13 @@ namespace FilmrauschDITSuite.UI.Views
                 Close();
             }
         }
+
+        private void Duplicate_Click(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is MainWindowViewModel vm && vm.DuplicateEditingProject() != null)
+            {
+                Close();
+            }
+        }
     }
 }

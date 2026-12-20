@@ -1058,6 +1058,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 NavigateTo("Profiles");
             }
 
+            // Keep header Share Sync state strictly scoped to the newly selected project!
+            UpdateShareSyncHeaderBadge(isReal && value.ShareState != null && !string.IsNullOrWhiteSpace(value.ShareState.ShareId)
+                ? ShareSyncState.Live
+                : ShareSyncState.NotShared);
+
             var settings = _stateManager.LoadSettings();
             if (isReal)
             {
@@ -1299,6 +1304,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             EditProjectCustomIgnores = string.Empty;
             EditProjectExcludeModeOption = ProjectExcludeModeOptions[0];
             EditProjectWatchdogPolicyOption = ProjectWatchdogPolicyOptions[0];
+            SyncProjectEditorV12State(null);
 
             RequestOpenProjectEditor?.Invoke();
         }
@@ -1405,6 +1411,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 ProjectWatchdogSwitchPolicy.StopOnSwitch => ProjectWatchdogPolicyOptions[2],
                 _ => ProjectWatchdogPolicyOptions[0]
             };
+            SyncProjectEditorV12State(ActiveProject);
 
             RequestOpenProjectEditor?.Invoke();
         }
@@ -1460,7 +1467,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
                     existing.OffloadFolderTemplate = OffloadFolderTemplate?.Trim() ?? string.Empty;
                     existing.OffloadRenameRules = OffloadRenameRules.ToList();
                     existing.OffloadVerificationMode = EditProjectOffloadVerificationMode;
-                    existing.OffloadSkipExistingVerified = EditProjectOffloadSkipExisting;
+                    existing.OffloadVerifyTiming = OffloadVerificationTiming;
+                    existing.OffloadSkipExistingVerified = OffloadSkipExistingVerified;
+                    existing.OffloadIgnoreHiddenFiles = OffloadIgnoreHiddenFiles;
                     existing.OffloadDoubleVerifySource = EditProjectOffloadDoubleVerify;
                     existing.OffloadAutoEjectSource = EditProjectOffloadAutoEject;
                     existing.OffloadFakeFormatBeforeEject = EditProjectOffloadFakeFormat;
@@ -1502,7 +1511,9 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 OffloadFolderTemplate = OffloadFolderTemplate?.Trim() ?? string.Empty,
                 OffloadRenameRules = OffloadRenameRules.ToList(),
                 OffloadVerificationMode = EditProjectOffloadVerificationMode,
-                OffloadSkipExistingVerified = EditProjectOffloadSkipExisting,
+                OffloadVerifyTiming = OffloadVerificationTiming,
+                OffloadSkipExistingVerified = OffloadSkipExistingVerified,
+                OffloadIgnoreHiddenFiles = OffloadIgnoreHiddenFiles,
                 OffloadDoubleVerifySource = EditProjectOffloadDoubleVerify,
                 OffloadAutoEjectSource = EditProjectOffloadAutoEject,
                 OffloadFakeFormatBeforeEject = EditProjectOffloadFakeFormat,
@@ -1510,7 +1521,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 OffloadAllowSubfolderFakeFormat = EditProjectOffloadAllowSubfolderFakeFormat,
                 ExcludeMode = excludeMode,
                 CustomIgnores = EditProjectCustomIgnores?.Trim() ?? string.Empty,
-                WatchdogPolicy = policy
+                WatchdogPolicy = policy,
+                ShareState = null
             };
             created.ApplyShootDayScheduleRows(EditProjectShootDays);
             SaveOffloadAutoProxyToProject(created);

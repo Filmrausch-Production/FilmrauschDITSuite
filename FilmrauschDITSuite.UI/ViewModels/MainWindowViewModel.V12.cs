@@ -432,6 +432,124 @@ namespace FilmrauschDITSuite.UI.ViewModels
         [ObservableProperty] private bool _editProjectShareIncludeCardSerials = false;
         [ObservableProperty] private string _editProjectDeviceAlias = string.Empty;
         [ObservableProperty] private ObservableCollection<ShareDeviceEntry> _editProjectShareDevices = new();
+        [ObservableProperty] private ObservableCollection<ProjectCameraMemory> _editProjectCameras = new();
+        [ObservableProperty] private ObservableCollection<ProjectOffloadPreset> _editProjectDiffPresets = new();
+        [ObservableProperty] private bool _isEditingExistingProject = false;
+
+        /// <summary>
+        /// Resets or loads all v1.2 editor tabs (Cameras &amp; Presets, Verification Mode, Sharing)
+        /// so creating a New Project ALWAYS starts with a 100% blank configuration and zero live sync!
+        /// </summary>
+        public void SyncProjectEditorV12State(DitProject? existingProject)
+        {
+            EditProjectCameras.Clear();
+            EditProjectDiffPresets.Clear();
+            EditProjectShareDevices.Clear();
+            EditProjectSharePassword = string.Empty;
+
+            if (existingProject == null)
+            {
+                IsEditingExistingProject = false;
+                EditProjectShareUrl = string.Empty;
+                EditProjectShareRoleIndex = 1;
+                EditProjectShareLiveSync = false;
+                EditProjectShareIncomingPolicyIndex = 0;
+                EditProjectShareIncludeCardSerials = false;
+                OffloadVerificationTiming = OffloadVerificationTiming.AtEndOfTransfer;
+                OffloadSkipExistingVerified = true;
+                OffloadIgnoreHiddenFiles = true;
+            }
+            else
+            {
+                IsEditingExistingProject = true;
+                foreach (var c in existingProject.CameraMemories) EditProjectCameras.Add(c);
+                foreach (var p in existingProject.DiffPresets) EditProjectDiffPresets.Add(p);
+
+                OffloadVerificationTiming = existingProject.OffloadVerifyTiming;
+                OffloadSkipExistingVerified = existingProject.OffloadSkipExistingVerified;
+                OffloadIgnoreHiddenFiles = existingProject.OffloadIgnoreHiddenFiles;
+
+                if (existingProject.ShareState != null && !string.IsNullOrWhiteSpace(existingProject.ShareState.ShareId))
+                {
+                    var savedKey = _stateManager.LoadShareProjectKey(existingProject.ShareState.ShareId);
+                    EditProjectShareUrl = savedKey != null
+                        ? ProjectShareCrypto.BuildShareUrl(existingProject.ShareState.ServerBaseUrl, existingProject.ShareState.ShareId, savedKey)
+                        : $"{existingProject.ShareState.ServerBaseUrl.TrimEnd('/')}/p/{existingProject.ShareState.ShareId}";
+                    EditProjectShareRoleIndex = existingProject.ShareState.DefaultImportRole == ShareRole.ReadOnly ? 0 : 1;
+                    EditProjectShareLiveSync = existingProject.ShareState.LiveSyncEnabled;
+                    EditProjectShareIncomingPolicyIndex = existingProject.ShareState.IncomingPolicy == ShareIncomingPolicy.ApplyAutomatically ? 1 : 0;
+                    EditProjectShareIncludeCardSerials = existingProject.ShareState.IncludeOwnCardSerialsInPresets;
+                }
+                else
+                {
+                    EditProjectShareUrl = string.Empty;
+                    EditProjectShareRoleIndex = 1;
+                    EditProjectShareLiveSync = false;
+                    EditProjectShareIncomingPolicyIndex = 0;
+                    EditProjectShareIncludeCardSerials = false;
+                }
+            }
+
+            OnPropertyChanged(nameof(IsOffloadVerifyAtEnd));
+            OnPropertyChanged(nameof(IsOffloadVerifyPerClip));
+            OnPropertyChanged(nameof(OffloadVerifyTimingChipText));
+        }
+
+        [RelayCommand]
+        private void DuplicateActiveProject()
+        {
+            var duplicated = DuplicateProjectInternal(ActiveProject);
+            if (duplicated == null) return;
+            IsProjectPanelOpen = false;
+            ShowGlobalStatus($"Duplicated project as '{duplicated.Name}' (fresh Project ID, sharing/live sync detached).");
+        }
+
+        public DitProject? DuplicateEditingProject()
+        {
+            var src = !string.IsNullOrEmpty(_editingProjectId)
+                ? Projects.FirstOrDefault(p => string.Equals(p.ProjectId, _editingProjectId, StringComparison.OrdinalIgnoreCase))
+                : ActiveProject;
+            return DuplicateProjectInternal(src);
+        }
+
+        private DitProject? DuplicateProjectInternal(DitProject? source)
+        {
+            if (source == null || IsNoProject(source)) return null;
+
+            string baseName = $"{source.Name.Trim()} (Copy)";
+            string uniqueName = baseName;
+            int copyIdx = 2;
+            while (Projects.Any(p => string.Equals(p.Name, uniqueName, StringComparison.OrdinalIgnoreCase)))
+            {
+                uniqueName = $"{source.Name.Trim()} (Copy {copyIdx++})";
+            }
+
+            // Deep-clone configuration via JSON, then assign a brand-new ProjectId, fresh roll counters,
+            // and explicitly clear ShareState so the duplicate NEVER syncs into the original project!
+            string rawJson = JsonSerializer.Serialize(source);
+            var clone = JsonSerializer.Deserialize<DitProject>(rawJson);
+            if (clone == null) return null;
+
+            clone.ProjectId = Guid.NewGuid().ToString();
+            clone.Name = uniqueName;
+            clone.ShareState = null; // NEVER inherit live sync / share link from original!
+            foreach (var cam in clone.CameraMemories)
+            {
+                cam.LastRollLabel = "000";
+                cam.UsesLastCompletedRollSemantics = true;
+            }
+            foreach (var slot in clone.BackupSlots)
+            {
+                slot.SlotId = Guid.NewGuid().ToString("N");
+                slot.HardwareIdHistory.Clear();
+            }
+
+            Projects.Add(clone);
+            PersistRealProjects();
+            ActiveProject = clone;
+            ShowProfilesBanner($"Duplicated '{source.Name}' → '{clone.Name}' (blank share state, fresh roll counters).");
+            return clone;
+        }
 
         // Import Shared Project Modal (Board 09)
         [ObservableProperty] private bool _isImportShareOverlayOpen = false;

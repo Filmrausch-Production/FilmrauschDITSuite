@@ -462,7 +462,7 @@
 								<StackPanel Spacing="8">
 									<TextBlock Text="CAMERAS — AUTO-FILL SOURCE FOR CAMERA &amp; ROLL" FontSize="11" FontWeight="Bold" Foreground="#DFCA9B" LetterSpacing="0.8"/>
 									<TextBlock Text="Known camera = last roll + 1. Typing a new camera on the Offload page starts at 001 and adds it automatically when offload starts." FontSize="11" Foreground="#71717A" TextWrapping="Wrap"/>
-									<ItemsControl ItemsSource="{Binding ActiveProject.CameraMemories}">
+									<ItemsControl ItemsSource="{Binding EditProjectCameras}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:ProjectCameraMemory">
 												<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
@@ -484,7 +484,7 @@
 								<StackPanel Spacing="8">
 									<TextBlock Text="DIFFERENCE-ONLY PRESETS (CREATED VIA OVERRIDE...)" FontSize="11" FontWeight="Bold" Foreground="#9EC3E8" LetterSpacing="0.8"/>
 									<TextBlock Text="Auto-start only runs when preflight is 100% clean: zero conflicts, zero errors, all destinations online." FontSize="11" Foreground="#71717A"/>
-									<ItemsControl ItemsSource="{Binding ActiveProject.DiffPresets}">
+									<ItemsControl ItemsSource="{Binding EditProjectDiffPresets}">
 										<ItemsControl.ItemTemplate>
 											<DataTemplate x:DataType="models:ProjectOffloadPreset">
 												<Border Background="#05080C" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
@@ -517,6 +517,8 @@
 											<TextBlock Text="Settings only — never footage. The decryption key lives after # in the URL and never reaches dit.filmrausch-production.com." FontSize="11" Foreground="#A1A1AA" TextWrapping="Wrap"/>
 										</StackPanel>
 										<Button Grid.Column="1" Content="Create Share Link" Command="{Binding CreateProjectShareLinkCommand}"
+                                                IsEnabled="{Binding IsEditingExistingProject}"
+                                                ToolTip.Tip="Save the new project first before creating a share link."
                                                 Background="#DFCA9B" Foreground="Black" FontWeight="Bold" FontSize="11.5" Padding="14,7" CornerRadius="5" VerticalAlignment="Center"/>
 									</Grid>
 									<TextBox Text="{Binding EditProjectShareUrl}" IsReadOnly="True" PlaceholderText="Click 'Create Share Link' to generate an E2E encrypted link..." Background="#05080C" Foreground="#DFCA9B" BorderBrush="#2A2A2A"/>
@@ -548,17 +550,23 @@
 					<TextBlock Text="{Binding ProjectValidationError}" Foreground="#FCA5A5" FontSize="12"/>
 				</Border>
 
-				<Grid ColumnDefinitions="Auto, *, Auto, Auto">
+				<Grid ColumnDefinitions="Auto, Auto, *, Auto, Auto">
 					<Button Grid.Column="0" Content="Delete Project" Click="Delete_Click"
                             IsVisible="{Binding CanDeleteEditingProject}"
-                            Height="40" Padding="16,0" CornerRadius="4"
+                            Height="40" Padding="16,0" Margin="0,0,8,0" CornerRadius="4"
                             Background="#0A1118" Foreground="#EF4444" BorderBrush="#EF4444" BorderThickness="1" VerticalContentAlignment="Center"/>
 
-					<Button Grid.Column="2" Content="Cancel" Click="Cancel_Click"
+					<Button Grid.Column="1" Content="Duplicate Project" Click="Duplicate_Click"
+                            IsVisible="{Binding IsEditingExistingProject}"
+                            ToolTip.Tip="Create a clean copy of this project's settings (new Project ID, no live-sync link)"
+                            Height="40" Padding="16,0" CornerRadius="4"
+                            Background="#0A1118" Foreground="#9EC3E8" BorderBrush="#2A2A2A" BorderThickness="1" VerticalContentAlignment="Center"/>
+
+					<Button Grid.Column="3" Content="Cancel" Click="Cancel_Click"
                             Height="40" Padding="22,0" Margin="0,0,10,0" CornerRadius="4"
                             Background="#0A1118" Foreground="#E8ECEF" BorderBrush="#71717A" BorderThickness="1" VerticalContentAlignment="Center"/>
 
-					<Button Grid.Column="3" Content="Save Project" Click="Save_Click"
+					<Button Grid.Column="4" Content="Save Project" Click="Save_Click"
                             Height="40" Padding="24,0" CornerRadius="4"
                             Background="#DFCA9B" Foreground="Black" FontWeight="Bold" VerticalContentAlignment="Center"/>
 				</Grid>
