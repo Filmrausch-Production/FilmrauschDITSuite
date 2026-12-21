@@ -1143,6 +1143,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
             }
             LoadProjectOffloadConfiguration(value);
             SyncCustomAutofillFieldsFromProject(isReal ? value : null);
+            RefreshPlatformLinkStateFromProject(isReal ? value : null);
             RebuildFilteredProfileLists();
             RebuildOffloadPresetsList();
             RebuildCloudTargetsList();
@@ -3555,6 +3556,11 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
                 ShowReportsBanner($"Exported Daily PDF Report ({selected.Count} run(s) marked as summarized): {Path.GetFileName(writtenPath)}");
                 OpenFileWithDefaultApp(writtenPath);
+
+                if (ActiveProject?.PlatformLink?.IsPaired == true && ActiveProject.PlatformLink.AutoUploadDailyReports)
+                {
+                    _ = TryUploadExportedPdfToPlatformAsync(selected, writtenPath, explicitUserAction: false);
+                }
             }
             catch (Exception ex)
             {

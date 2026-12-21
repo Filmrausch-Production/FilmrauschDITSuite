@@ -23,6 +23,7 @@ using FilmrauschDITSuite.IO.Feedback;
 using FilmrauschDITSuite.IO.Media;
 using FilmrauschDITSuite.IO.MHL;
 using FilmrauschDITSuite.IO.Offload;
+using FilmrauschDITSuite.IO.Platform;
 using FilmrauschDITSuite.IO.Reporting;
 using FilmrauschDITSuite.IO.Sharing;
 
@@ -2718,6 +2719,101 @@ namespace FilmrauschDITSuite.TestRunner
                     }
                 }
 
+                // =========================================================================
+                // TEST 41: Web Production Platform Sync v2.0 (/api/v1/platform/*)
+                //          X-FR-* Ed25519 Signing, Hash-of-Hashes Multipart PDF Upload,
+                //          25 MiB & %PDF- Guards, Context Merge & Unlink
+                // =========================================================================
+                Console.WriteLine("\n[TEST 41] Web Production Platform Sync v2.0 (Pairing, Context Pull, Multipart Hash-of-Hashes PDF Upload & Unlink)...");
+                {
+                    var pDir = Path.Combine(Path.GetTempPath(), $"Filmrausch_PlatformV2_{Guid.NewGuid():N}");
+                    Directory.CreateDirectory(pDir);
+                    try
+                    {
+                        var dev = ProjectShareCrypto.CreateNewDeviceIdentity("DIT Cart 01");
+                        string? verifiedMultipartBodySha = null;
+                        int registerCalls = 0;
+
+                        var mockHandler = new MockPlatformV2Handler(dev.PublicKeyBase64Url,
+                            onRegister: () => registerCalls++,
+                            onMultipartVerified: sha => verifiedMultipartBodySha = sha);
+
+                        using var client = new PlatformSyncClient(dev, "https://dit.filmrausch-production.com", mockHandler);
+
+                        // 1. Pairing code normalization + Pair
+                        Assert(PlatformSyncClient.NormalizePairingCode(" fr7k-92xm ") == "FR7K92XM", "Pairing code normalization failed");
+                        var pairRes = await client.PairDeviceAsync("fr7k-92xm", "local-proj-1", "Kuestenlicht", "1.2.2");
+                        Assert(pairRes.IsSuccess && pairRes.Data != null && pairRes.Data.ProjectPublicId == "prj_test123" && registerCalls == 1,
+                            $"PairDeviceAsync failed: {pairRes.ErrorCode} {pairRes.ErrorMessage}");
+
+                        // 2. Pull context + ApplyContextToProject
+                        var ctxRes = await client.PullProjectContextAsync("prj_test123");
+                        Assert(ctxRes.IsSuccess && ctxRes.Data != null && ctxRes.Data.ShootDays.Count == 2, "PullProjectContextAsync failed");
+
+                        var localProj = new DitProject
+                        {
+                            Name = "Kuestenlicht",
+                            PlatformLink = new ProjectPlatformLinkState { IsPaired = true, ProjectPublicId = "prj_test123" }
+                        };
+                        int daysMerged = PlatformSyncClient.ApplyContextToProject(localProj, ctxRes.Data!);
+                        Assert(daysMerged == 2 && localProj.ProductionCompany == "Filmrausch Produktion" &&
+                               localProj.Cinematographer == "Alex Weber" && localProj.DitOperator == "Kim Meyer" &&
+                               localProj.ShootDayNames[1] == "Hafenpier Nord",
+                            "ApplyContextToProject did not merge shoot days & crew properly");
+
+                        // 3. Reject non-PDF file before transmitting
+                        string badFile = Path.Combine(pDir, "not_a_pdf.pdf");
+                        File.WriteAllText(badFile, "HELLO_NOT_A_PDF");
+                        var badRes = await client.UploadDailyReportAsync("prj_test123", new PlatformReportMetadata { Filename = "bad.pdf" }, badFile);
+                        Assert(!badRes.IsSuccess && badRes.ErrorCode == "invalid_pdf", "Non-PDF must be rejected locally");
+
+                        // 4. Valid PDF + hash-of-hashes Ed25519 multipart upload
+                        string goodPdf = Path.Combine(pDir, "Kuestenlicht_Day01_2026-06-10_DIT_Report.pdf");
+                        File.WriteAllBytes(goodPdf, Encoding.ASCII.GetBytes("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n"));
+
+                        var rec = new TransferRecord
+                        {
+                            JobName = "Offload A001",
+                            JobType = "Offload",
+                            Status = "Completed",
+                            ShootDayNumber = 1,
+                            ShootDayDateIso = "2026-06-10",
+                            VerificationMode = "xxHash3-64",
+                            FilesCopied = 2,
+                            TotalBytesTransferred = 1024L * 1024 * 100,
+                            AverageSpeedMBps = 420.5,
+                            DurationSeconds = 12.5,
+                            Locations = new List<string> { @"D:\RAID_A\Kuestenlicht", @"E:\SHUTTLE_B\Kuestenlicht" },
+                            Files = new List<TransferFileRecord>
+                            {
+                                new() { FileName = "A001_C001.braw", Status = "Verified", ActionKind = "Copied", SizeBytes = 50_000_000, Codec = "Blackmagic RAW", DurationSeconds = 30.5 },
+                                new() { FileName = "A001_C002.braw", Status = "Verified", ActionKind = "Copied", SizeBytes = 50_000_000, Codec = "Blackmagic RAW", DurationSeconds = 45.0 }
+                            }
+                        };
+
+                        var meta = PlatformSyncClient.BuildReportMetadata(new[] { rec }, localProj, goodPdf, "Kim Meyer", "1.2.2");
+                        Assert(meta.FilesVerified == 2 && meta.VerifiedPercent == 100.0 && meta.Codecs["Blackmagic RAW"] == 2 && Math.Abs(meta.TotalRuntimeSeconds - 75.5) < 0.01,
+                            "BuildReportMetadata aggregation mismatch");
+
+                        var upRes = await client.UploadDailyReportAsync("prj_test123", meta, goodPdf);
+                        Assert(upRes.IsSuccess && upRes.Data != null && upRes.Data.DriveStatus == "uploaded" && !string.IsNullOrEmpty(verifiedMultipartBodySha),
+                            $"UploadDailyReportAsync failed: {upRes.ErrorCode} {upRes.ErrorMessage}");
+
+                        // 5. List synced reports + Unlink
+                        var listRes = await client.ListSyncedReportsAsync("prj_test123");
+                        Assert(listRes.IsSuccess && listRes.Data != null && listRes.Data.Count == 1, "ListSyncedReportsAsync failed");
+
+                        var unlinkRes = await client.UnlinkDeviceAsync("prj_test123");
+                        Assert(unlinkRes.IsSuccess, $"UnlinkDeviceAsync failed: {unlinkRes.ErrorCode}");
+
+                        Console.WriteLine("  [PASS] All 5 /api/v1/platform/* endpoints, X-FR-* Ed25519 hash-of-hashes multipart upload, %PDF- guard & context merge verified!");
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(pDir, true); } catch { }
+                    }
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {
@@ -2969,6 +3065,132 @@ namespace FilmrauschDITSuite.TestRunner
                 foreach (var kv in ProjectShareCrypto.BuildSignedHeaders(dev, "POST", $"/api/v1/shares/{sid}/ops", huge))
                     req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
                 return http.SendAsync(req).GetAwaiter().GetResult().StatusCode == HttpStatusCode.RequestEntityTooLarge;
+            }
+
+            private static HttpResponseMessage JsonResp(HttpStatusCode code, object obj)
+                => new(code) { Content = new StringContent(JsonSerializer.Serialize(obj), Encoding.UTF8, "application/json") };
+        }
+
+        private sealed class MockPlatformV2Handler : HttpMessageHandler
+        {
+            private readonly string _pubKey;
+            private readonly Action _onRegister;
+            private readonly Action<string> _onMultipartVerified;
+            private readonly List<object> _uploadedReports = new();
+
+            public MockPlatformV2Handler(string pubKey, Action onRegister, Action<string> onMultipartVerified)
+            {
+                _pubKey = pubKey;
+                _onRegister = onRegister;
+                _onMultipartVerified = onMultipartVerified;
+            }
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+            {
+                string path = request.RequestUri!.PathAndQuery;
+                var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
+
+                if (request.Content is MultipartFormDataContent mp)
+                {
+                    byte[]? metaBytes = null;
+                    byte[]? pdfBytes = null;
+                    foreach (var part in mp)
+                    {
+                        string? name = part.Headers.ContentDisposition?.Name?.Trim('"');
+                        if (name == "metadata") metaBytes = await part.ReadAsByteArrayAsync(cancellationToken);
+                        else if (name == "pdf") pdfBytes = await part.ReadAsByteArrayAsync(cancellationToken);
+                    }
+                    if (metaBytes == null || pdfBytes == null)
+                        return JsonResp(HttpStatusCode.BadRequest, new { error = "missing_parts", message = "Missing multipart fields" });
+
+                    string metaSha = Convert.ToHexString(SHA256.HashData(metaBytes)).ToLowerInvariant();
+                    string pdfSha = Convert.ToHexString(SHA256.HashData(pdfBytes)).ToLowerInvariant();
+                    byte[] hashOfHashes = Encoding.UTF8.GetBytes($"{metaSha}\n{pdfSha}");
+
+                    if (!ProjectShareCrypto.VerifySignedHeaders(_pubKey, request.Method.Method, path, hashOfHashes, headers))
+                        return JsonResp(HttpStatusCode.Unauthorized, new { error = "invalid_signature", message = "Multipart Ed25519 signature mismatch" });
+
+                    _onMultipartVerified(headers["X-FR-Body-Sha256"]);
+                    _uploadedReports.Add(new
+                    {
+                        report_id = "rep_001",
+                        report_uuid = "uuid-1",
+                        shoot_date = "2026-06-10",
+                        pdf_sha256 = pdfSha,
+                        drive_status = "uploaded",
+                        drive_web_view_link = "https://drive.google.com/file/d/1AbC/view",
+                        stored_utc = DateTime.UtcNow.ToString("O")
+                    });
+
+                    return JsonResp(HttpStatusCode.Created, new
+                    {
+                        report_id = "rep_001",
+                        report_uuid = "uuid-1",
+                        shoot_day_id = 12,
+                        drive_status = "uploaded",
+                        drive_file_id = "1AbC",
+                        drive_web_view_link = "https://drive.google.com/file/d/1AbC/view",
+                        stored_utc = DateTime.UtcNow.ToString("O")
+                    });
+                }
+
+                byte[] rawBody = request.Content != null ? await request.Content.ReadAsByteArrayAsync(cancellationToken) : Array.Empty<byte>();
+                if (!ProjectShareCrypto.VerifySignedHeaders(_pubKey, request.Method.Method, path, rawBody, headers))
+                    return JsonResp(HttpStatusCode.Unauthorized, new { error = "invalid_signature", message = "Ed25519 signature mismatch" });
+
+                if (request.Method == HttpMethod.Post && path == "/api/v1/devices/register")
+                {
+                    _onRegister();
+                    return JsonResp(HttpStatusCode.Created, new { status = "registered" });
+                }
+
+                if (request.Method == HttpMethod.Post && path == "/api/v1/platform/pair")
+                {
+                    return JsonResp(HttpStatusCode.OK, new
+                    {
+                        organization_public_id = "org_fr01",
+                        organization_name = "Filmrausch Produktion",
+                        project_public_id = "prj_test123",
+                        project_title = "Küstenlicht",
+                        drive_connected = true,
+                        linked_utc = DateTime.UtcNow.ToString("O")
+                    });
+                }
+
+                if (request.Method == HttpMethod.Get && path == "/api/v1/platform/projects/prj_test123/context")
+                {
+                    return JsonResp(HttpStatusCode.OK, new
+                    {
+                        project = new
+                        {
+                            public_id = "prj_test123",
+                            title = "Küstenlicht",
+                            project_type = "short_film",
+                            phase = "shoot",
+                            organization_name = "Filmrausch Produktion",
+                            organization_logo_url = "https://dit.filmrausch-production.com/logo.png"
+                        },
+                        shoot_days = new[]
+                        {
+                            new { id = 12, day_number = 1, shoot_date = "2026-06-10", location_name = "Hafenpier Nord" },
+                            new { id = 13, day_number = 2, shoot_date = "2026-06-11", location_name = "Leuchtturm Süd" }
+                        },
+                        key_crew = new[]
+                        {
+                            new { display_name = "Alex Weber", department = "Kamera", function_name = "DoP" },
+                            new { display_name = "Kim Meyer", department = "Kamera", function_name = "DIT" }
+                        },
+                        updated_utc = DateTime.UtcNow.ToString("O")
+                    });
+                }
+
+                if (request.Method == HttpMethod.Get && path == "/api/v1/platform/projects/prj_test123/reports")
+                    return JsonResp(HttpStatusCode.OK, _uploadedReports);
+
+                if (request.Method == HttpMethod.Delete && path == "/api/v1/platform/projects/prj_test123/pair")
+                    return JsonResp(HttpStatusCode.OK, new { status = "unlinked" });
+
+                return JsonResp(HttpStatusCode.NotFound, new { error = "not_found", message = path });
             }
 
             private static HttpResponseMessage JsonResp(HttpStatusCode code, object obj)

@@ -1291,6 +1291,11 @@
 									<Button Content="Verify ASC-MHL" Command="{Binding OpenMhlVerifierModalCommand}"
                                             ToolTip.Tip="Cryptographically verify any drive or folder against its ASC-MHL v2.0 chain"
                                             Classes="btn-secondary"/>
+									<Button Content="Send PDF to platform" Command="{Binding UploadDailyPdfToPlatformCommand}"
+                                            IsVisible="{Binding IsActiveProjectPlatformPaired}"
+                                            IsEnabled="{Binding !IsExportingReport}"
+                                            ToolTip.Tip="Upload Daily PDF Report &amp; offload metrics to the paired project on dit.filmrausch-production.com"
+                                            Classes="btn-secondary"/>
 									<Button Content="Send PDF to cloud" Command="{Binding SendActiveDailyPdfToCloudCommand}"
                                             IsEnabled="{Binding !IsExportingReport}"
                                             Classes="btn-secondary"/>

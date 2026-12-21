@@ -644,10 +644,57 @@
 					</ScrollViewer>
 				</TabItem>
 
-				<!-- TAB 6: SHARING & LIVE DELTA SYNC (Board 08 / Spec D1–D7) -->
+				<!-- TAB 6: SHARING & LIVE DELTA SYNC (Board 08 / Spec D1–D7 + v2.0 Web Platform Sync) -->
 				<TabItem Header="Sharing">
 					<ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
 						<StackPanel Spacing="14" Margin="0,0,6,0">
+							<!-- v2.0 OPT-IN WEB PRODUCTION PLATFORM PAIRING -->
+							<Border Classes="card">
+								<StackPanel Spacing="10">
+									<Grid ColumnDefinitions="*, Auto">
+										<StackPanel Grid.Column="0" Spacing="2">
+											<TextBlock Text="Web Production Platform (dit.filmrausch-production.com)" Classes="card-title"/>
+											<TextBlock Text="Pair this project with an 8-character code from the Web Dashboard to pull shoot days &amp; crew and auto-upload Daily PDF Reports to Google Drive." FontSize="12" Foreground="{DynamicResource Tx2Brush}" TextWrapping="Wrap"/>
+										</StackPanel>
+										<Border Grid.Column="1" IsVisible="{Binding IsPlatformPaired}" Classes="chip-mint" VerticalAlignment="Center">
+											<TextBlock Text="Paired" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MintBrush}"/>
+										</Border>
+									</Grid>
+
+									<!-- Unpaired State -->
+									<Grid IsVisible="{Binding !IsPlatformPaired}" ColumnDefinitions="*, 10, Auto">
+										<TextBox Grid.Column="0" Text="{Binding EditPlatformPairingCode}" PlaceholderText="Pairing code (e.g. FR7K-92XM)" Classes="field-mono" IsEnabled="{Binding IsEditingExistingProject}"/>
+										<Button Grid.Column="2" Content="Pair with Web Project" Command="{Binding PairWithWebPlatformCommand}"
+                                                IsEnabled="{Binding IsEditingExistingProject}"
+                                                ToolTip.Tip="Save the project first, then enter the 8-character pairing code from W03."
+                                                Classes="btn-primary"/>
+									</Grid>
+
+									<!-- Paired State -->
+									<StackPanel IsVisible="{Binding IsPlatformPaired}" Spacing="8">
+										<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8">
+											<Grid ColumnDefinitions="*, Auto">
+												<StackPanel Grid.Column="0" Spacing="2">
+													<TextBlock Text="{Binding PlatformPairedTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}"/>
+													<TextBlock FontSize="11.5" Foreground="{DynamicResource Tx2Brush}">
+														<Run Text="{Binding PlatformPairedOrganization}"/>
+														<Run Text="  ·  "/>
+														<Run Text="{Binding PlatformDriveStatusText}"/>
+													</TextBlock>
+												</StackPanel>
+												<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+													<Button Content="Pull shoot days &amp; crew" Command="{Binding PullWebPlatformContextCommand}" IsEnabled="{Binding !IsPlatformSyncBusy}" Classes="btn-secondary btn-sm"/>
+													<Button Content="Unlink" Command="{Binding UnlinkWebPlatformCommand}" IsEnabled="{Binding !IsPlatformSyncBusy}" Classes="btn-danger btn-sm"/>
+												</StackPanel>
+											</Grid>
+										</Border>
+										<CheckBox IsChecked="{Binding EditPlatformAutoUploadReports}" Content="Automatically upload Daily PDF Report to Web Platform on export" Foreground="{DynamicResource TxBrush}" FontSize="12"/>
+									</StackPanel>
+
+									<TextBlock IsVisible="{Binding HasPlatformSyncStatusMessage}" Text="{Binding PlatformSyncStatusMessage}" FontSize="12" Foreground="{DynamicResource BlueBrush}" TextWrapping="Wrap"/>
+								</StackPanel>
+							</Border>
+
 							<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource MintBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
 								<StackPanel Spacing="10">
 									<Grid ColumnDefinitions="*, Auto">

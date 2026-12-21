@@ -149,6 +149,9 @@ namespace FilmrauschDITSuite.Core.Models
         public List<ProjectOffloadPreset> DiffPresets { get; set; } = new();
         public ProjectShareState? ShareState { get; set; }
 
+        // v2.0 Opt-In Web Production Platform Link (dit.filmrausch-production.com)
+        public ProjectPlatformLinkState? PlatformLink { get; set; }
+
         /// <summary>
         /// Backward-compatible v1.1 -> v1.2 migration: populates BackupSlots from legacy OffloadDestinationRoots
         /// without losing any existing user project data.
