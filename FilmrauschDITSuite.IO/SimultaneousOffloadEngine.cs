@@ -1186,6 +1186,7 @@ namespace FilmrauschDITSuite.IO
                     RelativePath = f.RelativePath,
                     FileName = Path.GetFileName(f.RelativePath),
                     SizeBytes = f.Size,
+                    LastWriteUtcTicks = f.LastWriteUtc.Ticks,
                     IsSelected = true
                 })
                 .ToList();

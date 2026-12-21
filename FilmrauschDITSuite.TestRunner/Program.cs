@@ -2814,6 +2814,75 @@ namespace FilmrauschDITSuite.TestRunner
                     }
                 }
 
+                // =========================================================================
+                // TEST 42: Track A5 — Split-Card Multi-Offload Coverage Tracker & Smart
+                //          Fake-Format Unlock on Final Split Offload
+                // =========================================================================
+                Console.WriteLine("\n[TEST 42] Track A5 (Split-Card Multi-Offload Coverage Tracker & Auto Fake-Format Unlock)...");
+                {
+                    var scDir = Path.Combine(Path.GetTempPath(), $"Filmrausch_SplitCard_{Guid.NewGuid():N}");
+                    string cardRoot = Path.Combine(scDir, "CardA");
+                    string storageJson = Path.Combine(scDir, "coverage.json");
+                    Directory.CreateDirectory(cardRoot);
+                    try
+                    {
+                        var svc = new CardBackupCoverageService(storageJson);
+                        string cardKey = CardBackupCoverageService.ComputeCardKey("SN_CFX_998877", "ABCD1234", cardRoot);
+
+                        var cardFiles = new List<CardClipFingerprint>();
+                        for (int i = 1; i <= 4; i++)
+                        {
+                            string p = Path.Combine(cardRoot, $"C00{i}.braw");
+                            File.WriteAllText(p, $"CLIP_DATA_{i}_CONTENT");
+                            var fi = new FileInfo(p);
+                            cardFiles.Add(new CardClipFingerprint($"C00{i}.braw", fi.Length, fi.LastWriteTimeUtc.Ticks));
+                        }
+
+                        var destDay1 = new List<string> { @"D:\BackupA\Day01\CamA_001", @"E:\BackupB\Day01\CamA_001" };
+                        var destDay2 = new List<string> { @"D:\BackupA\Day02\CamA_002", @"E:\BackupB\Day02\CamA_002" };
+
+                        // Split Offload 1: Only C001 & C002 selected -> Fake-Format MUST stay LOCKED!
+                        var eval1 = svc.EvaluateSplitCoverage(cardKey, cardFiles, new HashSet<string> { "C001.braw", "C002.braw" }, destDay1, 2);
+                        Assert(!eval1.IsFinalSplitOffload && !eval1.CanUnlockFakeFormat && eval1.RemainingUncoveredAfterThisOffloadCount == 2,
+                            $"Offload 1 must keep Fake-Format locked (remaining={eval1.RemainingUncoveredAfterThisOffloadCount})");
+
+                        // Record Offload 1 verified on 2 drives
+                        svc.RecordVerifiedOffload(cardKey, cardRoot, new[]
+                        {
+                            new TransferFileRecord { RelativePath = "C001.braw", SourcePath = Path.Combine(cardRoot, "C001.braw"), SizeBytes = cardFiles[0].SizeBytes, Status = "Verified", DestinationPaths = new List<string> { @"D:\BackupA\Day01\CamA_001\C001.braw", @"E:\BackupB\Day01\CamA_001\C001.braw" } },
+                            new TransferFileRecord { RelativePath = "C002.braw", SourcePath = Path.Combine(cardRoot, "C002.braw"), SizeBytes = cardFiles[1].SizeBytes, Status = "Verified", DestinationPaths = new List<string> { @"D:\BackupA\Day01\CamA_001\C002.braw", @"E:\BackupB\Day01\CamA_001\C002.braw" } }
+                        }, destDay1);
+
+                        Assert(svc.GetClipBackupCount(cardKey, "C001.braw", cardFiles[0].SizeBytes, cardFiles[0].LastWriteUtcTicks) == 2, "C001 must have 2 verified backups");
+                        Assert(svc.GetClipBackupCount(cardKey, "C003.braw", cardFiles[2].SizeBytes, cardFiles[2].LastWriteUtcTicks) == 0, "C003 must have 0 verified backups");
+
+                        // Split Offload 2a: Selecting ONLY C003 (leaving C004 unbacked) -> Fake-Format MUST stay LOCKED!
+                        var eval2a = svc.EvaluateSplitCoverage(cardKey, cardFiles, new HashSet<string> { "C003.braw" }, destDay2, 2);
+                        Assert(eval2a.AlreadyFullyBackedUpCount == 2 && !eval2a.CanUnlockFakeFormat && eval2a.RemainingUncoveredAfterThisOffloadCount == 1,
+                            "Partial offload leaving C004 unbacked must keep Fake-Format locked!");
+
+                        // Split Offload 2b (Final Split): Selecting C003 & C004 into Day02 folder -> ALL 4/4 clips covered -> Fake-Format UNLOCKS!
+                        var eval2b = svc.EvaluateSplitCoverage(cardKey, cardFiles, new HashSet<string> { "C003.braw", "C004.braw" }, destDay2, 2);
+                        Assert(eval2b.IsFinalSplitOffload && eval2b.CanUnlockFakeFormat && eval2b.CoveredAfterThisOffloadCount == 4,
+                            $"Final split offload must unlock Fake-Format! Got covered={eval2b.CoveredAfterThisOffloadCount}, unlock={eval2b.CanUnlockFakeFormat}");
+
+                        // Safety check: if C001 was replaced on a reformatted card with a different timestamp, it MUST NOT falsely match!
+                        Assert(svc.GetClipBackupCount(cardKey, "C001.braw", cardFiles[0].SizeBytes, cardFiles[0].LastWriteUtcTicks + TimeSpan.FromMinutes(10).Ticks) == 0,
+                            "Changed LastWriteUtc must not falsely count as already backed up!");
+
+                        // ClearCardCoverage after Fake-Format
+                        svc.ClearCardCoverage(cardKey);
+                        Assert(svc.GetClipBackupCount(cardKey, "C001.braw", cardFiles[0].SizeBytes, cardFiles[0].LastWriteUtcTicks) == 0,
+                            "ClearCardCoverage must wipe old card coverage after Fake-Format!");
+
+                        Console.WriteLine("  [PASS] Split-card 2-pass coverage, timestamp safety, Fake-Format lock/unlock & post-format clear verified!");
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(scDir, true); } catch { }
+                    }
+                }
+
                 Console.WriteLine("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!");
                 if (!ciMode && !Console.IsInputRedirected)
                 {

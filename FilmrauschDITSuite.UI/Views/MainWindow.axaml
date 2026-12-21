@@ -712,20 +712,26 @@
 												<Border IsVisible="{Binding HasOffloadReadOnlyWarning}" Background="{DynamicResource AbgBrush}" BorderBrush="{DynamicResource AmbBrush}" BorderThickness="1" CornerRadius="8" Padding="10,8">
 													<TextBlock Text="{Binding OffloadReadOnlyWarning}" FontSize="11.5" Foreground="{DynamicResource AmbBrush}" TextWrapping="Wrap"/>
 												</Border>
+
+												<!-- Track A5: Split-Card Multi-Offload Coverage Status Banner -->
+												<Border IsVisible="{Binding HasOffloadCardCoverageSummary}" Background="{DynamicResource BbgBrush}" BorderBrush="{DynamicResource BlueBrush}" BorderThickness="1" CornerRadius="8" Padding="10,8">
+													<TextBlock Text="{Binding OffloadCardCoverageSummary}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
+												</Border>
 											</StackPanel>
 
 											<!-- Inline Documentary File Picker & Context Folder Router -->
 											<StackPanel IsVisible="{Binding IsOffloadFilePickerOpen}" Spacing="8">
 												<Border Background="{DynamicResource Bg2Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="8" Padding="10,8">
 													<StackPanel Spacing="6">
-														<Grid ColumnDefinitions="Auto, Auto, 8, *, Auto, 8, 1.1*, Auto, Auto">
+														<Grid ColumnDefinitions="Auto, Auto, Auto, 8, *, Auto, 8, 1.1*, Auto, Auto">
 															<Button Grid.Column="0" Content="All" Command="{Binding SelectAllOffloadFilesCommand}" Classes="btn-secondary btn-sm" Margin="0,0,4,0"/>
-															<Button Grid.Column="1" Content="None" Command="{Binding SelectNoOffloadFilesCommand}" Classes="btn-secondary btn-sm"/>
-															<TextBox Grid.Column="3" Text="{Binding OffloadFileFilterText}" PlaceholderText="Filter clips (Regex supported)..." Classes="field" FontSize="11.5"/>
-															<CheckBox Grid.Column="4" IsChecked="{Binding OffloadFileFilterUseRegex}" Content="Regex" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-															<TextBox Grid.Column="6" Text="{Binding OffloadBatchContextFolder}" PlaceholderText="Context folder (e.g. Interview)..." Classes="field" FontSize="11.5"/>
-															<Button Grid.Column="7" Content="Assign" Command="{Binding AssignBatchContextToSelectedFilesCommand}" Classes="btn-primary btn-sm" Margin="6,0,4,0"/>
-															<Button Grid.Column="8" Content="Clear" Command="{Binding ClearBatchContextOnSelectedFilesCommand}" Classes="btn-ghost btn-sm"/>
+															<Button Grid.Column="1" Content="None" Command="{Binding SelectNoOffloadFilesCommand}" Classes="btn-secondary btn-sm" Margin="0,0,4,0"/>
+															<Button Grid.Column="2" Content="Unbacked only" Command="{Binding SelectUnbackedOffloadFilesCommand}" ToolTip.Tip="Select only clips on this card that do not yet have 2 verified backups" Classes="btn-secondary btn-sm"/>
+															<TextBox Grid.Column="4" Text="{Binding OffloadFileFilterText}" PlaceholderText="Filter clips (Regex supported)..." Classes="field" FontSize="11.5"/>
+															<CheckBox Grid.Column="5" IsChecked="{Binding OffloadFileFilterUseRegex}" Content="Regex" FontSize="11" Foreground="{DynamicResource Tx2Brush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+															<TextBox Grid.Column="7" Text="{Binding OffloadBatchContextFolder}" PlaceholderText="Context folder (e.g. Interview)..." Classes="field" FontSize="11.5"/>
+															<Button Grid.Column="8" Content="Assign" Command="{Binding AssignBatchContextToSelectedFilesCommand}" Classes="btn-primary btn-sm" Margin="6,0,4,0"/>
+															<Button Grid.Column="9" Content="Clear" Command="{Binding ClearBatchContextOnSelectedFilesCommand}" Classes="btn-ghost btn-sm"/>
 														</Grid>
 														<TextBlock IsVisible="{Binding HasOffloadFileFilterError}" Text="{Binding OffloadFileFilterError}" FontSize="10.5" Foreground="{DynamicResource AmbBrush}"/>
 													</StackPanel>
@@ -738,7 +744,12 @@
 																<Border Background="{DynamicResource Bg1Brush}" BorderBrush="{DynamicResource LnBrush}" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,5">
 																	<Grid ColumnDefinitions="Auto, 1.35*, 76, 1*, 1.45*">
 																		<CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-																		<TextBlock Grid.Column="1" Text="{Binding RelativePath}" Classes="mono" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
+																		<StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" Margin="0,0,8,0">
+																			<TextBlock Text="{Binding RelativePath}" Classes="mono" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TxBrush}" TextWrapping="Wrap"/>
+																			<Border IsVisible="{Binding HasBackupBadge}" Background="{DynamicResource Bg2Brush}" BorderBrush="{Binding BackupBadgeColor}" BorderThickness="1" CornerRadius="4" Padding="5,1" HorizontalAlignment="Left">
+																				<TextBlock Text="{Binding BackupBadgeText}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding BackupBadgeColor}"/>
+																			</Border>
+																		</StackPanel>
 																		<TextBlock Grid.Column="2" Text="{Binding SizeDisplay}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource Tx2Brush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,10,0"/>
 																		<TextBox Grid.Column="3" Text="{Binding ContextFolder}" PlaceholderText="Context subfolder..." Classes="field" FontSize="12" Padding="7,4" Margin="0,0,10,0" VerticalAlignment="Center"/>
 																		<TextBlock Grid.Column="4" Text="{Binding PreviewTargetPath, StringFormat='→ {0}'}" Classes="mono" FontSize="12" Foreground="{DynamicResource MintBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>

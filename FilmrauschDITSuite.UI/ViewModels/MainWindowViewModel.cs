@@ -2650,6 +2650,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                                 auditRecord);
                             job.Status = ok ? SyncJobStatus.Completed : SyncJobStatus.Failed;
                             if (!ok) auditRecord.Status = "Failed";
+                            RecordCompletedOffloadCardCoverage(job.OffloadRequest, auditRecord);
                         }
                         else if (job.MultiPeerProfile != null)
                         {
@@ -4148,6 +4149,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         _lastBackupCheckState = bkp.State;
                         IsBackupPromptOpen = false;
 
+                        ApplySplitCardCoverageToScannedFiles(full, scannedFiles);
                         OffloadSelectableFiles.Clear();
                         foreach (var sf in scannedFiles)
                         {
@@ -4157,6 +4159,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
                         OffloadFileFilterText = string.Empty;
                         RebuildFilteredOffloadFiles();
                         RefreshOffloadFilePreviews();
+                        EvaluateCurrentSplitCardCoverage();
                     });
                 });
 
@@ -4241,6 +4244,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
 
             var selectedFiles = OffloadSelectableFiles.Where(f => f.IsSelected).ToList();
             bool isPartialSelection = OffloadSelectableFiles.Count > 0 && selectedFiles.Count < OffloadSelectableFiles.Count;
+            bool splitCoverageUnlocksFakeFormat = !isPartialSelection || EvaluateCurrentSplitCardCoverage().CanUnlockFakeFormat;
             var contextMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var sf in selectedFiles)
             {
@@ -4279,8 +4283,8 @@ namespace FilmrauschDITSuite.UI.ViewModels
                 IgnoreHiddenFiles = OffloadIgnoreHiddenFiles,
                 HiddenIgnorePatterns = ActiveProject?.OffloadHiddenIgnorePatterns?.ToList() ?? OffloadHiddenFileDefaults.CreateDefaultList(),
                 AutoEjectSource = OffloadAutoEjectSource,
-                // Safety gate: never Parashoot Fake-Format a camera card if only a subset of files was selected!
-                FakeFormatBeforeEject = OffloadFakeFormatBeforeEject && !isPartialSelection,
+                // Track A5: Unlock Parashoot Fake-Format on partial offload ONLY when 100% of card clips will be verified (>=2x)!
+                FakeFormatBeforeEject = OffloadFakeFormatBeforeEject && splitCoverageUnlocksFakeFormat,
                 RequireTwoTargetsForFakeFormat = OffloadRequireTwoTargetsForFakeFormat,
                 AllowSubfolderFakeFormat = OffloadAllowSubfolderFakeFormat,
                 DoubleVerifySource = OffloadDoubleVerifySource,
@@ -4388,6 +4392,7 @@ namespace FilmrauschDITSuite.UI.ViewModels
         {
             if (_suppressFileSelectionRefresh) return;
             RefreshOffloadFilePreviews();
+            EvaluateCurrentSplitCardCoverage();
             _ = RunOffloadPreFlightAsync();
         }
 

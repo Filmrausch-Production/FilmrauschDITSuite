@@ -14,12 +14,38 @@ namespace FilmrauschDITSuite.Core.Models
         private bool _isSelected = true;
         private string _contextFolder = string.Empty;
         private string _previewTargetPath = string.Empty;
+        private int _verifiedBackupCount;
 
         public string FullPath { get; init; } = string.Empty;
         public string RelativePath { get; init; } = string.Empty;
         public string FileName { get; init; } = string.Empty;
         public long SizeBytes { get; init; }
+        public long LastWriteUtcTicks { get; init; }
         public string SizeDisplay => TransferFileRecord.FormatBytes(SizeBytes);
+
+        public int VerifiedBackupCount
+        {
+            get => _verifiedBackupCount;
+            set
+            {
+                if (_verifiedBackupCount != value)
+                {
+                    _verifiedBackupCount = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsAlreadyFullyBackedUp));
+                    OnPropertyChanged(nameof(HasBackupBadge));
+                    OnPropertyChanged(nameof(BackupBadgeText));
+                    OnPropertyChanged(nameof(BackupBadgeColor));
+                }
+            }
+        }
+
+        public bool IsAlreadyFullyBackedUp => _verifiedBackupCount >= 2;
+        public bool HasBackupBadge => _verifiedBackupCount > 0;
+        public string BackupBadgeText => _verifiedBackupCount >= 2
+            ? $"Verified {_verifiedBackupCount}×"
+            : (_verifiedBackupCount == 1 ? "Verified 1×" : string.Empty);
+        public string BackupBadgeColor => _verifiedBackupCount >= 2 ? "#34D399" : "#F5B14C";
 
         public bool IsSelected
         {
